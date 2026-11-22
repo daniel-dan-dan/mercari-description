@@ -4917,7 +4917,7 @@ function normalizeOtherResearch_(input) {
 function initialOtherReview_(research) {
   const r = normalizeOtherResearch_(research);
   return { choices: r.standard_accessories.map(x => x.observation === 'pictured' ? 'included' : 'unknown'), extras: '',
-    operation: '動作未確認です。', confirmed: false, title: '', description: '' };
+    operation: '動作未確認です。' };
 }
 
 function otherAccessoryText_(research, review) {
@@ -4980,15 +4980,6 @@ function otherSectionMatches_(description, label, value) {
   return sections.length === 2 && (sections[1] === value || sections[1].startsWith(value + '\n\n'));
 }
 
-function otherReviewReady_(data, title, description) {
-  const r = data?.other_review, research = normalizeOtherResearch_(data?.research);
-  return !!r?.confirmed && r.title === title && r.description === description && typeof r.operation === 'string' && !!r.operation.trim()
-    && Array.isArray(r.choices) && r.choices.length === research.standard_accessories.length
-    && r.choices.every(x => ['included', 'missing'].includes(x))
-    && otherSectionMatches_(description, '付属品', otherAccessoryText_(research, r))
-    && otherSectionMatches_(description, '動作確認', r.operation.trim());
-}
-
 let otherReviewRenderedFor_ = null;
 function renderOtherReview_() {
   const panel = el('other-review-panel');
@@ -4997,11 +4988,7 @@ function renderOtherReview_() {
   const visible = isNonApparelProductAudience() && data?.other_template_version === 1 && !el('result-section')?.hidden;
   panel.hidden = !visible;
   if (!visible) { otherReviewRenderedFor_ = null; return; }
-  if (otherReviewRenderedFor_ === data) {
-    const checkbox = panel.querySelector('[data-other-confirm]');
-    if (checkbox) checkbox.checked = otherReviewReady_(data, el('title-text').value, el('result-text').value);
-    return;
-  }
+  if (otherReviewRenderedFor_ === data) return;
   otherReviewRenderedFor_ = data;
   const research = normalizeOtherResearch_(data.research);
   const saved = data.other_review || {};
@@ -5023,10 +5010,9 @@ function renderOtherReview_() {
       <option value="missing" ${review.choices?.[i] === 'missing' ? 'selected' : ''}>欠品しています</option></select></label>`).join('')}</div>
     ${research.pictured_accessories.length ? `<p class="note small">写真に見える候補：${escapeHtml(research.pictured_accessories.join('、'))}</p>` : ''}
     <label for="other-extras">付属品の追加・標準一覧がない場合</label>
-    <textarea id="other-extras" data-other-field="extras" rows="2" maxlength="1500" placeholder="実際に付属するものを1行ずつ。何も付かない場合は空欄。">${escapeHtml(review.extras || '')}</textarea>
+    <textarea id="other-extras" data-other-field="extras" rows="2" maxlength="1500" placeholder="実際に付属するものを1行ずつ。付属品がない場合は「なし」。">${escapeHtml(review.extras || '')}</textarea>
     <label for="other-operation">動作確認</label>
     <textarea id="other-operation" data-other-field="operation" rows="3" maxlength="1500" placeholder="実際に確認した内容と結果。未確認の部分も記載してください。">${escapeHtml(review.operation || '動作未確認です。')}</textarea>
-    <label class="other-confirm"><input type="checkbox" data-other-confirm ${otherReviewReady_(data, el('title-text').value, el('result-text').value) ? 'checked' : ''}>メーカー・型番と調査内容、付属品・動作確認の記載を現物と確認しました</label>
     <p class="note small" data-other-status role="status"></p>`;
   const change = event => {
     if (lastAiData !== data || isProductInputLocked_()) return;
@@ -5039,17 +5025,8 @@ function renderOtherReview_() {
       panel.querySelectorAll('[data-other-choice]').forEach(select => { select.value = target.dataset.otherBulk; });
     }
     else if (target.dataset.otherChoice !== undefined) review.choices[Number(target.dataset.otherChoice)] = target.value;
-    else if (target.dataset.otherField) review[target.dataset.otherField] = target.value;
-    else if (!target.hasAttribute('data-other-confirm')) return;
-    const checkbox = panel.querySelector('[data-other-confirm]');
-    if (target.hasAttribute('data-other-confirm')) {
-      const unresolved = research.standard_accessories.some((x, i) => !['included','missing'].includes(review.choices?.[i]));
-      review.confirmed = target.checked && !unresolved && !!String(review.operation || '').trim();
-      checkbox.checked = review.confirmed;
-      panel.querySelector('[data-other-status]').textContent = review.confirmed ? '' : (unresolved ? '付属品の「要確認」を選び直してください。' : (!String(review.operation || '').trim() ? '動作確認を入力してください。未確認の場合は「動作未確認です。」と記載します。' : '記載内容を確認してチェックしてください。'));
-    } else {
-      review.confirmed = false; checkbox.checked = false;
-    }
+    else if (['extras','operation'].includes(target.dataset.otherField)) review[target.dataset.otherField] = target.value;
+    else return;
     // Change only these two blocks, keeping any hand-edited introduction/state.
     const textarea = el('result-text');
     for (const [label, oldText, newText] of [
@@ -5057,16 +5034,16 @@ function renderOtherReview_() {
       ['動作確認', oldOperation, String(review.operation || '').trim() || '動作未確認です。'],
     ]) {
       const prefix = '【' + label + '】\n';
+      if (newText === oldText) continue;
+      const status = panel.querySelector('[data-other-status]');
+      status.textContent = '';
       if (otherSectionMatches_(textarea.value, label, newText)) continue;
       if (otherSectionMatches_(textarea.value, label, oldText)) textarea.value = textarea.value.replace(prefix + oldText, () => prefix + newText);
       else {
-        review.confirmed = false;
-        checkbox.checked = false;
-        panel.querySelector('[data-other-status]').textContent = '説明文の【' + label + '】と入力欄が一致しません。両方の内容を揃えてください。';
+        status.textContent = '【' + label + '】は説明文で直接編集されています。下書きには説明文の内容を使います。';
       }
     }
     data.description = textarea.value;
-    review.title = el('title-text').value; review.description = textarea.value;
     scheduleSave(); updateDraftChecklist();
   };
   panel.onchange = change;
@@ -8911,11 +8888,6 @@ function updateDraftChecklist() {
     },
   ];
   const detailsOpen = !!checklist.querySelector?.('details')?.open;
-  if (lastAiData?.other_template_version === 1 && isNonApparelProductAudience()) {
-    const reviewed = otherReviewReady_(lastAiData, el('title-text').value, el('result-text').value);
-    items.push({ ok: reviewed, shortLabel: '付属品・動作確認', target: 'other-review-panel',
-      label: reviewed ? '商品調査・付属品・動作確認を現物と確認済みです' : '付属品の要確認を解消し、記載内容を現物と確認してください' });
-  }
   checklist.hidden = false;
   checklist.innerHTML = renderDraftChecklist_(items, detailsOpen);
   listingValidation = { ok: items.every(item => item.ok), items };
@@ -9460,7 +9432,7 @@ globalThis.MercariAppTestHooks = {
   restoreState,
   deriveMercariSize,
   buildDescriptionProductName,
-  normalizeOtherResearch_, initialOtherReview_, otherAccessoryText_, buildOtherDescription_, otherReviewReady_, renderOtherReview_,
+  normalizeOtherResearch_, initialOtherReview_, otherAccessoryText_, buildOtherDescription_, renderOtherReview_,
   buildMercariTitle,
   cleanMercariTitleMarketingWords,
   isExcludedMercariTitleMarketingText,

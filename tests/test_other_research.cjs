@@ -12,19 +12,9 @@ let text=h.buildDescription(data,'縦：100cm','メーカー 家電 MODEL-123','
 for(const label of ['【商品名】','【状態】','【付属品】','【動作確認】']) assert.ok(text.includes(label));
 assert.match(text,/公式で確認した機能です。/); assert.match(text,/要確認：取扱説明書/); assert.match(text,/動作未確認です。/);
 assert.doesNotMatch(text,/【カラー】|【寸法】|【サイズ】|【素材|フォロー割|発送|出典のない宣伝文/);
-assert.equal(h.otherReviewReady_(data,'title',text),false);
-review.confirmed=true; review.title='title'; review.description=text;
-assert.equal(h.otherReviewReady_(data,'title',text),false,'unresolved accessories block finalization');
 review.choices[1]='missing'; review.extras='ケース';
-text=h.buildDescription(data,'','title','other'); review.description=text;
+text=h.buildDescription(data,'','title','other');
 assert.match(text,/欠品：取扱説明書/); assert.match(text,/・ケース/);
-assert.equal(h.otherReviewReady_(data,'title',text),true);
-assert.equal(h.otherReviewReady_(data,'changed',text),false); assert.equal(h.otherReviewReady_(data,'title',text+'edited'),false);
-const restored=JSON.parse(JSON.stringify(data)); assert.equal(h.otherReviewReady_(restored,'title',text),true);
-assert.equal(h.otherReviewReady_(restored,'title',text.replace('傷','汚れ')),false);
-const legacy = JSON.parse(JSON.stringify(data));
-legacy.other_review.operation = '水漏れがあります。';
-assert.equal(h.otherReviewReady_(legacy,'title',text),false,'recheck legacy confirmed drafts with inconsistent operation');
 const bad=h.normalizeOtherResearch_({...research,sources:[{url:'javascript:alert(1)'}]}); assert.equal(bad.features.length,0);
 const unverified=h.buildDescription({...data,research:{...research,status:'needs_review'}},'','','other');
 assert.doesNotMatch(unverified,/公式で確認した機能です|出典のない宣伝文/);
@@ -33,4 +23,4 @@ assert.match(none,/付属品はありません。/); assert.match(none,/動作�
 const apparel=h.buildDescription({brand:'テスト',material:'綿100%',color:'白'},'肩幅：45cm','','men');
 assert.match(apparel,/フォロー割/); assert.match(apparel,/【素材】綿100%/); assert.match(apparel,/肩幅：45cm/); assert.match(apparel,/発送/);
 const html=fs.readFileSync('index.html','utf8'); assert.match(html,/id="other-review-panel"/);
-console.log('PASS sourced other template, accessories states, confirmation gate, edited/rehydrated state, unsafe sources, apparel preservation');
+console.log('PASS sourced other template, accessories states, optional edits, edited/rehydrated state, unsafe sources, apparel preservation');
