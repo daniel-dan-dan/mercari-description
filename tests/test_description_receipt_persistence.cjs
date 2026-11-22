@@ -34,7 +34,12 @@ function app(storage, fetch, approve = false) {
     }
     return response({ operationId: originalId, status: 'unknown' });
   });
-  await assert.rejects(first.MercariAppTestHooks.callDescriptionAi(photo), e => e.ambiguousDescriptionResult);
+  await assert.rejects(first.MercariAppTestHooks.callDescriptionAi(photo), e => {
+    assert.equal(e.ambiguousDescriptionResult, true);
+    assert.match(e.message, /取り出せる生成結果がありません/);
+    assert.doesNotMatch(e.message, /生成中/);
+    return true;
+  });
   const afterReload = app(storage, async (url, options = {}) => {
     assert.notEqual(options.method, 'POST', 'reload must only retrieve the original result');
     assert.equal(new URL(url).searchParams.get('operationId'), originalId);

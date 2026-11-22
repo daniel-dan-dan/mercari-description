@@ -3807,10 +3807,13 @@ async function findDescriptionFailureViaHealth_(tunnelUrl, clientRequestId) {
 }
 
 function makeDescriptionAmbiguousError_(originalError, reason = 'unknown') {
-  const error = new Error(
-    'AI生成の最終結果を確認できませんでした。Macで処理が続いている可能性があるため、'
-    + '同じ写真で「説明文を生成」を押すと、前回の結果を確認します。写真と採寸はこの端末に残っています。'
-  );
+  const detail = reason === 'unknown'
+    ? 'この受付番号で取り出せる生成結果がありません。再生成すると追加のAPI料金がかかる可能性があります。'
+    : reason === 'timeout'
+      ? '待ち時間内に生成の完了を確認できませんでした。'
+      : 'Macから生成結果を受け取れませんでした。';
+  const error = new Error(detail + '同じ写真で「説明文を生成」を押すと、前回の結果を確認します。'
+    + '写真と採寸はこの端末に残っています。');
   error.code = 'DESCRIPTION_RESULT_UNKNOWN';
   error.ambiguousDescriptionResult = true;
   error.reason = reason;
@@ -5664,7 +5667,7 @@ async function generateDescription() {
   } catch (err) {
     restoreGenerationUiState_(generationUiState);
     console.error(err);
-    showStatus('status', (err.ambiguousDescriptionResult ? '生成結果を確認中: ' : '❌ 生成失敗: ') + err.message, err.ambiguousDescriptionResult ? 'warn' : 'error');
+    showStatus('status', (err.ambiguousDescriptionResult ? '生成結果のお知らせ：' : '❌ 生成失敗: ') + err.message, err.ambiguousDescriptionResult ? 'warn' : 'error');
     if (temporaryDraftId) {
       await finalizeTemporaryDraftGeneration_(
         temporaryDraftId,
