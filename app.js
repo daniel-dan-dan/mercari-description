@@ -911,7 +911,27 @@ function isProductInputLocked_() {
 }
 
 let inventoryHubReady_ = false;
-let inventoryHubSwitchInProgress_ = false;
+let productSwitchInProgress_ = false;
+
+function setProductSwitchLock_(locked) {
+  productSwitchInProgress_ = locked;
+  const screen = el('main-screen');
+  if (screen) screen.inert = locked;
+}
+
+async function saveInputBeforeProductSwitch_() {
+  const initial = compactTemporaryDraftState_(collectState());
+  const signature = draftPayloadFingerprint_(initial);
+  const saved = await saveCurrentAsTemporaryDraft_({
+    resetAfter: false, allowIncomplete: true, announce: false, duringProductSwitch: true,
+  });
+  if (!saved) throw new Error('現在の入力を保存できなかったため、商品を切り替えていません。');
+  const current = compactTemporaryDraftState_({ ...collectState(),
+    temporaryDraftId: initial.temporaryDraftId, temporaryDraftRevision: initial.temporaryDraftRevision });
+  if (signature !== draftPayloadFingerprint_(current)) {
+    throw new Error('保存中に入力が変わったため、商品を切り替えていません。現在の入力は残っています。');
+  }
+}
 
 async function startListingFromInventory_(item, { saveCurrent = false, differentProductConfirmed = false } = {}) {
   const uuid = normalizeInventoryUuid_(item?.inventoryUuid);
@@ -921,21 +941,13 @@ async function startListingFromInventory_(item, { saveCurrent = false, different
   if (!uuid || !isMercariInventoryCandidate_(item) || item.canList !== true || (item.listingState !== 'unlisted' && !reviewAllowed)) {
     throw new Error('この在庫から出品を始められません。一覧を更新してください。');
   }
-  if (isProductInputLocked_() || inventoryHubSwitchInProgress_) throw new Error('処理が終わってから商品を切り替えてください。');
+  if (isProductInputLocked_() || productSwitchInProgress_) throw new Error('処理が終わってから商品を切り替えてください。');
   if (normalizeInventoryUuid_(el('inventory-uuid-input')?.value) === uuid) return { continued: true };
-  inventoryHubSwitchInProgress_ = true;
+  setProductSwitchLock_(true);
   try {
     if (hasMeaningfulCurrentInput_()) {
       if (!saveCurrent) throw new Error('現在の入力を一時保存してから切り替えてください。');
-      const originalDraftId = activeTemporaryDraftId;
-      const initial = compactTemporaryDraftState_(collectState());
-      const signature = draftPayloadFingerprint_(initial);
-      const saved = await saveCurrentAsTemporaryDraft_({ resetAfter: false, allowIncomplete: true, announce: false });
-      if (!saved) throw new Error('現在の入力を保存できなかったため、商品を切り替えていません。');
-      const current = compactTemporaryDraftState_({ ...collectState(), temporaryDraftId: originalDraftId, temporaryDraftRevision: initial.temporaryDraftRevision });
-      if (signature !== draftPayloadFingerprint_(current)) {
-        throw new Error('保存中に入力が変わったため、商品を切り替えていません。現在の入力は残っています。');
-      }
+      await saveInputBeforeProductSwitch_();
     }
     if (isProductInputLocked_()) throw new Error('処理が始まったため、商品を切り替えていません。');
     await clearCurrentProduct_({ clearSession: true, scroll: false });
@@ -944,7 +956,7 @@ async function startListingFromInventory_(item, { saveCurrent = false, different
     await saveCurrentSessionNow_();
     return { continued: false };
   } finally {
-    inventoryHubSwitchInProgress_ = false;
+    setProductSwitchLock_(false);
   }
 }
 
@@ -1314,9 +1326,9 @@ async function init() {
   });
   el('inventory-candidate-list').addEventListener('click', handleInventoryCandidateSelection_);
   initListingWorkflow_();
-  window.addEventListener('pagehide', () => stopActiveMultiVoiceInput({ clearStatus: true }));
+  window.addEventListener('pagehide', handleSessionBackground_);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stopActiveMultiVoiceInput({ clearStatus: true });
+    if (document.hidden) handleSessionBackground_();
   });
 
   // 写真並び替え（一度だけ登録）
@@ -1635,7 +1647,7 @@ function setupPhotoTextEditor_() {
 }
 
 async function handlePhotoSelect(e) {
-  if (draftSaveInProgress || temporarySaveInProgress) { e.target.value = ''; return; }
+  if (draftSaveInProgress || temporarySaveInProgress || productSwitchInProgress_) { e.target.value = ''; return; }
   if (descriptionGenerationInProgress || photoProcessingInProgress) {
     e.target.value = '';
     showStatus(
@@ -4814,11 +4826,22 @@ async function callDescriptionAiWithReceipt_(images, onChunk, mode, evidence, co
     try { return finish(await recover(error)); } catch (failure) { return handleFailure(failure); }
   }
   try {
-    if ((!res.ok && !data.requestId && !data.code)
-      || (res.status === 202 && data.status === 'processing')) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)
+      || (data.clientRequestId && data.clientRequestId !== receipt.operationId)
+      || (!res.ok && !data.requestId && !data.code)
+      || (res.status === 202 && data.status === 'processing')
+      || (res.ok && data.ok !== false && (typeof data.text !== 'string' || !data.text.trim()))) {
       return finish(await recover(new Error('AI生成の結果を確認しています')));
     }
-    if (!res.ok || data.ok === false) throw makeDescriptionApiError_(data, res.status);
+    if (!res.ok || data.ok === false) {
+      // Only a direct rejection of this new POST proves the Mac never started it.
+      // The same error while retrieving an older result must preserve its receipt.
+      const preflightStatus = { UNAUTHORIZED: 401, AUTH_NOT_CONFIGURED: 503, RATE_LIMITED: 429 };
+      if (data.ok === false && !data.requestId && preflightStatus[data.code] === res.status) {
+        clearDescriptionOperation_(receipt.operationId);
+      }
+      throw makeDescriptionApiError_(data, res.status);
+    }
     return finish(data);
   } catch (error) {
     return handleFailure(error);
@@ -5468,7 +5491,7 @@ function restoreGenerationUiState_(state) {
 
 // ----- 生成実行 -----
 async function generateDescription() {
-  if (draftSaveInProgress || temporarySaveInProgress) return;
+  if (draftSaveInProgress || temporarySaveInProgress || productSwitchInProgress_) return;
   const measurements = collectMeasurements();
   if (!measurements || measurements.category === 'legacyUpper') { alert('トップス・アウターなどのカテゴリを選んでください'); return; }
   if (!uploadedImages.length) { alert('写真を選んでください'); return; }
@@ -5703,10 +5726,11 @@ function openDb() {
 }
 
 async function saveSession(state) {
+  const snapshot = compactTemporaryDraftState_(state);
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(DB_STORE, 'readwrite');
-    tx.objectStore(DB_STORE).put({ id: 'current', ...state, _savedAt: Date.now() });
+    tx.objectStore(DB_STORE).put({ ...snapshot, id: 'current', _savedAt: Date.now() });
     tx.oncomplete = () => {
       db.close();
       resolve();
@@ -6145,7 +6169,7 @@ async function pruneExpiredTemporaryDrafts_() {
   }).finally(() => db.close());
 }
 
-async function deleteTemporaryDraft_(id) {
+async function deleteTemporaryDraft_(id, expectedUpdatedAt) {
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(
@@ -6157,7 +6181,7 @@ async function deleteTemporaryDraft_(id) {
     let deleted = false;
     request.onsuccess = () => {
       const current = request.result;
-      if (!current) return;
+      if (!current || current.updatedAt !== expectedUpdatedAt) return;
       if (current.status === 'generating'
           && Number(current.updatedAt || 0) > Date.now() - TEMPORARY_DRAFT_GENERATION_STALE_MS) {
         return;
@@ -6347,7 +6371,8 @@ function showTemporaryDraftError_(error) {
 }
 
 function hasMeaningfulCurrentInput_() {
-  if (uploadedImages.length || el('category')?.value) return true;
+  const category = el('category')?.value;
+  if (uploadedImages.length || (category && (category !== 'other' || !isNonApparelProductAudience()))) return true;
   if (
     el('title-text')?.value.trim()
     || el('result-text')?.value.trim()
@@ -6379,8 +6404,9 @@ async function saveCurrentAsTemporaryDraft_({
   resetAfter = true,
   allowIncomplete = false,
   announce = true,
+  duringProductSwitch = false,
 } = {}) {
-  if (draftSaveInProgress || temporarySaveInProgress) return null;
+  if (draftSaveInProgress || temporarySaveInProgress || (productSwitchInProgress_ && !duringProductSwitch)) return null;
   if (photoProcessingInProgress) {
     showStatus('temporary-draft-status', '写真の処理が完了してから一時保存してください。', 'warn');
     return null;
@@ -6481,16 +6507,25 @@ async function saveCurrentAsTemporaryDraft_({
   }
 }
 
-async function openTemporaryDraft_(id) {
+function checkTemporaryDraftSwitchAllowed_() {
   if (draftSaveInProgress) throw new Error('下書き保存中は商品を切り替えられません');
   if (temporarySaveInProgress) throw new Error('一時保存中は商品を切り替えられません');
+  if (descriptionGenerationInProgress) throw new Error('AI生成中は商品を切り替えられません');
   if (photoProcessingInProgress) {
     throw new Error('写真を処理中のため、商品を切り替えられません');
   }
+}
+
+async function openTemporaryDraft_(id) {
+  checkTemporaryDraftSwitchAllowed_();
   const record = await getTemporaryDraft_(id);
-  if (draftSaveInProgress) throw new Error('下書き保存中は商品を切り替えられません');
-  if (temporarySaveInProgress) throw new Error('一時保存中は商品を切り替えられません');
+  checkTemporaryDraftSwitchAllowed_();
   if (!record) throw new Error('選択した一時保存が見つかりません');
+  if (record.status === 'generating') throw new Error('この商品は別の画面でAI生成中です。完了するまでお待ちください。');
+  if (hasMeaningfulCurrentInput_() && activeTemporaryDraftId !== id) {
+    await saveInputBeforeProductSwitch_();
+    checkTemporaryDraftSwitchAllowed_();
+  }
   await clearCurrentProduct_({ clearSession: true, scroll: false });
   activeTemporaryDraftId = id;
   restoreState(hydrateTemporaryDraftState_({
@@ -6508,7 +6543,7 @@ async function openTemporaryDraft_(id) {
 }
 
 async function handleTemporaryDraftAction_(event) {
-  if (draftSaveInProgress || temporarySaveInProgress) return;
+  if (draftSaveInProgress || temporarySaveInProgress || productSwitchInProgress_) return;
   const button = event.target.closest('[data-temporary-action]');
   if (!button) return;
   if (photoProcessingInProgress) {
@@ -6524,6 +6559,8 @@ async function handleTemporaryDraftAction_(event) {
   const action = button.dataset.temporaryAction;
   if (!id || !action) return;
   button.disabled = true;
+  setProductSwitchLock_(true);
+  let generateAfterSwitch = false;
 
   try {
     let record = await getTemporaryDraft_(id);
@@ -6545,10 +6582,10 @@ async function handleTemporaryDraftAction_(event) {
 
     if (action === 'delete') {
       if (!confirm(`「${temporaryDraftDisplayName_(record)}」を一時保存から削除しますか？`)) return;
-      const deleted = await deleteTemporaryDraft_(id);
+      const deleted = await deleteTemporaryDraft_(id, record.updatedAt);
       if (!deleted) {
         await refreshTemporaryDrafts_();
-        showStatus('temporary-draft-status', '別の画面でAI生成が始まったため、この商品は削除しませんでした。', 'warn');
+        showStatus('temporary-draft-status', '別の画面で商品が更新されました。一覧で最新の内容を確認してください。', 'warn');
         return;
       }
       if (activeTemporaryDraftId === id) {
@@ -6560,35 +6597,23 @@ async function handleTemporaryDraftAction_(event) {
       return;
     }
 
-    if (activeTemporaryDraftId === id) {
-      if (action === 'generate') {
-        await generateDescription();
-      } else {
-        showStatus('temporary-draft-status', 'この商品は現在編集中です。入力内容はそのまま残しています。', 'success');
-      }
-      return;
+    if (activeTemporaryDraftId !== id) {
+      await openTemporaryDraft_(id);
+      if (action === 'open') showStatus('temporary-draft-status', '一時保存した商品を開きました。編集を続けられます。', 'success');
+    } else if (action === 'open') {
+      showStatus('temporary-draft-status', 'この商品は現在編集中です。入力内容はそのまま残しています。', 'success');
     }
-
-    if (hasMeaningfulCurrentInput_() && activeTemporaryDraftId !== id) {
-      const saved = await saveCurrentAsTemporaryDraft_({
-        resetAfter: false,
-        allowIncomplete: true,
-        announce: false,
-      });
-      if (!saved) throw new Error('現在の入力を一時保存できませんでした');
-    }
-
-    await openTemporaryDraft_(id);
-    if (action === 'generate') {
-      await generateDescription();
-    } else {
-      showStatus('temporary-draft-status', '一時保存した商品を開きました。編集を続けられます。', 'success');
-    }
+    generateAfterSwitch = action === 'generate';
   } catch (error) {
     console.error('一時保存操作に失敗:', error);
     showTemporaryDraftError_(error);
   } finally {
+    setProductSwitchLock_(false);
     button.disabled = false;
+  }
+  if (generateAfterSwitch) {
+    try { await generateDescription(); }
+    catch (error) { showTemporaryDraftError_(error); }
   }
 }
 
@@ -6660,13 +6685,14 @@ async function saveCurrentSessionNow_() {
 function scheduleSave() {
   if (_saveTimer) clearTimeout(_saveTimer);
   _saveTimer = setTimeout(() => {
-    _saveTimer = null;
-    const state = collectState();
-    _sessionWriteChain = _sessionWriteChain
-      .catch(() => {})
-      .then(() => saveSessionWithFeedback_(state));
-    _sessionWriteChain.catch(() => {});
+    saveCurrentSessionNow_().catch(() => {});
   }, 400);
+}
+
+function handleSessionBackground_() {
+  stopActiveMultiVoiceInput({ clearStatus: true });
+  // iOS can suspend pending timers when the user returns to the Home Screen.
+  if (_saveTimer) saveCurrentSessionNow_().catch(() => {});
 }
 
 function restoreState(s) {
@@ -6821,7 +6847,7 @@ async function clearCurrentProduct_({ clearSession = true, scroll = false, compl
 }
 
 async function resetAll() {
-  if (draftSaveInProgress || temporarySaveInProgress) return;
+  if (draftSaveInProgress || temporarySaveInProgress || productSwitchInProgress_) return;
   if (photoProcessingInProgress) {
     showStatus('status', '写真の処理が完了してからリセットしてください。', 'warn');
     return;
@@ -7801,6 +7827,7 @@ const composeState = {
 };
 
 let imageComposeSession_ = null;
+let releaseCropCanvas_ = null;
 
 function beginImageComposeSession_(kind) {
   gridComposeRenderOperationId += 1;
@@ -7885,6 +7912,12 @@ function openImageCompose() {
 function closeImageCompose() {
   imageComposeSession_ = null;
   gridComposeRenderOperationId += 1;
+  releaseCropCanvas_?.();
+  composeState.sourceImg = null;
+  composeState.baseImg = null;
+  composeState.croppedCanvas = null;
+  el('compose-body').innerHTML = '';
+  el('compose-actions').innerHTML = '';
   el('compose-modal').hidden = true;
   document.body.style.overflow = '';
   // タイトルを既定に戻す（グリッド合成から閉じた場合も対応）
@@ -7894,6 +7927,7 @@ function closeImageCompose() {
 function renderComposeStep() {
   const session = imageComposeSession_;
   if (!isImageComposeSessionCurrent_(session) || session.kind !== 'cutout') return;
+  releaseCropCanvas_?.();
   session.selectionOperation += 1;
   const body = el('compose-body');
   const actions = el('compose-actions');
@@ -8366,7 +8400,13 @@ function setupCropCanvas(canvas) {
       drawSelection(composeState.cropRect);
     }
   });
-  window.addEventListener('mouseup', () => { dragMode = null; moveStart = null; });
+  const endMouseDrag = () => { dragMode = null; moveStart = null; };
+  window.addEventListener('mouseup', endMouseDrag);
+  releaseCropCanvas_ = () => {
+    window.removeEventListener('mouseup', endMouseDrag);
+    composeState._drawSelection = null;
+    releaseCropCanvas_ = null;
+  };
 
   return {
     clearRect() {
@@ -9216,7 +9256,7 @@ function formatDraftSaveError_(error) {
 }
 
 async function saveDraft() {
-  if (isProductInputLocked_()) return;
+  if (isProductInputLocked_() || productSwitchInProgress_) return;
   const gasUrl = localStorage.getItem(SERVICE_URL_KEY);
   if (!gasUrl) {
     alert('設定画面でGAS URLを入力してください');

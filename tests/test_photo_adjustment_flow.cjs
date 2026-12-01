@@ -59,7 +59,7 @@ assert.equal(reopened.adjust.brightness, 14);
 assert.equal(reopened.adjust.shadows, 18);
 assert.equal(reopened.adjust.highlights, 22);
 
-// The current-input save uses full photo objects, unlike a temporary save.
+// Current inputs saved by older versions may still contain full photo objects.
 const fromCurrentInput = hooks.hydrateTemporaryDraftPhoto_(structuredClone(adjustedPhoto));
 assert.equal(fromCurrentInput.originalDataUrl, jpeg(originalSmall));
 assert.equal(fromCurrentInput.originalBase64HQ, originalHQ);

@@ -48,6 +48,54 @@ function app(storage, fetch, approve = false) {
   assert.equal(await afterReload.MercariAppTestHooks.callDescriptionAi(photo), '{"fixture":"recovered"}');
   assert.deepEqual(JSON.parse(storage.get(key)), []);
 
+  // Mac authentication and throttling reject a new POST before generation starts.
+  for (const [status, code] of [[401, 'UNAUTHORIZED'], [503, 'AUTH_NOT_CONFIGURED'], [429, 'RATE_LIMITED']]) {
+    const directStorage = new Map();
+    const direct = app(directStorage, async (_, options) => {
+      assert.equal(options.method, 'POST');
+      return { ...response({ ok: false, code }), ok: false, status };
+    });
+    await assert.rejects(direct.MercariAppTestHooks.callDescriptionAi(photo), err => err.code === code);
+    assert.deepEqual(JSON.parse(directStorage.get(key)), []);
+  }
+
+  // A read blocked after submission cannot prove the POST was rejected.
+  const lostStorage = new Map();
+  let submitted = 0;
+  const lost = app(lostStorage, async (_, options = {}) => {
+    if (options.method === 'POST') {
+      submitted++;
+      throw Error('Load failed');
+    }
+    return { ...response({ ok: false, code: 'UNAUTHORIZED' }), ok: false, status: 401 };
+  });
+  await assert.rejects(lost.MercariAppTestHooks.callDescriptionAi(photo), err => err.ambiguousDescriptionResult);
+  const receiptBeforeRead = lostStorage.get(key);
+  await assert.rejects(lost.MercariAppTestHooks.callDescriptionAi(photo), err => err.ambiguousDescriptionResult);
+  assert.equal(JSON.parse(receiptBeforeRead).length, 1);
+  assert.equal(lostStorage.get(key), receiptBeforeRead);
+  assert.equal(submitted, 1);
+
+  // Malformed successful responses and other operations' results need an exact-ID read.
+  const incomplete = [null, [], {}, { text: '   ' }, { text: 9 },
+    { text: 'another item', clientRequestId: 'wrong' }];
+  for (const body of incomplete) {
+    let id, reads = 0, sends = 0;
+    const ctx = app(new Map(), async (url, options = {}) => {
+      if (options.method === 'POST') {
+        sends++;
+        id = options.headers['X-Operation-Id'];
+        return response(body);
+      }
+      reads++;
+      assert.equal(new URL(url).searchParams.get('operationId'), id);
+      return response({ operationId: id, status: 'success', result: { clientRequestId: id, text: '{"fixture":"exact"}' } });
+    });
+    assert.equal(await ctx.MercariAppTestHooks.callDescriptionAi(photo), '{"fixture":"exact"}');
+    assert.equal(sends, 1);
+    assert.equal(reads, 1);
+  }
+
   // Unknown results stay protected indefinitely, including after expiry/restart.
   await assert.rejects(first.MercariAppTestHooks.callDescriptionAi(photo), e => e.ambiguousDescriptionResult);
   const idBeforeApproval = originalId;

@@ -38,7 +38,8 @@ function harness(count = 3) {
   const ctx = { URL, setTimeout, clearTimeout, __MERCARI_TEST__: true, pending, saves, locks,
     console: { ...console, error: (...args) => errors.push(args) }, localStorage: { getItem: () => null },
     document: { getElementById: get, createElement: tag => new Element(tag), body: { style: {} } },
-    confirm: message => (prompts.push(message), ctx.answer), alert: message => prompts.push(message), addEventListener() {}, answer: true };
+    confirm: message => (prompts.push(message), ctx.answer), alert: message => prompts.push(message),
+    addEventListener() {}, removeEventListener() {}, answer: true };
   ctx.window = ctx; ctx.globalThis = ctx; vm.createContext(ctx); vm.runInContext(source, ctx);
   const run = code => vm.runInContext(code, ctx);
   run(`uploadedImages = Array.from({length:${count}}, (_, index) => ({ id: 'p' + index, dataUrl: 'photo-' + index, originalBase64HQ: 'original-' + index, textOverlay: {text:'keep-'+index} }));
@@ -146,5 +147,20 @@ function harness(count = 3) {
     h.ctx.openImageCompose(); assert.match(h.get('compose-title').html, /v-test-current/);
     h.ctx.closeImageCompose(); assert.match(h.get('compose-title').html, /v-test-current/);
     h.ctx.openGridCompose(2); assert.match(h.get('compose-title').html, /v-test-current/); cases++; }
+  { const h = harness(3), listeners = new Set();
+    h.ctx.addEventListener = (type, fn) => { if (type === 'mouseup') listeners.add(fn); };
+    h.ctx.removeEventListener = (type, fn) => { if (type === 'mouseup') listeners.delete(fn); };
+    h.ctx.openImageCompose();
+    await h.get('compose-body').children[0].children[0].handlers.click();
+    assert.equal(h.run('composeState.step'), 2);
+    for (let i = 0; i < 3; i++) h.ctx.renderComposeStep();
+    assert.ok(listeners.size <= 1, 'rebuilding the crop canvas must release previous window listeners');
+    h.ctx.closeImageCompose();
+    assert.equal(listeners.size, 0);
+    for (const key of ['sourceImg', 'baseImg', 'croppedCanvas', '_drawSelection'])
+      assert.equal(h.run('composeState.' + key), null);
+    assert.equal(h.get('compose-body').children.length, 0);
+    assert.equal(h.get('compose-actions').children.length, 0);
+    h.unchanged(); cases++; }
   console.log(`PASS photo composition safety: ${cases} cases (atomic cutout/grid, replacement choice, errors, duplicate apply, cancel/product/order/late loads)`);
 })().catch(error => { console.error(error); process.exitCode = 1; });

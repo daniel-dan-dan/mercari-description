@@ -1,20 +1,20 @@
 const CACHE_PREFIX = 'mercari-description-';
-const CACHE_NAME = 'mercari-description-v20261122b';
+const CACHE_NAME = 'mercari-description-v20261202a';
 const ASSETS = [
   './',
   './index.html',
   './pair.html',
-  './styles.css?v=20261122b',
-  './public-config.js?v=20261122b',
-  './catalog-data.js?v=20261122b',
-  './photo-adjust.js?v=20261122b',
-  './photo-text.js?v=20261122b',
-  './photo-text-editor.js?v=20261122b',
-  './app.js?v=20261122b',
-  './inventory-hub.js?v=20261122b',
-  './review.js?v=20261122b',
-  './bootstrap.js?v=20261122b',
-  './pair.js?v=20261122b',
+  './styles.css?v=20261202a',
+  './public-config.js?v=20261202a',
+  './catalog-data.js?v=20261202a',
+  './photo-adjust.js?v=20261202a',
+  './photo-text.js?v=20261202a',
+  './photo-text-editor.js?v=20261202a',
+  './app.js?v=20261202a',
+  './inventory-hub.js?v=20261202a',
+  './review.js?v=20261202a',
+  './bootstrap.js?v=20261202a',
+  './pair.js?v=20261202a',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -84,23 +84,23 @@ self.addEventListener('fetch', event => {
   event.respondWith((async () => {
     // Keep the active release coherent while the next worker is waiting.
     // Reloading one file from a newer deployment must not mix two app versions.
-    if (knownAsset) {
-      const cache = await caches.open(CACHE_NAME);
-      const saved = await cache.match(event.request);
+    // Cache storage can be unavailable even with a working network connection.
+    const cache = await caches.open(CACHE_NAME).catch(() => null);
+    if (knownAsset && cache) {
+      const saved = await cache.match(event.request).catch(() => null);
       if (validAssetResponse_(knownAsset, saved)) return saved;
     }
     return fetch(request).then(response => {
       if (knownAsset && !validAssetResponse_(knownAsset, response)) throw new Error('invalid app response; using saved release');
-      if (knownAsset) {
-        event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.put(event.request, response.clone())));
+      if (knownAsset && cache) {
+        event.waitUntil(cache.put(event.request, response.clone()).catch(() => {}));
       }
       return response;
     }).catch(async () => {
-      const cache = await caches.open(CACHE_NAME);
-      const cached = await cache.match(event.request);
+      const cached = cache && await cache.match(event.request).catch(() => null);
       if (cached && (!knownAsset || validAssetResponse_(knownAsset, cached))) return cached;
-      if (event.request.mode === 'navigate') {
-        const index = await cache.match('./index.html');
+      if (cache && event.request.mode === 'navigate') {
+        const index = await cache.match('./index.html').catch(() => null);
         if (validAssetResponse_('./index.html', index)) return index;
       }
       throw new Error('offline asset unavailable');

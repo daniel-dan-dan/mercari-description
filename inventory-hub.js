@@ -193,6 +193,7 @@
         }
         const rejected = result?.ok === false && (result.requestAccepted === false
           || (result.httpStatus === 401 && result.code === 'UNAUTHORIZED')
+          || (result.httpStatus === 503 && result.code === 'AUTH_NOT_CONFIGURED')
           || (result.httpStatus === 429 && result.code === 'RATE_LIMITED'));
         if (rejected) {
           remember(null);
@@ -424,7 +425,7 @@
 
   globalThis.MercariInventoryHub = Object.freeze({ normalizeHub, filterItems, safeListingUrl, canStartReviewItem, createController, createRequest, mount, OPERATION_KEY });
   if (!globalThis.__MERCARI_TEST__) mount({ document, window, storage: localStorage,
-    ready: () => inventoryHubReady_, locked: () => isProductInputLocked_() || inventoryHubSwitchInProgress_,
+    ready: () => inventoryHubReady_, locked: () => isProductInputLocked_() || productSwitchInProgress_,
     operationId: () => createOperationId_('inventory-hub'), showScreen,
     hasInput: hasMeaningfulCurrentInput_, selectedUuid: () => normalizeInventoryUuid_(el('inventory-uuid-input')?.value), startListing: startListingFromInventory_,
     request: createRequest({ getServiceUrl: getMercariServiceUrl, fetchWithTimeout, readJsonResponse }),

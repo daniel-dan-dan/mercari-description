@@ -65,6 +65,24 @@ function fixture(handler, initial = null) {
   assert.equal(noService.controller.state.pending, null);
   assert.equal(noService.calls.length, 1);
 
+  // Authentication middleware can reject the POST before assigning an operation.
+  let configured = false;
+  const unconfigured = fixture(async (path, options) => {
+    if (path.includes('/result')) return { ok: false, code: 'OPERATION_NOT_FOUND', requestAccepted: false };
+    if (!options.method) return hub();
+    return configured ? { ok: true, status: 'done', operationId: options.body.operationId }
+      : { ok: false, httpStatus: 503, code: 'AUTH_NOT_CONFIGURED', error: '接続コードが未設定です' };
+  });
+  assert.equal(await unconfigured.controller.start('reconcile'), false);
+  assert.equal(unconfigured.controller.state.pending, null);
+  assert.equal(unconfigured.calls.length, 1);
+  configured = true;
+  assert.equal(await unconfigured.controller.start('reconcile'), true);
+
+  const interrupted = fixture(async () => ({ ok: false, httpStatus: 503, code: 'AUTH_NOT_CONFIGURED' }), pending);
+  await interrupted.controller.resume();
+  assert.equal(interrupted.controller.state.pending.operationId, pending.operationId, 'a GET never disproves earlier admission');
+
   // Confirmation is not successful without exact item identity and readback.
   const confirmOp = { operationId: 'inventory-hub-confirm-old', kind: 'confirm', inventoryUuid: uuid, itemId: 'm1234' };
   let verified = false;
@@ -145,6 +163,6 @@ function fixture(handler, initial = null) {
     assert.ok(button.includes('aria-label='), id + ' keeps its accessible name');
   }
   assert.doesNotMatch(source, /\.innerHTML\s*=/);
-  assert.match(fs.readFileSync('sw.js', 'utf8'), /inventory-hub\.js\?v=20261122b/);
+  assert.match(fs.readFileSync('sw.js', 'utf8'), /inventory-hub\.js\?v=20261202a/);
   console.log('PASS inventory hub: held rows, filters, safe links, GET-only recovery, reload, exact receipt, no double writes, storage failures and stale reads');
 })().catch(error => { console.error(error); process.exitCode = 1; });

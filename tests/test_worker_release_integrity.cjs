@@ -10,15 +10,20 @@ function fixture({ badMime = false, failPut = false } = {}) {
   const listeners = {}, old = prefix + 'fixture-old', unrelated = 'another-app-cache';
   const maps = new Map([[old, new Map()], [unrelated, new Map()]]);
   const calls = { fetch: 0, put: 0, claim: 0 };
+  const faults = { open: false, read: false, write: false, offline: false };
   const key = input => new URL(typeof input === 'string' ? input : input.url, root).href;
   const caches = {
     async open(name) {
+      if (faults.open) throw Error('fixture cache unavailable');
       if (!maps.has(name)) maps.set(name, new Map());
       const data = maps.get(name);
       return { async put(input, response) {
-        if (failPut && ++calls.put === 3) throw Error('fixture quota');
+        if (faults.write || (failPut && ++calls.put === 3)) throw Error('fixture quota');
         data.set(key(input), response.clone());
-      }, async match(input) { return data.get(key(input))?.clone(); } };
+      }, async match(input) {
+        if (faults.read) throw Error('fixture cache read failed');
+        return data.get(key(input))?.clone();
+      } };
     },
     async keys() { return [...maps.keys()]; }, async delete(name) { return maps.delete(name); },
   };
@@ -29,6 +34,7 @@ function fixture({ badMime = false, failPut = false } = {}) {
       addEventListener(name, callback) { listeners[name] = callback; }, clients: { async claim() { calls.claim++; } } },
     fetch: async input => {
       calls.fetch++;
+      if (faults.offline) throw Error('fixture offline');
       const path = new URL(key(input)).pathname;
       const mime = (/\.(?:js|mjs)$/.test(path)) ? badMime ? 'text/html' : 'text/javascript'
         : path.endsWith('.wasm') ? 'application/wasm' : path.endsWith('.onnx') ? 'application/octet-stream' : path.endsWith('.css') ? 'text/css' : path.endsWith('.png') ? 'image/png'
@@ -42,7 +48,7 @@ function fixture({ badMime = false, failPut = false } = {}) {
     listeners[name]({ request, waitUntil: promise => pending.push(promise), respondWith: promise => { result = promise; } });
     const resolved = await result; await Promise.all(pending); return resolved;
   }
-  return { maps, old, unrelated, calls, event, paths: context.assetPaths, setBody(value) { body = value; } };
+  return { maps, old, unrelated, calls, faults, event, paths: context.assetPaths, setBody(value) { body = value; } };
 }
 (async () => {
   for (const options of [{ badMime: true }, { failPut: true }]) {
@@ -56,6 +62,20 @@ function fixture({ badMime = false, failPut = false } = {}) {
     const h = fixture();
     await assert.rejects(h.event('activate'));
     assert.equal(h.maps.has(h.old), true); assert.equal(h.calls.claim, 0);
+  }
+  {
+    const h = fixture(); await h.event('install');
+    const path = h.paths.find(path => path.startsWith('./app.js?'));
+    const request = new Request(new URL(path, root));
+    for (const fault of ['open', 'read', 'write']) {
+      h.maps.get(cacheName).delete(request.url);
+      h.faults[fault] = true;
+      assert.equal(await (await h.event('fetch', request)).text(), 'validated-release', fault);
+      h.faults[fault] = false;
+    }
+    await h.event('fetch', request);
+    h.faults.offline = true;
+    assert.equal(await (await h.event('fetch', request)).text(), 'validated-release', 'repaired cache serves offline');
   }
   {
     const h = fixture(); await h.event('install');

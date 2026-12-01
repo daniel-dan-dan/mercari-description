@@ -75,13 +75,42 @@ const record = (id = 'fixture') => ({ id, createdAt: Date.now(), updatedAt: Date
     await assert.rejects(app[name](...args), { name: 'InvalidStateError' });
     assert.equal(control.connections.at(-1).closed, true, `${name} releases failed DB connection`);
   }
-  await app.saveSession({ title: 'original', photos: ['fixture photo'] });
+  const small = 'YQ==', high = 'Yg==', url = 'data:image/jpeg;base64,' + small;
+  const photo = { mediaType: 'image/jpeg', base64: small, base64HQ: high, dataUrl: url,
+    originalDataUrl: url, originalBase64HQ: high, adjustSourceVersion: 1 };
+  await app.saveSession({ title: 'original', photos: [photo] });
+  const rawPhoto = (await app.loadSession()).photos[0];
+  assert.equal(rawPhoto.dataUrl, undefined);
+  assert.equal(rawPhoto.originalDataUrl, undefined);
+  assert.equal(rawPhoto.originalBase64HQ, '');
+  assert.deepEqual(structuredClone(app.hydrateTemporaryDraftPhoto_(rawPhoto)),
+    structuredClone(app.hydrateTemporaryDraftPhoto_(photo)));
   await assert.rejects(app.saveSession({ title: 'bad', invalid: () => {} }), { name: 'DataCloneError' });
   assert.equal(control.connections.at(-1).closed, true);
   assert.equal((await app.loadSession()).title, 'original');
   control.failure = 'abort';
   await assert.rejects(app.saveSession({ title: 'not committed' }));
   assert.equal((await app.loadSession()).title, 'original');
+
+  // Suspend all timers as a mobile browser can, then hide the page twice.
+  // Only a pending edit is persisted; simply leaving a clean/idle tab must not overwrite another tab.
+  let pendingTimer;
+  app.setTimeout = callback => { pendingTimer = callback; return 1; };
+  app.clearTimeout = () => { pendingTimer = null; };
+  app.__edited = { title: 'latest', photos: [photo] };
+  app.document = { getElementById() { return null; } };
+  vm.runInContext('collectState = () => __edited;', app);
+  app.scheduleSave();
+  const before = control.connections.length;
+  assert.equal(typeof pendingTimer, 'function');
+  app.handleSessionBackground_();
+  app.handleSessionBackground_();
+  await vm.runInContext('_sessionWriteChain', app);
+  assert.equal(control.connections.length, before + 1, 'visibilitychange followed by pagehide saves once');
+  assert.equal(pendingTimer, null);
+  const resumed = await app.loadSession();
+  assert.equal(resumed.title, 'latest');
+  assert.equal(app.hydrateTemporaryDraftPhoto_(resumed.photos[0]).originalBase64HQ, high);
 
   const original = record();
   assert.equal((await app.putTemporaryDraft_(original)).saved, true);
