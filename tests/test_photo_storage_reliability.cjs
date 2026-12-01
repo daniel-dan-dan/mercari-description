@@ -7,7 +7,7 @@ const source = fs.readFileSync('catalog-data.js', 'utf8') + '\n' + fs.readFileSy
 const fixtureError = name => Object.assign(new Error(name), { name });
 function harness() {
   const values = new Map(), connections = [];
-  const control = { failure: '', connections, values };
+  const control = { failure: '', connections, values, commits: 0 };
   function open() {
     const db = { closed: false, close() { this.closed = true; }, transaction(names) {
       if (control.failure === 'create') { control.failure = ''; throw fixtureError('InvalidStateError'); }
@@ -16,7 +16,7 @@ function harness() {
       names.forEach(name => { if (!values.has(name)) values.set(name, new Map()); });
       const draft = new Map(names.map(name => [name, structuredClone(values.get(name))]));
       const queue = []; let aborted = false;
-      const tx = { error: null, abort() { aborted = true; } };
+      const tx = { error: null, abort() { aborted = true; }, commit() { control.commits++; } };
       const request = operation => {
         const req = {};
         queue.push(() => { req.result = operation(); req.onsuccess?.({ target: req }); }); return req;
@@ -101,16 +101,22 @@ const record = (id = 'fixture') => ({ id, createdAt: Date.now(), updatedAt: Date
   app.document = { getElementById() { return null; } };
   vm.runInContext('collectState = () => __edited;', app);
   app.scheduleSave();
-  const before = control.connections.length;
+  const writer = await app.prepareSessionWriter_();
+  const before = control.commits;
   assert.equal(typeof pendingTimer, 'function');
   app.handleSessionBackground_();
   app.handleSessionBackground_();
+  assert.equal(control.commits, before + 1, 'issue one commit synchronously before page suspension');
   await vm.runInContext('_sessionWriteChain', app);
-  assert.equal(control.connections.length, before + 1, 'visibilitychange followed by pagehide saves once');
   assert.equal(pendingTimer, null);
   const resumed = await app.loadSession();
   assert.equal(resumed.title, 'latest');
   assert.equal(app.hydrateTemporaryDraftPhoto_(resumed.photos[0]).originalBase64HQ, high);
+  writer.onversionchange();
+  assert.equal(writer.closed, true);
+  const reopened = await app.prepareSessionWriter_();
+  assert.notEqual(reopened, writer);
+  reopened.onversionchange();
 
   const original = record();
   assert.equal((await app.putTemporaryDraft_(original)).saved, true);

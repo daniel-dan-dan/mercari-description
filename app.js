@@ -1356,6 +1356,7 @@ async function init() {
 
   // 前回のセッションを復元
   if (serviceUrl && authToken) {
+    prepareSessionWriter_().catch(() => {});
     try {
       const saved = await loadSession();
       if (saved) restoreState(saved);
@@ -5725,25 +5726,36 @@ function openDb() {
   });
 }
 
-async function saveSession(state) {
+let sessionWriterDb_ = null;
+let openingSessionWriter_ = null;
+function prepareSessionWriter_() {
+  if (!openingSessionWriter_) {
+    openingSessionWriter_ = openDb().then(db => {
+      sessionWriterDb_ = db;
+      const release = () => {
+        if (sessionWriterDb_ !== db) return;
+        sessionWriterDb_ = null;
+        openingSessionWriter_ = null;
+      };
+      db.onversionchange = () => { release(); db.close(); };
+      db.onclose = release;
+      return db;
+    }).catch(error => { openingSessionWriter_ = null; throw error; });
+  }
+  return openingSessionWriter_;
+}
+
+async function saveSession(state, writer = null) {
   const snapshot = compactTemporaryDraftState_(state);
-  const db = await openDb();
+  const db = writer || await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(DB_STORE, 'readwrite');
     tx.objectStore(DB_STORE).put({ ...snapshot, id: 'current', _savedAt: Date.now() });
-    tx.oncomplete = () => {
-      db.close();
-      resolve();
-    };
-    tx.onerror = (e) => {
-      db.close();
-      reject(e.target.error);
-    };
-    tx.onabort = () => {
-      db.close();
-      reject(tx.error || new Error('入力内容の自動保存が中断されました'));
-    };
-  }).finally(() => db.close());
+    tx.oncomplete = () => resolve();
+    tx.onerror = e => reject(e.target.error);
+    tx.onabort = () => reject(tx.error || new Error('入力内容の自動保存が中断されました'));
+    tx.commit?.();
+  }).finally(() => { if (!writer) db.close(); });
 }
 
 function formatCurrentSessionSaveError_(error) {
@@ -5756,7 +5768,9 @@ function formatCurrentSessionSaveError_(error) {
 
 async function saveSessionWithFeedback_(state) {
   try {
-    await saveSession(state);
+    // Use an already-open DB so a hide handler can issue put/commit before the page is frozen.
+    const db = sessionWriterDb_ || await prepareSessionWriter_();
+    await saveSession(state, db);
     const status = el('session-save-status');
     if (status && !status.hidden) status.hidden = true;
   } catch (error) {
@@ -6676,14 +6690,14 @@ async function saveCurrentSessionNow_() {
     _saveTimer = null;
   }
   const state = collectState();
-  _sessionWriteChain = _sessionWriteChain
-    .catch(() => {})
-    .then(() => saveSessionWithFeedback_(state));
+  // IndexedDB serializes write transactions on this store in creation order.
+  _sessionWriteChain = saveSessionWithFeedback_(state);
   await _sessionWriteChain;
 }
 
 function scheduleSave() {
   if (_saveTimer) clearTimeout(_saveTimer);
+  prepareSessionWriter_().catch(() => {});
   _saveTimer = setTimeout(() => {
     saveCurrentSessionNow_().catch(() => {});
   }, 400);
