@@ -24,6 +24,7 @@ const OFFICIAL_GAS_URL = String(
 const FALLBACK_GAS_URL = OFFICIAL_GAS_URL;
 const GAS_DISCOVERY_MAX_ATTEMPTS = 3;
 const GAS_DISCOVERY_RETRY_DELAYS_MS = [700, 1400];
+const MAC_WAKE_RETRY_DELAYS_MS = [0, 4000, 10000, 18000];
 const DRAFT_START_MAX_ATTEMPTS = 2;
 const DRAFT_START_TIMEOUT_MS = 120000;
 const DRAFT_START_RETRY_DELAY_MS = 1200;
@@ -2933,7 +2934,7 @@ function fetchWithTimeout(url, opts = {}, ms = 15000) {
   try { target = new URL(url, location.href); } catch (_) { target = null; }
   const isGas = target && target.hostname === 'script.google.com';
   const token = getApiAuthToken();
-  if (!isGas && token && !headers.has('Authorization')) {
+  if (!isGas && target?.pathname !== '/ping' && token && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`);
   }
   const method = String(opts.method || 'GET').toUpperCase();
@@ -3987,7 +3988,7 @@ async function fetchTunnelUrlFromGasOnce_(gasUrl, timeoutMs = 10000) {
     throw new Error(gasData.error || `GAS URLエラー (${gasResp.status})`);
   }
   let tunnelUrl = (gasData.data && gasData.data.url) || gasData.url || '';
-  if (!tunnelUrl) throw new Error('Macのメルカリ自動入力サービスが起動していません。Macでstart.pyを確認してください。');
+  if (!tunnelUrl) return '';
   tunnelUrl = normalizeMacServiceUrl_(tunnelUrl);
   if (!tunnelUrl) throw new Error('GASに登録されたMacサービスURLが正しくありません。');
   return tunnelUrl;
@@ -4017,14 +4018,16 @@ async function fetchTunnelUrlFromGas(gasUrl, { onRetry } = {}) {
 }
 
 async function pingMacService(url) {
-  let resp;
   try {
-    resp = await fetchWithTimeout(`${url}/ping`, {}, 8000);
-  } catch (err) {
-    throw new Error(formatNetworkError(err, 'Macサービス接続確認'));
+    const resp = await fetchWithTimeout(`${url}/ping`, {
+      cache: 'no-store', credentials: 'omit', redirect: 'error',
+    }, 8000);
+    if (!resp.ok) return false;
+    const data = await readJsonResponse(resp, 'Macサービス接続確認');
+    return data?.ok === true && data.authRequired === true;
+  } catch (_) {
+    return false;
   }
-  const json = await readJsonResponse(resp, 'Macサービス接続確認');
-  return !!json.ok;
 }
 
 async function discoverMercariServiceUrl_(statusCallback) {
@@ -4034,9 +4037,7 @@ async function discoverMercariServiceUrl_(statusCallback) {
   const cachedUrl = getCachedMacServiceUrl_();
   if (cachedUrl) {
     statusCallback?.('前回のMac接続先を確認中...');
-    try {
-      if (await pingMacService(cachedUrl)) return cachedUrl;
-    } catch (_) {}
+    if (await pingMacService(cachedUrl)) return cachedUrl;
   }
 
   const errors = [];
@@ -4045,28 +4046,27 @@ async function discoverMercariServiceUrl_(statusCallback) {
     const label = i === 0 ? 'MacサービスURLを取得中...' : '予備GAS URLでMacサービスURLを取得中...';
     try {
       statusCallback?.(label);
-      let tunnelUrl = await fetchTunnelUrlFromGas(gasUrl, {
-        onRetry: (attempt, maxAttempts) => {
-          statusCallback?.(`接続先の取得を再試行中... (${attempt}/${maxAttempts})`);
-        },
-      });
-
-      statusCallback?.('Macサービスに接続確認中...');
-      let passed = false;
-      try { passed = await pingMacService(tunnelUrl); } catch (_) {}
-      if (!passed) {
-        statusCallback?.('トンネル再接続中... (3秒後に再試行)');
-        await new Promise(resolve => setTimeout(resolve, 3000));
-        tunnelUrl = await fetchTunnelUrlFromGas(gasUrl, {
+      let tunnelUrl = '';
+      // Retry only discovery while the Mac wakes and registers its new address.
+      for (const delay of MAC_WAKE_RETRY_DELAYS_MS) {
+        if (delay) {
+          statusCallback?.('Macの接続を待っています。スリープ中なら画面を開いてください。');
+          await new Promise(resolve => setTimeout(resolve, delay));
+        }
+        const candidate = await fetchTunnelUrlFromGas(gasUrl, {
           onRetry: (attempt, maxAttempts) => {
-            statusCallback?.(`接続先の再取得中... (${attempt}/${maxAttempts})`);
+            statusCallback?.(`接続先の取得を再試行中... (${attempt}/${maxAttempts})`);
           },
         });
-        statusCallback?.('再接続確認中...');
-        try { passed = await pingMacService(tunnelUrl); } catch (_) {}
+        if (candidate && await pingMacService(candidate)) {
+          tunnelUrl = candidate;
+          break;
+        }
       }
-
-      if (!passed) throw new Error('Macサービスに接続できません。Cloudflare tunnelの再起動が必要です。');
+      if (!tunnelUrl) {
+        errors.push('Macに接続できません。Macの画面を開いてインターネット接続を確認し、少し待ってからもう一度お試しください。');
+        continue;
+      }
       cacheMacServiceUrl_(tunnelUrl);
       if (normalizeGasUrl(localStorage.getItem(SERVICE_URL_KEY)) !== gasUrl) {
         localStorage.setItem(SERVICE_URL_KEY, gasUrl);
@@ -4082,13 +4082,11 @@ async function discoverMercariServiceUrl_(statusCallback) {
   if (cachedUrl) {
     statusCallback?.('前回のMac接続先を再確認中...');
     await new Promise(resolve => setTimeout(resolve, 1200));
-    try {
-      if (await pingMacService(cachedUrl)) return cachedUrl;
-    } catch (_) {}
+    if (await pingMacService(cachedUrl)) return cachedUrl;
     clearCachedMacServiceUrl_();
   }
 
-  throw new Error(`MacサービスURLを取得できませんでした。${errors.join(' / ')}`);
+  throw new Error(errors.join(' / ') || 'Macの接続先を確認できませんでした。');
 }
 
 function waitForServiceDiscovery_(discovery, signal) {

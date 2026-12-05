@@ -15,7 +15,7 @@ function harness() {
  const {ctx,h}=harness();
  h.cacheMacServiceUrl_('https://live.trycloudflare.com');
  const requests=[];
- ctx.mock=async(url)=>{requests.push(url);return {ok:true,status:200,text:async()=>JSON.stringify({ok:true})};};
+ ctx.mock=async(url)=>{requests.push(url);return {ok:true,status:200,text:async()=>JSON.stringify({ok:true,authRequired:true})};};
  vm.runInContext('fetchWithTimeout = mock;',ctx);
  assert.equal(await h.createMacServiceUrlRefresher_(()=>{})(),'https://live.trycloudflare.com');
  assert.deepEqual(requests,['https://live.trycloudflare.com/ping'],'upload recovery must not discard healthy URL or call GAS');
