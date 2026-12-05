@@ -3899,6 +3899,7 @@ button.draft-check-item { display: grid; grid-template-columns: 24px minmax(0, 1
 .markdown-card-note { font-size: 13px; flex-wrap: wrap; }
 .markdown-auto-save-state { font-size: 13px; }
 .app-update-note { padding: 10px 12px; margin: 0 0 12px; background: #f4f8ff; border: 1px solid #cbd8ea; border-radius: 10px; color: #31435e; font-size: 13px; }
+.app-update-note > button { margin-inline-start: 8px; }
 @media (max-width: 380px) {
   #app { padding: 8px; }
   #main-screen { padding-inline: 10px; }

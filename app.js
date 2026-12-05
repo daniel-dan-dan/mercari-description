@@ -6693,6 +6693,23 @@ async function saveCurrentSessionNow_() {
   await _sessionWriteChain;
 }
 
+async function saveBeforeAppUpdate_() {
+  if (!inventoryHubReady_ || isProductInputLocked_() || productSwitchInProgress_) {
+    throw new Error('読み込みや処理が終わってから、もう一度お試しください。');
+  }
+  setProductSwitchLock_(true);
+  try {
+    stopActiveMultiVoiceInput({ clearStatus: true });
+    if (!el('main-screen').hidden || hasMeaningfulCurrentInput_()) {
+      await saveCurrentSessionNow_();
+    }
+    return () => setProductSwitchLock_(false);
+  } catch (error) {
+    setProductSwitchLock_(false);
+    throw error;
+  }
+}
+
 function scheduleSave() {
   if (_saveTimer) clearTimeout(_saveTimer);
   prepareSessionWriter_().catch(() => {});

@@ -3,7 +3,7 @@
 (() => {
   if (window.lucide) window.lucide.createIcons();
   if (!('serviceWorker' in navigator)) return;
-  const version = globalThis.MercariPublicConfig?.version || 'v20261205a';
+  const version = globalThis.MercariPublicConfig?.version || 'v20261205c';
   function releaseNumber(value) {
     const match = /^v(\d{8})([a-z]+)$/.exec(String(value || ''));
     return match ? [Number(match[1]), [...match[2]].reduce((n, c) => n * 26 + c.charCodeAt(0) - 96, 0)] : null;
@@ -15,16 +15,46 @@
   function hideUpdate() {
     document.getElementById('app-update-note')?.remove();
   }
+  let updateInProgress = false;
+  async function openNewVersion(target, button, hint) {
+    if (updateInProgress) return;
+    updateInProgress = button.disabled = true;
+    hint.textContent = '更新を準備しています…';
+    let unlock;
+    try {
+      const destination = new URL('./', location.href);
+      destination.searchParams.set('appVersion', target);
+      const response = await fetch(destination, { cache: 'no-store', redirect: 'error' }).catch(() => null);
+      const html = response?.ok && new DOMParser().parseFromString(await response.text(), 'text/html');
+      const nextVersion = html && html.querySelector('.app-version')?.textContent.trim();
+      if (!isNewer(nextVersion)) throw new Error('最新版に接続できません。通信を確認してからお試しください。');
+      unlock = await saveBeforeAppUpdate_();
+      location.replace(destination.href);
+    } catch (error) {
+      unlock?.();
+      hint.textContent = error?.message || '更新できませんでした。もう一度お試しください。';
+      updateInProgress = button.disabled = false;
+    }
+  }
   function showWaitingUpdate(target) {
     let note = document.getElementById('app-update-note');
     if (!note) {
-      note = document.createElement('p');
+      note = document.createElement('div');
       note.id = 'app-update-note';
       note.className = 'app-update-note';
-      note.setAttribute('role', 'status');
       document.getElementById('app')?.prepend(note);
     }
-    note.textContent = `新しい版（${target}）があります。入力を終えたら、アプリの画面をすべて閉じて開き直してください。`;
+    if (note.dataset.version === target) return;
+    note.dataset.version = target;
+    const hint = document.createElement('span');
+    hint.setAttribute('role', 'status');
+    hint.textContent = `新しい版（${target}）を利用できます。`;
+    const button = document.createElement('button');
+    button.className = 'btn small';
+    button.type = 'button';
+    button.textContent = '入力を保存して更新';
+    button.addEventListener('click', () => openNewVersion(target, button, hint));
+    note.replaceChildren(hint, button);
   }
   function workerVersion(worker) {
     return new Promise(resolve => {
@@ -48,12 +78,20 @@
     .then(registration => {
       async function refreshNotice() {
         const currentRevision = ++revision;
-        const waiting = registration.waiting;
-        if (!waiting || !navigator.serviceWorker.controller) { hideUpdate(); return; }
-        const target = await workerVersion(waiting);
+        const candidate = registration.waiting || navigator.serviceWorker.controller;
+        if (!candidate) { hideUpdate(); return; }
+        const target = await workerVersion(candidate);
         if (currentRevision !== revision) return;
-        if (registration.waiting === waiting && waiting.state === 'installed' && isNewer(target)) showWaitingUpdate(target);
+        if ((registration.waiting || navigator.serviceWorker.controller) === candidate
+            && ['installed', 'activated'].includes(candidate.state) && isNewer(target)) showWaitingUpdate(target);
         else hideUpdate();
+      }
+      let lastUpdateCheck = 0;
+      function checkForUpdate() {
+        refreshNotice();
+        if (Date.now() - lastUpdateCheck < 30000) return;
+        lastUpdateCheck = Date.now();
+        registration.update().then(refreshNotice).catch(error => console.warn('アプリ更新確認に失敗しました:', error));
       }
       const observed = new WeakSet();
       function observe(worker) {
@@ -69,11 +107,11 @@
         refreshNotice();
       });
       navigator.serviceWorker.addEventListener('controllerchange', refreshNotice);
-      window.addEventListener('pageshow', refreshNotice);
+      window.addEventListener('pageshow', checkForUpdate);
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') refreshNotice();
+        if (document.visibilityState === 'visible') checkForUpdate();
       });
-      return registration.update().then(refreshNotice);
+      checkForUpdate();
     })
     .catch(error => console.warn('アプリ更新確認に失敗しました:', error));
 })();
