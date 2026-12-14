@@ -22,5 +22,15 @@ const none=h.buildDescription({other_review:{choices:[],extras:'',operation:'動
 assert.match(none,/付属品はありません。/); assert.match(none,/動作確認が不要/);
 const apparel=h.buildDescription({brand:'テスト',material:'綿100%',color:'白'},'肩幅：45cm','','men');
 assert.match(apparel,/フォロー割/); assert.match(apparel,/【素材】綿100%/); assert.match(apparel,/肩幅：45cm/); assert.match(apparel,/発送/);
+for (const description of [text, unverified, none, h.buildDescription(data, '', '', 'other')]) {
+  assert.ok(description.endsWith('\n\n【購入元】\n大手リサイクルショップ'));
+  assert.equal(description.split('【購入元】').length, 2);
+  assert.equal(h.buildDraftPayload_({description, photos:[]}).description, description);
+}
+for (const audience of ['men', 'women']) {
+  const description = h.buildDescription(data, '', '', audience);
+  assert.match(description, /【購入元】\n大手リユースストア/);
+  assert.doesNotMatch(description, /大手リサイクルショップ/);
+}
 const html=fs.readFileSync('index.html','utf8'); assert.match(html,/id="other-review-panel"/);
 console.log('PASS sourced other template, accessories states, optional edits, edited/rehydrated state, unsafe sources, apparel preservation');

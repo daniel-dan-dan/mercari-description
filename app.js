@@ -2819,6 +2819,7 @@ ${nonApparel
 - 使ってよい季節ワード例: ${seasonRule.allowedWords.join('、')}
 - 使わない季節外れワード: ${seasonRule.disallowedWords.join('、')}
 - appeal には季節外れワードを入れない`}
+- item にブランド名を繰り返さず、title_keywords はブランド・品名・型番や他の候補と重複しない特徴を1要素に1つだけ入れる。正式名称・型番内の繰り返しはそのまま残す
 - title_keywords には、販売時期に合うかどうかに関係なく季節ワードを一切入れない
 - title_keywords には、カジュアル、ビジネス、フォーマル、セレモニーなどの着用場面・雰囲気語も一切入れない${buildPastListingStylePrompt(stylePrompt)}
 
@@ -4762,11 +4763,12 @@ async function describeAllPhotos_(images, onChunk) {
     offset += batch.length;
     return { batch, start };
   });
-  const context = { pending: new Map() };
+  const context = { pending: new Map(), total: images.length };
   for (let i = 0; i < details.length; i += 2) {
     const pair = details.slice(i, i + 2);
     const last = pair[pair.length - 1];
-    onChunk?.(images.length + '枚中、' + (pair[0].start + 1) + '〜' + (last.start + last.batch.length) + '枚目を確認中…');
+    context.range = (pair[0].start + 1) + '〜' + (last.start + last.batch.length);
+    onChunk?.('全' + images.length + '枚のうち、' + context.range + '枚目を準備中…');
     const results = await Promise.allSettled(pair.map(async ({batch, start}) => {
       const raw = await callDescriptionAiWithReceipt_(batch, onChunk, 'observe', '', completed, context);
       const result = parseAiJson(raw);
@@ -4808,13 +4810,54 @@ async function callDescriptionAiWithReceipt_(images, onChunk, mode, evidence, co
   return task;
 }
 
+// A suspended mobile browser can miss the POST response. While waiting, read
+// only this receipt. Never start a second generation or accept another job.
+async function waitForDescriptionPost_(url, id, payload) {
+  const send = async signal => {
+    const res = await fetchWithTimeout(`${url}/describe`, {
+      method: 'POST', signal,
+      headers: { 'Content-Type': 'application/json', 'X-Operation-Id': id },
+      body: JSON.stringify(payload),
+    }, 120000);
+    return { res, data: await readJsonResponse(res, 'AI生成') };
+  };
+  if (!globalThis.document?.addEventListener) return send();
+  const ctrl = new AbortController();
+  let checking = false, resolveSaved;
+  const saved = new Promise(resolve => { resolveSaved = resolve; });
+  const check = async () => {
+    if (checking || ctrl.signal.aborted || document.hidden) return;
+    checking = true;
+    try {
+      const outcome = await fetchDescriptionOperationResultOnce_(url, id);
+      if (!ctrl.signal.aborted && outcome.status === 'success' && outcome.result.ok !== false) {
+        resolveSaved({ saved: outcome.result });
+      }
+    } catch (_) {
+      // A failed probe must not interrupt an upload or discard its receipt.
+    } finally { checking = false; }
+  };
+  const timer = setInterval(check, 10000);
+  document.addEventListener('visibilitychange', check);
+  try {
+    return await Promise.race([send(ctrl.signal), saved]);
+  } finally {
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', check);
+    ctrl.abort();
+  }
+}
+
 async function submitPhotoGroup_(aiImages, onChunk, mode, evidence, completed, fingerprint, context) {
   let receipt = readDescriptionOperations_().find(record => record.fingerprint === fingerprint);
   const tunnelUrl = await getMercariServiceUrl(message => onChunk?.(message));
-  const recover = originalError => recoverDescriptionNetworkFailure_(tunnelUrl, receipt.operationId, originalError, {
-    onStatus: onChunk,
-    refreshUrl: () => getMercariServiceUrl(message => onChunk?.(message)),
-  });
+  const recover = originalError => {
+    onChunk?.('同じ受付番号で生成結果を確認中です。写真は再送しません。');
+    return recoverDescriptionNetworkFailure_(tunnelUrl, receipt.operationId, originalError, {
+      onStatus: onChunk,
+      refreshUrl: () => getMercariServiceUrl(),
+    });
+  };
   const finish = data => {
     const result = completeDescriptionAiResponse_(data, onChunk);
     if (mode === 'observe') completed.push(receipt.operationId);
@@ -4827,7 +4870,6 @@ async function submitPhotoGroup_(aiImages, onChunk, mode, evidence, completed, f
     throw error;
   };
   if (receipt) {
-    onChunk?.('前回の生成結果を確認中です。写真は再送しません...');
     try {
       return finish(await recover(new Error('前回の生成結果を確認しています')));
     } catch (error) {
@@ -4855,17 +4897,17 @@ async function submitPhotoGroup_(aiImages, onChunk, mode, evidence, completed, f
   }
   receipt = { operationId: createOperationId_('describe'), fingerprint, createdAt: Date.now() };
   writeDescriptionOperations_([receipt, ...readDescriptionOperations_()]);
-  let res, data;
+  onChunk?.(mode === 'observe'
+    ? `全${context.total}枚のうち、${context.range}枚目を確認中…`
+    : `写真${context.total}枚をもとに商品名と説明文を作成中…`);
+  let response;
   try {
-    res = await fetchWithTimeout(`${tunnelUrl}/describe`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Operation-Id': receipt.operationId },
-      body: JSON.stringify(payload),
-    }, 120000);
-    data = await readJsonResponse(res, 'AI生成');
+    response = await waitForDescriptionPost_(tunnelUrl, receipt.operationId, payload);
   } catch (error) {
     try { return finish(await recover(error)); } catch (failure) { return handleFailure(failure); }
   }
+  if (response.saved) return finish(response.saved);
+  const { res, data } = response;
   try {
     if (!data || typeof data !== 'object' || Array.isArray(data)
       || (data.clientRequestId && data.clientRequestId !== receipt.operationId)
@@ -4896,16 +4938,11 @@ function completeDescriptionAiResponse_(data, onChunk) {
   if (data.attempts > 1 && onChunk) {
     onChunk(`AI生成が一時失敗したため、自動再試行して成功しました（${data.attempts}回目）。`);
   }
-  if (onChunk) onChunk(data.text);
+  // Raw JSON may contain internal photo notes. Only the formatted result belongs in the editor.
   return data.text;
 }
 
 // ----- テンプレート組み立て -----
-function isMissingProductValue(value, { removeCondition = false } = {}) {
-  const cleaned = cleanProductNamePart(value, { removeCondition });
-  return !cleaned || cleaned === '---';
-}
-
 function cleanProductNamePart(value, { removeCondition = false } = {}) {
   let cleaned = cleanTitleSegment(value)
     .replace(/[✨★☆]+/g, '')
@@ -4920,39 +4957,48 @@ function cleanProductNamePart(value, { removeCondition = false } = {}) {
   return cleaned;
 }
 
-function addUniqueProductNamePart(parts, value, { removeCondition = false } = {}) {
-  const rawCleaned = cleanProductNamePart(value);
-  if (isMissingProductValue(rawCleaned)) return;
-  const rawComparable = normalizeTitleComparable(rawCleaned);
-  if (rawComparable && parts.some(part => normalizeTitleComparable(part) === rawComparable)) return;
+// Compare complete words, keeping the original spelling. Punctuation inside
+// model numbers and measurements is significant (AB-1 vs AB-10, 1.5 vs 15).
+function nameKey_(value) {
+  return cleanTitleSegment(value).normalize('NFKC').toLowerCase()
+    .replace(/[✨★☆\uFE0E\uFE0F]/g, '').trim();
+}
 
-  const cleaned = cleanProductNamePart(value, { removeCondition });
-  if (isMissingProductValue(cleaned, { removeCondition })) return;
-  const comparable = normalizeTitleComparable(cleaned);
-  if (!comparable) return;
-  if (parts.some(part => normalizeTitleComparable(part) === comparable)) return;
-  parts.push(cleaned);
+function newNameWords_(value, existing) {
+  const seen = new Set(nameKey_(existing).split(/\s+/));
+  return cleanTitleSegment(value).split(/\s+/).map(word => {
+    const repeated = word.split(/[・、]/);
+    return repeated.length > 1 && repeated.every(w => nameKey_(w) === nameKey_(repeated[0]))
+      ? repeated[0] : word;
+  }).filter(word => {
+    const key = nameKey_(word);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).join(' ');
 }
 
 function buildDescriptionProductName(aiData, mercariTitle = '') {
   const parts = [];
-  addUniqueProductNamePart(parts, aiData.brand);
-  addUniqueProductNamePart(parts, aiData.brand_en);
-  addUniqueProductNamePart(parts, aiData.item);
+  // Keep official names intact, including intentional repetition like Miu Miu.
+  function addName(value) {
+    const name = cleanProductNamePart(value);
+    if (!name || !newNameWords_(name, parts.join(' '))) return;
+    parts.push(name);
+  }
+  addName(aiData.brand);
+  addName(aiData.brand_en);
+  addName(generatedItemWords_(aiData.item, parts.join(' ')));
 
   const research = normalizeOtherResearch_(aiData.research);
   if (research.status === 'verified') {
-    addUniqueProductNamePart(parts, research.manufacturer);
-    if (!parts.some(part => part.split(/\s+/).includes(research.model))) addUniqueProductNamePart(parts, research.model);
+    addName(newNameWords_(research.manufacturer, parts.join(' ')));
+    addName(research.model);
   }
-  String(mercariTitle || '')
-    .split(/\s+/)
-    .forEach(word => {
-      if (!parts.some(part => part.split(/\s+/).some(token => normalizeTitleComparable(token) === normalizeTitleComparable(word)))) {
-        addUniqueProductNamePart(parts, word, { removeCondition: true });
-      }
-    });
-
+  const extra = newNameWords_(mercariTitle, parts.join(' '));
+  for (const word of extra.split(/\s+/)) {
+    addName(cleanProductNamePart(word, { removeCondition: true }));
+  }
   return parts.length ? parts.join(' ') : '---';
 }
 
@@ -5036,7 +5082,8 @@ function buildOtherDescription_(data, productName) {
     `【状態】\n${buyerFacingCopy_(data.condition) || '状態は写真をご確認ください。'}`,
     `【付属品】\n${otherAccessoryText_(research, review)}`,
     `【動作確認】\n${String(review.operation || '').trim() || '動作未確認です。'}`,
-    '✅即購入OKです！\n※状態・付属品・仕様は、写真と説明文をご確認ください。'].filter(Boolean).join('\n\n');
+    '✅即購入OKです！\n※状態・付属品・仕様は、写真と説明文をご確認ください。',
+    '【購入元】\n大手リサイクルショップ'].filter(Boolean).join('\n\n');
 }
 
 function otherSectionMatches_(description, label, value) {
@@ -5304,19 +5351,38 @@ function normalizeTitleComparable(value) {
 }
 
 function addUniqueTitleToken(tokens, token, existingTitle) {
-  const cleaned = cleanTitleSegment(token).replace(/[、。,.].*$/, '').trim();
-  if (!cleaned) return;
-  if (isDisallowedSeasonMarketingText(cleaned)) return;
-  if (isExcludedMercariTitleMarketingText(cleaned)) return;
-  if (mercariTitleLength(cleaned) > 12) return;
+  const cleaned = cleanTitleSegment(token).replace(/[、。,].*$/, '').trim();
+  if (!cleaned || isDisallowedSeasonMarketingText(cleaned) || isExcludedMercariTitleMarketingText(cleaned)) return;
+  // Preserve the old coverage check for Japanese descriptors already in the item
+  // (e.g. 長袖 in 長袖シャツ), without matching M in SAMPLE or AB-1 in AB-10.
+  const base = nameKey_(existingTitle);
+  const extra = newNameWords_(cleaned, existingTitle).split(/\s+/).filter(word => {
+    const key = nameKey_(word);
+    return !/^[ぁ-んァ-ヶー一-龠]{2,}$/.test(key) || !base.includes(key);
+  }).join(' ');
+  if (!extra || mercariTitleLength(extra) > 12) return;
+  if (!tokens.some(t => nameKey_(t) === nameKey_(extra))) tokens.push(extra);
+}
 
-  const comparable = normalizeTitleComparable(cleaned);
-  if (!comparable) return;
-  const titleComparable = normalizeTitleComparable(existingTitle);
-  if (titleComparable.includes(comparable)) return;
-  if (cleaned === 'チェック柄' && tokens.some(t => String(t).includes('チェック'))) return;
-  if (tokens.some(t => normalizeTitleComparable(t) === comparable)) return;
-  tokens.push(cleaned);
+// Only drop whole generic terms, not substrings of model numbers or sizes.
+function coveredTitleKeyword_(word, words) {
+  const key = nameKey_(word);
+  if (key === 'チェック柄' || key === 'チェック') {
+    return words.some(w => w !== key && (w.includes('ノバチェック') || w.includes('チェック柄')));
+  }
+  if (/^(?:コート|ジャケット|シャツ|パンツ|バッグ|ベビーカー)$/.test(key)) {
+    return words.some(w => w !== key && w.endsWith(key));
+  }
+  if (/^(?:ダウン|ウール|レザー|リネン|カシミヤ|シルク|デニム|フード|ベルト|ライナー|刺繍|ロゴ)$/.test(key)) {
+    return words.some(w => w !== key && w.startsWith(key));
+  }
+  return false;
+}
+
+function generatedItemWords_(item, brands) {
+  const words = newNameWords_(item, brands).split(/\s+/);
+  const keys = words.map(nameKey_);
+  return words.filter(word => !coveredTitleKeyword_(word, keys)).join(' ');
 }
 
 function getAiTitleKeywordList(aiData = {}) {
@@ -5457,37 +5523,33 @@ function buildMercariTitle(aiData = {}) {
     if (taggedUnused) text = text.replace(/タグ付(?:き)?|未使用|新品|極美品|超美品|美品|良品/g, '');
     return cleanTitleSegment(text);
   };
-  const brand = cleanGeneratedPart(aiData.brand || aiData.brand_en || '');
-  const item = cleanGeneratedPart(removeDeniedTitleFacts_(aiData.item, aiData));
+  const brand = (cleanTitleSegment(aiData.brand) || cleanTitleSegment(aiData.brand_en))
+    .replace(/[✨\uFE0E\uFE0F]/g, '');
+  const brands = [brand, aiData.brand_en].filter(Boolean).join(' ');
+  const item = generatedItemWords_(removeDeniedTitleFacts_(aiData.item, aiData), brands);
   const appealWords = extractTitleAppealWords(aiData);
   const hasGoodCondition = appealWords.includes('✨美品✨');
   const conditionPrefix = taggedUnused ? '✨タグ付き未使用✨' : hasGoodCondition ? '✨美品✨' : '';
-  const coreParts = [conditionPrefix, brand, item].filter(Boolean);
+  const itemTitle = cleanGeneratedPart(item);
+  const coreParts = [conditionPrefix, brand, itemTitle].filter(Boolean);
   const coreTitle = coreParts.join(' ').trim();
   let title = coreTitle;
 
   if (mercariTitleLength(title) > MAX_MERCARI_TITLE_LENGTH) {
-    const titleWithoutCondition = [brand, item].filter(Boolean).join(' ').trim();
+    const titleWithoutCondition = [brand, itemTitle].filter(Boolean).join(' ').trim();
     title = taggedUnused ? normalizeMercariTitle(coreTitle) : mercariTitleLength(titleWithoutCondition) <= MAX_MERCARI_TITLE_LENGTH
       ? titleWithoutCondition
       : normalizeMercariTitle(titleWithoutCondition);
   }
 
-  appealWords
-    .filter(word => word !== '✨美品✨')
-    .map(cleanGeneratedPart)
-    .filter(Boolean)
-    .forEach(word => {
-      if (!title) {
-        title = normalizeMercariTitle(word);
-        return;
-      }
-      if (normalizeTitleComparable(title).includes(normalizeTitleComparable(word))) return;
-      const candidate = `${title} ${word}`.trim();
-      if (mercariTitleLength(candidate) <= MAX_MERCARI_TITLE_LENGTH) {
-        title = candidate;
-      }
-    });
+  const candidates = appealWords.filter(word => word !== '✨美品✨').map(cleanGeneratedPart);
+  const words = newNameWords_(candidates.join(' '), title).split(/\s+/).filter(Boolean);
+  const allWords = nameKey_([title, ...words].join(' ')).split(/\s+/);
+  for (const word of words) {
+    if (coveredTitleKeyword_(word, allWords)) continue;
+    const candidate = (title + ' ' + word).trim();
+    if (mercariTitleLength(candidate) <= MAX_MERCARI_TITLE_LENGTH) title = candidate;
+  }
 
   return normalizeMercariTitle(title);
 }
@@ -5531,6 +5593,30 @@ function restoreGenerationUiState_(state) {
 }
 
 // ----- 生成実行 -----
+async function generateWithProgress_(images, textarea) {
+  const started = Date.now();
+  const hint = el('listing-action-hint');
+  const previousHint = hint?.textContent;
+  const placeholder = textarea.placeholder;
+  let phase = '写真を準備中…';
+  const render = () => {
+    const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000));
+    const message = phase + '（経過 ' + seconds + '秒）';
+    // Never save a progress message as the seller's description.
+    textarea.placeholder = message;
+    if (hint) hint.textContent = message;
+  };
+  render();
+  const timer = setInterval(render, 1000);
+  try {
+    return await callDescriptionAi(images, message => { phase = message; render(); });
+  } finally {
+    clearInterval(timer);
+    textarea.placeholder = placeholder;
+    if (hint) hint.textContent = previousHint;
+  }
+}
+
 async function generateDescription() {
   if (draftSaveInProgress || temporarySaveInProgress || productSwitchInProgress_) return;
   const measurements = collectMeasurements();
@@ -5610,11 +5696,7 @@ async function generateDescription() {
   setTimeout(() => el('result-section').scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
 
   try {
-    const rawText = await callDescriptionAi(uploadedImages, (chunk) => {
-      textarea.value = chunk;
-      textarea.scrollTop = textarea.scrollHeight;
-    });
-
+    const rawText = await generateWithProgress_(uploadedImages, textarea);
     textarea.classList.remove('streaming');
 
     let aiData;
