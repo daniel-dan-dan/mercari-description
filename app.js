@@ -1325,6 +1325,7 @@ async function init() {
   el('grid4-btn').addEventListener('click', () => openGridCompose(4));
   el('compose-close').addEventListener('click', closeImageCompose);
   el('draft-btn').addEventListener('click', saveDraft);
+  el('official-draft-export')?.addEventListener?.('click', exportOfficialDraft_);
   el('price-input').addEventListener('input', () => {
     scheduleSave();
     if (!pendingGenerationUi_) updateDraftChecklist();
@@ -9297,6 +9298,14 @@ function updateDraftChecklist() {
   const detailsOpen = !!checklist.querySelector?.('details')?.open;
   checklist.hidden = false;
   checklist.innerHTML = renderDraftChecklist_(items, detailsOpen);
+  const advice = el('official-draft-advice');
+  if (advice) {
+    const notes = getCurrentListingAdvice_();
+    advice.textContent = notes.join(' ');
+    advice.hidden = notes.length === 0;
+    const summary = checklist.querySelector?.('.draft-check-summary');
+    if (notes.length && summary && items.every(item => item.ok)) summary.textContent = '入力済みです。記載をご確認ください';
+  }
   listingValidation = { ok: items.every(item => item.ok), items };
   updateListingWorkflow_();
   return listingValidation;
@@ -9622,6 +9631,103 @@ function formatDraftSaveError_(error) {
   return raw;
 }
 
+// 公式プラグインへの受け渡しは端末内のファイルだけ。保存処理や出品は開始しない。
+function officialListingAdvice_({ title, description, condition, size, brand }) {
+  const warnings = [];
+  const norm = text => String(text || '').normalize('NFKC').trim().toLowerCase();
+  const name = norm(title);
+  const desc = norm(description);
+  const pair = name + '\n' + desc;
+  const sizes = new Set([...name.matchAll(/(?:^|[^a-z0-9])(xxxl|xxl|xxs|xl|xs|[slm]|[2-8]xl)(?![a-z0-9])/g)].map(m => m[1]));
+  for (const match of desc.matchAll(/(?:タグ表記|表記サイズ|サイズ|size)[】\s:]*([slm]|xxxl|xxl|xxs|xl|xs|[2-8]xl)(?![a-z0-9])/g)) sizes.add(match[1]);
+  if (/^(xxxl|xxl|xxs|xl|xs|[slm]|[2-8]xl)$/.test(norm(size))) sizes.add(norm(size));
+  if (sizes.size > 1) warnings.push('商品名・説明文・選択欄のサイズが複数あります。タグと実寸をご確認ください。');
+  if ((condition === '新品、未使用' && /中古品|使用感あり|着用しました|数回使用|汚れあり/.test(pair))
+    || (condition && !['新品、未使用', '未使用に近い'].includes(condition) && /新品未使用|新品、未使用|未使用品|新品タグ付き/.test(name))) {
+    warnings.push('商品名や説明文と選択した状態をご確認ください。');
+  }
+  if (/動作未確認|動作確認していません/.test(pair) && /動作良好|動作確認済|正常動作/.test(pair)) {
+    warnings.push('動作を確認済みと未確認の両方で記載しています。');
+  }
+  const families = [ /ユニクロ|uniqlo/, /チャンピオン|champion/, /プーマ|puma/, /ラルフローレン|ralphlauren/,
+    /アディダス|adidas/, /ナイキ|nike/, /ラコステ|lacoste/, /バーバリー|burberry/, /エルエルビーン|llbean/ ];
+  const byBrand = text => families.filter(pattern => pattern.test(norm(text).replace(/[\s.]/g, '')));
+  const sets = [byBrand(brand), byBrand(name), byBrand(desc.split('【購入元】')[0])].filter(s => s.length);
+  if (sets.length > 1 && !sets[0].some(p => sets.every(s => s.includes(p)))) {
+    warnings.push('ブランド欄と商品名・説明文のブランドをご確認ください。');
+  }
+  return warnings;
+}
+
+function getCurrentListingAdvice_() {
+  return officialListingAdvice_({
+    title: el('title-text').value, description: el('result-text').value, condition: el('m-condition').value,
+    brand: el('m-brand').value, size: getSelectedMercariSize(),
+  });
+}
+
+function exportOfficialDraft_() {
+  if (isProductInputLocked_() || productSwitchInProgress_) return;
+  if (!lastAiData || !updateDraftChecklist()?.ok) {
+    alert('先に下書きの入力と写真の確認を完了してください。');
+    return;
+  }
+  const notes = getCurrentListingAdvice_();
+  if (notes.length && !confirm(notes.join('\n') + '\n内容を確認してファイルを作りますか？')) return;
+  try {
+    const payload = currentDraftPayload_().payload;
+    const workflowId = getCurrentProductWorkflowId_();
+    const fingerprint = draftPayloadFingerprint_(payload);
+    if (readDraftOperations_().some(row => !row.notSaved &&
+        (row.workflowId === workflowId || row.fingerprint === fingerprint))) {
+      alert('同じ商品のMac保存記録があります。下書き一覧と受付結果を確認してください。');
+      return;
+    }
+    if (!confirm('写真、説明文、選択した在庫の管理番号をこの端末に保存します。ファイルは本人のMacだけで使い、使用後は削除してください。メルカリには送信されません。')) return;
+    const handoff = { schema: 'mercari-app-handoff-v1', workflowId, payload,
+      sizeRequired: isMercariSizeRequiredForCategoryKey(payload.mercari_category_key) };
+    const text = JSON.stringify(handoff);
+    const link = document.createElement('a');
+    const marker = 'mercari_official_export_' + workflowId;
+    localStorage.setItem(marker, '1');
+    if (localStorage.getItem(marker) !== '1') throw new Error('二重保存防止用の記録を作れないため、中止しました。');
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    try {
+      link.download = 'mercari-draft-' + Date.now() + '.json';
+      link.href = url;
+      document.body.append(link);
+      link.click();
+    } finally {
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }
+  } catch (error) {
+    alert(error?.message || 'ファイルを準備できません。入力内容はこのまま残ります。');
+  }
+}
+
+
+function currentDraftPayload_() {
+  const price = el('price-input').value;
+  const mercariCategoryKey = getSelectedMercariCategoryKey();
+  const mercariCategoryOption = getMercariCategoryOption(mercariCategoryKey);
+  const inventoryState = getInventoryReferenceState_();
+  return buildDraftPayloadWithinLimit_({
+    title: el('title-text').value || lastAiData.title,
+    description: el('result-text').value.trim() || lastAiData.description,
+    price,
+    category: CATEGORY_JP[lastAiData.category] || lastAiData.category,
+    mercariCategoryKey,
+    mercariCategoryLabel: mercariCategoryOption.label,
+    mercariCategoryPath: mercariCategoryOption.path,
+    mercariBrand: el('m-brand').value,
+    mercariSize: getSelectedMercariSize(),
+    photos: uploadedImages,
+    mercariCondition: el('m-condition').value,
+    inventoryUuid: inventoryState.uuid,
+  });
+}
+
 async function saveDraft() {
   if (isProductInputLocked_() || productSwitchInProgress_) return;
   const gasUrl = localStorage.getItem(SERVICE_URL_KEY);
@@ -9669,6 +9775,12 @@ async function saveDraft() {
     return;
   }
 
+  // A local export is not a Mercari receipt. Never switch writers automatically.
+  const exportKey = 'mercari_official_export_' + getCurrentProductWorkflowId_();
+  if (localStorage.getItem(exportKey) === '1' && !confirm(
+    'この商品は公式プラグイン用に書き出しています。公式の処理が進行中・結果不明・保存済みの場合はキャンセルしてください。下書きと出品一覧を確認し、公式で未保存と確認できた場合だけMac自動入力を続けますか？'
+  )) return;
+
   const draftStatus = el('draft-status');
   const draftBtn = el('draft-btn');
   let waitControl = null;
@@ -9684,23 +9796,7 @@ async function saveDraft() {
 
   try {
     draftFeedbackSignature = draftFormSignature_();
-    const mercariCategoryKey = getSelectedMercariCategoryKey();
-    const mercariCategoryOption = getMercariCategoryOption(mercariCategoryKey);
-    const inventoryState = getInventoryReferenceState_();
-    const draftPayload = buildDraftPayloadWithinLimit_({
-      title: el('title-text').value || lastAiData.title,
-      description: el('result-text').value.trim() || lastAiData.description,
-      price,
-      category: CATEGORY_JP[lastAiData.category] || lastAiData.category,
-      mercariCategoryKey,
-      mercariCategoryLabel: mercariCategoryOption.label,
-      mercariCategoryPath: mercariCategoryOption.path,
-      mercariBrand: el('m-brand').value,
-      mercariSize: getSelectedMercariSize(),
-      photos: uploadedImages,
-      mercariCondition: el('m-condition').value,
-      inventoryUuid: inventoryState.uuid,
-    });
+    const draftPayload = currentDraftPayload_();
     const draftOperation = getOrCreateDraftOperation_(draftPayload.payload, Date.now(), getCurrentProductWorkflowId_());
     draftOperationId = draftOperation.operationId;
     draftReused = draftOperation.reused;
@@ -9745,14 +9841,14 @@ async function saveDraft() {
       });
       completedDraftData = completedDraft.data;
     }
-    draftStatus.textContent = inventoryState.uuid
+    draftStatus.textContent = draftPayload.payload.inventoryUuid
       ? '下書き保存が完了しました。出品確定後、価格改定アプリの最新取得で在庫連携を確認します。'
       : '下書き保存が完了しました。在庫未選択のため自動連携対象外です。メルカリアプリで確認してください。';
     if (completedDraftData?.inventoryLink?.status === 'needs_review') {
       draftStatus.textContent = '下書き保存が完了しました。'
         + ' 【要確認】在庫連携の確認が必要です。価格改定アプリの在庫連携状況を確認してください。下書きの再保存は不要です。';
     }
-    if (!mercariCategoryOption.path.length) {
+    if (!draftPayload.payload.mercari_category.length) {
       draftStatus.textContent += ' カテゴリ・ブランド・必要なサイズは、メルカリの下書きで選択してください。';
     }
     if (Array.isArray(completedDraftData?.manualReviewFields)

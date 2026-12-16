@@ -11,8 +11,8 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=20261216e">
-  <script src="public-config.js?v=20261216e"></script>
+  <link rel="stylesheet" href="styles.css?v=20261216f">
+  <script src="public-config.js?v=20261216f"></script>
   <script src="vendor/lucide/lucide.min.js?v=1.24.0"></script>
 </head>
 <body>
@@ -59,7 +59,7 @@
           </div>
           <p id="listing-style-status" class="note small unknown">まだ過去出品の文体を取得していません。</p>
         </details>
-      <p class="settings-version" id="settings-version">v20261216e / UI改善・セキュリティ強化</p>
+      <p class="settings-version" id="settings-version">v20261216f / UI改善・セキュリティ強化</p>
     </section>
 
     <!-- メイン画面 -->
@@ -89,7 +89,7 @@
 
     <section id="main-screen" class="screen" hidden>
       <header>
-        <div class="app-heading"><h1>メルカリAI出品</h1><small class="app-version">v20261216e</small></div>
+        <div class="app-heading"><h1>メルカリAI出品</h1><small class="app-version">v20261216f</small></div>
         <div class="header-actions">
           <button id="reset-btn" class="icon-btn" title="入力内容をリセット" aria-label="入力内容をリセット"><i data-lucide="trash-2" aria-hidden="true"></i></button>
           <button id="inventory-hub-open" class="icon-btn" type="button" title="在庫" aria-label="在庫" disabled><i data-lucide="package" aria-hidden="true"></i></button>
@@ -213,6 +213,12 @@
         <h2>2. 内容を確認</h2>
         <div id="draft-check-card" class="draft-card draft-check-card">
           <div id="draft-checklist" class="draft-checklist" hidden></div>
+          <p id="official-draft-advice" class="status warn" role="status" hidden></p>
+          <details class="draft-check-completed">
+            <summary>公式プラグインで下書きを確認する</summary>
+            <p class="note small">写真と内容をファイルにまとめます。ご自身のMacでCodexに渡すと重複や発送条件を照合できます。公式で保存した後は、Mac自動入力を重ねないでください。</p>
+            <button type="button" class="btn" id="official-draft-export">確認用ファイルを作る</button>
+          </details>
         </div>
         <div id="result-meta" class="result-meta" hidden></div>
 
@@ -405,9 +411,9 @@
         <div id="background-choices">
           <div class="scene-samples" role="group" aria-label="背景の種類">
             <button type="button" data-scene="auto"><span class="scene-auto" aria-hidden="true"><i data-lucide="sparkles"></i></span>おまかせ</button>
-            <button type="button" data-scene="terrace"><img src="assets/scenes/terrace.jpg?v=20261216e" alt="">玄関テラス</button>
-            <button type="button" data-scene="kids"><img src="assets/scenes/kids.jpg?v=20261216e" alt="">子供部屋</button>
-            <button type="button" data-scene="room"><img src="assets/scenes/room.jpg?v=20261216e" alt="">明るい室内</button>
+            <button type="button" data-scene="terrace"><img src="assets/scenes/terrace.jpg?v=20261216f" alt="">玄関テラス</button>
+            <button type="button" data-scene="kids"><img src="assets/scenes/kids.jpg?v=20261216f" alt="">子供部屋</button>
+            <button type="button" data-scene="room"><img src="assets/scenes/room.jpg?v=20261216f" alt="">明るい室内</button>
             <button type="button" data-scene="white"><span class="scene-white"></span>白</button>
             <button type="button" data-scene="gray"><span class="scene-gray"></span>グレー</button>
           </div>
@@ -512,7 +518,7 @@
     <section id="compose-modal" class="modal" hidden>
       <div class="modal-content compose">
         <header class="modal-header">
-          <h2 id="compose-title">✂️ 画像合成 <span class="ver-tag">v20261216e</span></h2>
+          <h2 id="compose-title">✂️ 画像合成 <span class="ver-tag">v20261216f</span></h2>
           <button id="compose-close" class="icon-btn" title="閉じる" aria-label="画像編集を閉じる"><i data-lucide="x" aria-hidden="true"></i></button>
         </header>
         <p id="compose-step-label" class="compose-step-label"></p>
@@ -523,16 +529,16 @@
 
   </div>
 
-  <script src="catalog-data.js?v=20261216e"></script>
-  <script src="photo-adjust.js?v=20261216e"></script>
-  <script src="photo-text.js?v=20261216e"></script>
-  <script src="photo-text-editor.js?v=20261216e"></script>
-  <script src="background-engine.js?v=20261216e"></script>
-  <script src="background-scene.js?v=20261216e"></script>
-  <script src="background-editor.js?v=20261216e"></script>
-  <script src="app.js?v=20261216e"></script>
-  <script src="inventory-hub.js?v=20261216e"></script>
-  <script src="review.js?v=20261216e"></script>
-  <script src="bootstrap.js?v=20261216e"></script>
+  <script src="catalog-data.js?v=20261216f"></script>
+  <script src="photo-adjust.js?v=20261216f"></script>
+  <script src="photo-text.js?v=20261216f"></script>
+  <script src="photo-text-editor.js?v=20261216f"></script>
+  <script src="background-engine.js?v=20261216f"></script>
+  <script src="background-scene.js?v=20261216f"></script>
+  <script src="background-editor.js?v=20261216f"></script>
+  <script src="app.js?v=20261216f"></script>
+  <script src="inventory-hub.js?v=20261216f"></script>
+  <script src="review.js?v=20261216f"></script>
+  <script src="bootstrap.js?v=20261216f"></script>
 </body>
 </html>
