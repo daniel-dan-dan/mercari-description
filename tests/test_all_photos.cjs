@@ -7,6 +7,7 @@ ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync('catalog-data.js','utf8') + '\n' + fs.readFileSync('app.js','utf8'), ctx);
 vm.runInContext(`
+  getMercariServiceUrl = async () => 'https://legacy.invalid';
   callDescriptionAiWithReceipt_ = async (batch, cb, mode, evidence) => {
     groups.push({mode, ids: batch.map(photo=>photo.base64), evidence});
     const checks = Object.fromEntries(batch.map((photo,i) => ['photo_' + (i+1), '型番 ' + photo.base64]));

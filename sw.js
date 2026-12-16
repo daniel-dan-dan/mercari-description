@@ -1,20 +1,33 @@
 const CACHE_PREFIX = 'mercari-description-';
-const CACHE_NAME = 'mercari-description-v20261214a';
+const CACHE_NAME = 'mercari-description-v20261216d';
 const ASSETS = [
   './',
   './index.html',
   './pair.html',
-  './styles.css?v=20261214a',
-  './public-config.js?v=20261214a',
-  './catalog-data.js?v=20261214a',
-  './photo-adjust.js?v=20261214a',
-  './photo-text.js?v=20261214a',
-  './photo-text-editor.js?v=20261214a',
-  './app.js?v=20261214a',
-  './inventory-hub.js?v=20261214a',
-  './review.js?v=20261214a',
-  './bootstrap.js?v=20261214a',
-  './pair.js?v=20261214a',
+  './styles.css?v=20261216d',
+  './public-config.js?v=20261216d',
+  './catalog-data.js?v=20261216d',
+  './photo-adjust.js?v=20261216d',
+  './photo-text.js?v=20261216d',
+  './photo-text-editor.js?v=20261216d',
+  './background-engine.js?v=20261216d',
+  './background-scene.js?v=20261216d',
+  './background-editor.js?v=20261216d',
+  './background-worker.js?v=20261216d',
+  './assets/scenes/kids.jpg?v=20261216d',
+  './assets/scenes/terrace.jpg?v=20261216d',
+  './assets/scenes/room.jpg?v=20261216d',
+  './models/u2netp.onnx',
+  './models/LICENSE',
+  './vendor/onnxruntime/ort.wasm.min.js',
+  './vendor/onnxruntime/ort-wasm-simd-threaded.mjs',
+  './vendor/onnxruntime/ort-wasm-simd-threaded.wasm',
+  './vendor/onnxruntime/LICENSE',
+  './app.js?v=20261216d',
+  './inventory-hub.js?v=20261216d',
+  './review.js?v=20261216d',
+  './bootstrap.js?v=20261216d',
+  './pair.js?v=20261216d',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -31,6 +44,7 @@ function validAssetResponse_(asset, response) {
   if (/\.wasm$/.test(path)) return ['application/wasm', 'application/octet-stream'].includes(mime);
   if (/\.onnx$/.test(path)) return mime === 'application/octet-stream';
   if (/\.css$/.test(path)) return mime === 'text/css';
+  if (/\.jpg$/.test(path)) return mime === 'image/jpeg';
   if (/\.png$/.test(path)) return mime === 'image/png';
   if (/\.json$/.test(path)) return ['application/json', 'application/manifest+json'].includes(mime);
   if (/\/LICENSE$/.test(path)) return ['text/plain', 'application/octet-stream'].includes(mime);

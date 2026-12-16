@@ -6,13 +6,13 @@
   <meta name="theme-color" content="#f23d4a">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow, noarchive">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://static.mercdn.net; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://*.googleusercontent.com https://*.trycloudflare.com http://127.0.0.1:* http://localhost:*; font-src 'self' data:; media-src 'self' data: blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob: https://static.mercdn.net; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://*.googleusercontent.com https://*.trycloudflare.com http://127.0.0.1:* http://localhost:*; font-src 'self' data:; media-src 'self' data: blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
   <title>メルカリAI出品</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=20261214a">
-  <script src="public-config.js?v=20261214a"></script>
+  <link rel="stylesheet" href="styles.css?v=20261216d">
+  <script src="public-config.js?v=20261216d"></script>
   <script src="vendor/lucide/lucide.min.js?v=1.24.0"></script>
 </head>
 <body>
@@ -59,7 +59,7 @@
           </div>
           <p id="listing-style-status" class="note small unknown">まだ過去出品の文体を取得していません。</p>
         </details>
-      <p class="settings-version" id="settings-version">v20261214a / UI改善・セキュリティ強化</p>
+      <p class="settings-version" id="settings-version">v20261216d / UI改善・セキュリティ強化</p>
     </section>
 
     <!-- メイン画面 -->
@@ -89,7 +89,7 @@
 
     <section id="main-screen" class="screen" hidden>
       <header>
-        <div class="app-heading"><h1>メルカリAI出品</h1><small class="app-version">v20261214a</small></div>
+        <div class="app-heading"><h1>メルカリAI出品</h1><small class="app-version">v20261216d</small></div>
         <div class="header-actions">
           <button id="reset-btn" class="icon-btn" title="入力内容をリセット" aria-label="入力内容をリセット"><i data-lucide="trash-2" aria-hidden="true"></i></button>
           <button id="inventory-hub-open" class="icon-btn" type="button" title="在庫" aria-label="在庫" disabled><i data-lucide="package" aria-hidden="true"></i></button>
@@ -148,13 +148,14 @@
         <details id="compose-btn-row" class="photo-edit-menu" hidden>
           <summary class="photo-edit-trigger">
             <span>写真編集</span>
-            <small>文字入れ・合成</small>
+            <small>文字入れ・合成・背景</small>
           </summary>
           <div class="photo-edit-options">
             <button id="photo-text-open" class="btn compose-open-btn" type="button">文字入れ</button>
             <button id="compose-open-btn" class="btn compose-open-btn">切り抜き合成</button>
             <button id="grid2-btn" class="btn compose-open-btn">2枚合成</button>
             <button id="grid4-btn" class="btn compose-open-btn">4枚合成</button>
+            <button id="background-open" class="btn compose-open-btn" type="button">背景を変更</button>
           </div>
         </details>
       </div>
@@ -385,6 +386,66 @@
     </dialog>
 
 
+    <dialog id="background-dialog" aria-labelledby="background-title">
+      <header class="modal-header">
+        <h2 id="background-title">背景を変更</h2>
+        <select id="background-photo" aria-label="背景を変える写真"></select>
+        <button id="background-close" class="icon-btn" type="button" aria-label="閉じる"><i data-lucide="x" aria-hidden="true"></i></button>
+      </header>
+      <div class="scene-stage" id="background-stage">
+        <canvas id="background-preview" width="640" height="640" aria-label="仕上がりのプレビュー"></canvas>
+      </div>
+      <div class="scene-tools">
+        <button type="button" id="background-original" aria-pressed="false">元写真を見る</button>
+        <button type="button" id="background-repair" aria-pressed="false">輪郭を調整</button>
+      </div>
+      <div id="background-scroll">
+        <div id="background-choices">
+          <div class="scene-samples" role="group" aria-label="背景の種類">
+            <button type="button" data-scene="auto"><span class="scene-auto" aria-hidden="true"><i data-lucide="sparkles"></i></span>おまかせ</button>
+            <button type="button" data-scene="terrace"><img src="assets/scenes/terrace.jpg?v=20261216d" alt="">玄関テラス</button>
+            <button type="button" data-scene="kids"><img src="assets/scenes/kids.jpg?v=20261216d" alt="">子供部屋</button>
+            <button type="button" data-scene="room"><img src="assets/scenes/room.jpg?v=20261216d" alt="">明るい室内</button>
+            <button type="button" data-scene="white"><span class="scene-white"></span>白</button>
+            <button type="button" data-scene="gray"><span class="scene-gray"></span>グレー</button>
+          </div>
+          <p class="note" id="background-color-note">商品の色に合わせてスタジオ風の背景を作ります。</p>
+          <label class="scene-setting" id="background-angle-row">背景の角度
+            <select id="background-angle">
+              <option value="auto">自動</option><option value="front">正面</option>
+              <option value="side">斜め</option><option value="down">見下ろし</option>
+            </select>
+          </label>
+          <label class="scene-setting">商品の大きさ
+            <input type="range" min="55" max="96" value="86" id="background-size">
+          </label>
+        </div>
+        <div id="background-tools" hidden>
+          <p class="note" id="background-brush-note">赤い部分が消えます。指でなぞって調整できます。</p>
+          <div class="scene-tools">
+            <button type="button" data-brush="restore" aria-pressed="true">戻す</button>
+            <button type="button" data-brush="erase" aria-pressed="false">消す</button>
+            <button type="button" data-brush="patch" aria-pressed="false">色消し</button>
+            <button type="button" id="background-undo">1つ戻す</button>
+            <button type="button" id="background-zoom" aria-pressed="false">2倍</button>
+          </div>
+          <label class="scene-setting">ペンの太さ<input type="range" id="background-pen" min="1" max="18" value="6"></label>
+          <p class="note" id="background-zoom-note" hidden>拡大中は「移動」で表示する場所を変えられます。</p>
+          <div class="scene-tools">
+            <button id="background-pan" type="button" aria-pressed="false" hidden>移動</button>
+            <button id="background-reset" type="button">最初の輪郭に戻す</button>
+          </div>
+        </div>
+      </div>
+      <footer>
+        <div class="scene-message">
+          <p id="background-status" role="status" aria-live="polite"></p>
+          <button class="btn small" type="button" id="background-retry" hidden>再試行</button>
+        </div>
+        <button id="background-apply" class="btn primary" type="button" disabled>1枚目に追加</button>
+      </footer>
+    </dialog>
+
     <dialog id="photo-text-dialog" aria-labelledby="photo-text-title">
       <div class="photo-text-content">
         <header class="modal-header photo-text-header">
@@ -449,7 +510,7 @@
     <section id="compose-modal" class="modal" hidden>
       <div class="modal-content compose">
         <header class="modal-header">
-          <h2 id="compose-title">✂️ 画像合成 <span class="ver-tag">v20261214a</span></h2>
+          <h2 id="compose-title">✂️ 画像合成 <span class="ver-tag">v20261216d</span></h2>
           <button id="compose-close" class="icon-btn" title="閉じる" aria-label="画像編集を閉じる"><i data-lucide="x" aria-hidden="true"></i></button>
         </header>
         <p id="compose-step-label" class="compose-step-label"></p>
@@ -460,13 +521,16 @@
 
   </div>
 
-  <script src="catalog-data.js?v=20261214a"></script>
-  <script src="photo-adjust.js?v=20261214a"></script>
-  <script src="photo-text.js?v=20261214a"></script>
-  <script src="photo-text-editor.js?v=20261214a"></script>
-  <script src="app.js?v=20261214a"></script>
-  <script src="inventory-hub.js?v=20261214a"></script>
-  <script src="review.js?v=20261214a"></script>
-  <script src="bootstrap.js?v=20261214a"></script>
+  <script src="catalog-data.js?v=20261216d"></script>
+  <script src="photo-adjust.js?v=20261216d"></script>
+  <script src="photo-text.js?v=20261216d"></script>
+  <script src="photo-text-editor.js?v=20261216d"></script>
+  <script src="background-engine.js?v=20261216d"></script>
+  <script src="background-scene.js?v=20261216d"></script>
+  <script src="background-editor.js?v=20261216d"></script>
+  <script src="app.js?v=20261216d"></script>
+  <script src="inventory-hub.js?v=20261216d"></script>
+  <script src="review.js?v=20261216d"></script>
+  <script src="bootstrap.js?v=20261216d"></script>
 </body>
 </html>

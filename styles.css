@@ -4285,3 +4285,79 @@ button.draft-check-item { display: grid; grid-template-columns: 24px minmax(0, 1
 .other-facts li { margin-bottom: 8px; }
 
 .file-label:has(+ input:focus-visible) { outline: 3px solid currentColor; }
+
+/* Fixed product preview and footer; only the controls scroll on small screens. */
+#background-open { grid-column: 1 / -1; }
+#photo-limit-note[data-background-only="true"] { color:var(--muted); }
+#background-tools .scene-tools button { padding-inline:1px; white-space:nowrap; }
+#background-dialog {
+  width: min(95vw, 540px); height: min(94vh, 860px); height: min(94dvh, 860px);
+  padding: 14px; border: 0; border-radius: 20px;
+  background: var(--surface); color: var(--ink); overflow: hidden;
+  box-shadow: 0 22px 70px #241a2355; overscroll-behavior: contain;
+}
+#background-dialog[open] { display:flex; flex-direction:column; gap:10px; }
+#background-dialog::backdrop { background: #21191eaa; }
+#background-dialog .modal-header { flex:none; display:flex; align-items:center; margin:0; padding:0; gap:8px; }
+#background-title { font-size:19px; font-weight:800; margin:0; white-space:nowrap; }
+#background-photo { flex:1; min-width:0; margin:0; padding:6px 24px 6px 8px; font-size:16px; min-height:38px; width:auto; }
+#background-close { flex:none; width:40px; height:40px; min-height:40px; padding:8px; }
+#background-dialog button { touch-action:manipulation; }
+#background-dialog button:disabled { opacity:.48; }
+#background-dialog p { margin:0; font-size:13px; line-height:1.45; }
+.scene-stage {
+  display:flex; align-items:center; justify-content:center; overflow:hidden; position:relative;
+  background:#f6f4f3; border-radius:12px; flex:0 0 min(40vh, 390px); flex-basis:min(38dvh, 390px);
+}
+#background-preview { display:block; width:auto; height:auto; max-width:100%; max-height:100%; }
+.scene-stage.adjusting #background-preview { touch-action:none; cursor:crosshair; }
+.scene-stage.enlarged #background-preview { transform:scale(2); }
+.scene-stage.moving #background-preview { cursor:move; }
+.scene-tools { display:flex; flex:none; gap:6px; }
+.scene-tools button, .scene-samples button {
+  font:inherit; font-size:13px; font-weight:650; border:1px solid var(--line); background:#fff;
+  color:var(--ink); border-radius:10px; padding:6px 3px; line-height:1.25; min-height:40px;
+  flex:1; cursor:pointer; min-width:0; margin:0;
+}
+#background-dialog button[aria-pressed="true"] {
+  background:var(--brand-soft); color:var(--brand-dark); border-color:var(--brand);
+  box-shadow:inset 0 0 0 1px var(--brand);
+}
+#background-scroll { min-height:0; flex:1; overflow:auto; overscroll-behavior:contain; padding:2px; }
+#background-choices, #background-tools { display:grid; gap:8px; }
+.scene-samples { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+.scene-samples button { padding:4px 4px 6px; font-size:12px; }
+.scene-samples img, .scene-samples span {
+  display:grid; place-items:center; width:100%; height:clamp(35px,5vh,60px); object-fit:cover;
+  margin-bottom:4px; border-radius:6px; border:1px solid #25142212;
+}
+.scene-auto { background:linear-gradient(140deg,#f5ebe2,#dfdfef,#cae5e8); color:#706085; }
+.scene-auto svg { width:20px; height:20px; }
+.scene-white { background:white; }
+.scene-gray { background:#e3e4e6; }
+#background-dialog .scene-setting { display:flex; align-items:center; gap:12px; margin:0; font-size:14px; font-weight:600; }
+.scene-setting input, .scene-setting select { flex:1; width:0; min-width:0; min-height:38px; margin:0; padding:4px 8px; font-size:16px; accent-color:var(--brand); }
+#background-dialog footer { flex:none; display:grid; gap:7px; }
+.scene-message { display:flex; align-items:center; gap:6px; }
+#background-status { color:var(--muted); flex:1; }
+#background-retry { min-height:40px; width:auto; margin:0; }
+#background-apply { min-height:48px; width:100%; padding:10px; margin:0; }
+@media (max-width:360px), (max-height:690px) {
+  #background-dialog { padding:10px; }
+  #background-dialog[open] { gap:5px; }
+  #background-title { font-size:16px; }
+  #background-tools .scene-tools { gap:3px; }
+  #background-tools .scene-tools button { padding-inline:0; font-size:11px; }
+  #background-dialog p, .scene-tools button { font-size:12px; }
+  .scene-stage { flex-basis:30vh; }
+  .scene-samples button { padding:2px 2px 4px; }
+  .scene-samples img, .scene-samples span { height:30px; }
+  #background-scroll { scrollbar-width:thin; }
+}
+@media (max-height:510px) {
+  #background-dialog[open] { display:grid; width:97vw; grid-template-columns:40% 1fr; grid-template-rows:auto 1fr auto auto; }
+  #background-dialog .modal-header, #background-dialog footer { grid-column:1 / -1; }
+  #background-scroll { grid-column:2; grid-row:2 / 4; }
+  .scene-stage { min-height:0; }
+  #background-dialog footer { grid-template-columns:1fr 1fr; }
+}

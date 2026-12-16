@@ -31,7 +31,7 @@ assert.equal(
   hooks.polishAppealText_(
     '滑らかな肌触りが魅力\nまた幅広い装いに自然となじみます',
   ),
-  '滑らかな肌触りが魅力。また、幅広い装いに自然となじみます。',
+  '滑らかな肌触りが魅力。\nまた、幅広い装いに自然となじみます。',
 );
 assert.equal(
   hooks.polishAppealText_(
@@ -99,7 +99,7 @@ const sanitized = hooks.sanitizeAiDataForSeason({
 }, 'men');
 assert.equal(
   sanitized.appeal,
-  '上質な風合いが魅力。さらに、端正な装いにまとまります。',
+  '上質な風合いが魅力。\nさらに、端正な装いにまとまります。',
 );
 assert.equal(
   hooks.sanitizeAiDataForSeason({
@@ -124,17 +124,10 @@ const prompt = hooks.buildDescriptionSystemPrompt(
   '過去の説明文では「です。」を連続して使います。',
   'men',
 );
-assert.match(prompt, /訴求文（appeal）の文体ルール（過去出品例より優先）/);
-assert.match(prompt, /意味の切れ目には読点「、」を入れる/);
-assert.match(prompt, /体言止めは多くても1文まで/);
-assert.match(prompt, /残りは自然な「です・ます」調/);
-assert.match(prompt, /読点不足、文末の重複、助詞の抜け/);
-assert.match(prompt, /内容はコピーせず、今回の写真で確認できる事実だけを書く/);
-assert.ok(
-  prompt.lastIndexOf('訴求文（appeal）の文体ルール')
-    > prompt.lastIndexOf('過去の説明文では'),
-  '文体品質ルールは過去出品スタイルより後に置き、最優先にする',
-);
+assert.match(prompt, /自然な段落は段落のまま/);
+assert.match(prompt, /タイトルは語順と強調/);
+assert.match(prompt, /例の商品名・数字・状態・付属品/);
+assert.doesNotMatch(prompt, /過去出品例より優先|2〜5項目の箇条書き/);
 
 const nonApparelPrompt = hooks.buildDescriptionSystemPrompt('', 'other');
 assert.match(nonApparelPrompt, /同じ型番の資料で確認した範囲/);
@@ -156,20 +149,22 @@ const description = hooks.buildDescription(
 );
 assert.match(
   description,
-  /ご覧いただきありがとうございます✨\n\n・滑らかな肌触りが魅力。\n・また、長く活躍します。\n\n【商品名】/,
+  /ご覧いただきありがとうございます✨\n\n滑らかな肌触りが魅力。\nまた、長く活躍します。\n\n【商品名】/,
 );
 
 console.log(JSON.stringify({
   ok: true,
   punctuationFallback: true,
-  promptPriority: 'appeal-rules-after-past-style',
-  version: 'v20261214a',
+  sampleStyle: 'paragraph-or-bullets',
+  version: 'v20261216d',
 }));
 
 const bulletInput = '・素材が特徴です。軽く羽織れます。\n・型番3.5です。';
-assert.equal(hooks.formatAppealBullets_(bulletInput), bulletInput);
-assert.equal(hooks.formatAppealBullets_(hooks.formatAppealBullets_(bulletInput)), bulletInput);
+assert.equal(hooks.polishAppealText_(bulletInput), bulletInput);
+assert.equal(hooks.polishAppealText_(hooks.polishAppealText_(bulletInput)), bulletInput);
 assert.equal(hooks.sanitizeAiDataForSeason({appeal:bulletInput}, 'other').appeal, bulletInput);
-assert.equal(hooks.formatAppealBullets_('-20℃対応です。型番3.5です。'), '・-20℃対応です。\n・型番3.5です。');
+assert.equal(hooks.polishAppealText_('-20℃対応です。型番3.5です。'), '-20℃対応です。型番3.5です。');
 assert.equal(hooks.cleanSeasonMarketingSentences('・夏向けです。\n・付属品があります。', {disallowedPatterns:[/夏向け/g]}), '・付属品があります。');
-assert.match(prompt, /特徴ごとに「・」で始まる箇条書き/);
+const paragraphs = '柄が映えるデザイン。\n\n肩にゆとりがあります。';
+assert.equal(hooks.sanitizeAiDataForSeason({appeal:paragraphs}, 'men').appeal, paragraphs);
+assert.ok(hooks.buildDescription({item:'上着', appeal:paragraphs}, '', '', 'men').includes(paragraphs));

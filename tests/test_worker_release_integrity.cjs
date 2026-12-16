@@ -37,7 +37,7 @@ function fixture({ badMime = false, failPut = false } = {}) {
       if (faults.offline) throw Error('fixture offline');
       const path = new URL(key(input)).pathname;
       const mime = (/\.(?:js|mjs)$/.test(path)) ? badMime ? 'text/html' : 'text/javascript'
-        : path.endsWith('.wasm') ? 'application/wasm' : path.endsWith('.onnx') ? 'application/octet-stream' : path.endsWith('.css') ? 'text/css' : path.endsWith('.png') ? 'image/png'
+        : path.endsWith('.wasm') ? 'application/wasm' : path.endsWith('.onnx') ? 'application/octet-stream' : path.endsWith('.css') ? 'text/css' : path.endsWith('.jpg') ? 'image/jpeg' : path.endsWith('.png') ? 'image/png'
           : path.endsWith('.json') ? 'application/json' : path.endsWith('/LICENSE') ? 'text/plain' : 'text/html';
       return new Response(body, { headers: { 'Content-Type': mime } });
     },
