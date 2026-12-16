@@ -11,8 +11,8 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=20261216d">
-  <script src="public-config.js?v=20261216d"></script>
+  <link rel="stylesheet" href="styles.css?v=20261216e">
+  <script src="public-config.js?v=20261216e"></script>
   <script src="vendor/lucide/lucide.min.js?v=1.24.0"></script>
 </head>
 <body>
@@ -59,7 +59,7 @@
           </div>
           <p id="listing-style-status" class="note small unknown">まだ過去出品の文体を取得していません。</p>
         </details>
-      <p class="settings-version" id="settings-version">v20261216d / UI改善・セキュリティ強化</p>
+      <p class="settings-version" id="settings-version">v20261216e / UI改善・セキュリティ強化</p>
     </section>
 
     <!-- メイン画面 -->
@@ -89,7 +89,7 @@
 
     <section id="main-screen" class="screen" hidden>
       <header>
-        <div class="app-heading"><h1>メルカリAI出品</h1><small class="app-version">v20261216d</small></div>
+        <div class="app-heading"><h1>メルカリAI出品</h1><small class="app-version">v20261216e</small></div>
         <div class="header-actions">
           <button id="reset-btn" class="icon-btn" title="入力内容をリセット" aria-label="入力内容をリセット"><i data-lucide="trash-2" aria-hidden="true"></i></button>
           <button id="inventory-hub-open" class="icon-btn" type="button" title="在庫" aria-label="在庫" disabled><i data-lucide="package" aria-hidden="true"></i></button>
@@ -180,7 +180,7 @@
             </label>
           </div>
         </div>
-        <p id="other-research-note" class="note small" hidden>メーカー・型番が読める写真も追加してください。生成時にネットで特徴と標準付属品を調べます。通常の生成料金に加えて検索のAPI料金がかかります。</p>
+        <p id="other-research-note" class="note small" hidden>メーカー・型番が読める写真も追加してください。特徴と標準付属品の検索にはAPI料金がかかります。写真の確認と調査を並行する場合、生成料金が増えることがあります。</p>
         <div id="category-field">
           <label for="category">カテゴリ</label>
           <select id="category">
@@ -258,10 +258,12 @@
               <p id="m-size-note" class="mercari-size-note">未判定</p>
             </div>
 
-            <label for="price-input">販売価格</label>
-            <div class="price-row">
-              <input type="number" id="price-input" placeholder="例: 3000" min="300" max="9999999">
-              <span class="yen-label">円</span>
+            <div id="listing-price-field">
+              <label for="price-input">販売価格</label>
+              <div class="price-row">
+                <input type="number" id="price-input" placeholder="例: 3000" min="300" max="9999999">
+                <span class="yen-label">円</span>
+              </div>
             </div>
 
             <div class="inventory-link-field">
@@ -403,9 +405,9 @@
         <div id="background-choices">
           <div class="scene-samples" role="group" aria-label="背景の種類">
             <button type="button" data-scene="auto"><span class="scene-auto" aria-hidden="true"><i data-lucide="sparkles"></i></span>おまかせ</button>
-            <button type="button" data-scene="terrace"><img src="assets/scenes/terrace.jpg?v=20261216d" alt="">玄関テラス</button>
-            <button type="button" data-scene="kids"><img src="assets/scenes/kids.jpg?v=20261216d" alt="">子供部屋</button>
-            <button type="button" data-scene="room"><img src="assets/scenes/room.jpg?v=20261216d" alt="">明るい室内</button>
+            <button type="button" data-scene="terrace"><img src="assets/scenes/terrace.jpg?v=20261216e" alt="">玄関テラス</button>
+            <button type="button" data-scene="kids"><img src="assets/scenes/kids.jpg?v=20261216e" alt="">子供部屋</button>
+            <button type="button" data-scene="room"><img src="assets/scenes/room.jpg?v=20261216e" alt="">明るい室内</button>
             <button type="button" data-scene="white"><span class="scene-white"></span>白</button>
             <button type="button" data-scene="gray"><span class="scene-gray"></span>グレー</button>
           </div>
@@ -510,7 +512,7 @@
     <section id="compose-modal" class="modal" hidden>
       <div class="modal-content compose">
         <header class="modal-header">
-          <h2 id="compose-title">✂️ 画像合成 <span class="ver-tag">v20261216d</span></h2>
+          <h2 id="compose-title">✂️ 画像合成 <span class="ver-tag">v20261216e</span></h2>
           <button id="compose-close" class="icon-btn" title="閉じる" aria-label="画像編集を閉じる"><i data-lucide="x" aria-hidden="true"></i></button>
         </header>
         <p id="compose-step-label" class="compose-step-label"></p>
@@ -521,16 +523,16 @@
 
   </div>
 
-  <script src="catalog-data.js?v=20261216d"></script>
-  <script src="photo-adjust.js?v=20261216d"></script>
-  <script src="photo-text.js?v=20261216d"></script>
-  <script src="photo-text-editor.js?v=20261216d"></script>
-  <script src="background-engine.js?v=20261216d"></script>
-  <script src="background-scene.js?v=20261216d"></script>
-  <script src="background-editor.js?v=20261216d"></script>
-  <script src="app.js?v=20261216d"></script>
-  <script src="inventory-hub.js?v=20261216d"></script>
-  <script src="review.js?v=20261216d"></script>
-  <script src="bootstrap.js?v=20261216d"></script>
+  <script src="catalog-data.js?v=20261216e"></script>
+  <script src="photo-adjust.js?v=20261216e"></script>
+  <script src="photo-text.js?v=20261216e"></script>
+  <script src="photo-text-editor.js?v=20261216e"></script>
+  <script src="background-engine.js?v=20261216e"></script>
+  <script src="background-scene.js?v=20261216e"></script>
+  <script src="background-editor.js?v=20261216e"></script>
+  <script src="app.js?v=20261216e"></script>
+  <script src="inventory-hub.js?v=20261216e"></script>
+  <script src="review.js?v=20261216e"></script>
+  <script src="bootstrap.js?v=20261216e"></script>
 </body>
 </html>

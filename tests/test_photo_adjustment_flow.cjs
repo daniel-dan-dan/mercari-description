@@ -145,6 +145,15 @@ context.document = { createElement(tag) { assert.equal(tag, 'canvas'); return fa
 vm.runInContext('loadImage = src => __loadPhoto(src);', context);
 
 async function testPhotoRendering() {
+  context.FileReader = class {
+    readAsDataURL() { this.result = jpeg(originalSmall); this.onload(); }
+  };
+  const imported = await context.processImage({}, 'none', 0);
+  assert.equal(loadedSources.length, 1, 'neutral upload does not decode a second JPEG');
+  assert.equal(imported.dataUrl, imported.originalDataUrl);
+  assert.equal(imported.base64HQ, imported.originalBase64HQ);
+  assert.ok(imported.thumbnailBase64);
+  loadedSources.length = 0;
   const snapshot = JSON.stringify(adjustedPhoto);
   const changed = await context.applyPhotoAdjustment_(adjustedPhoto, { brightness: 8, contrast: 3 });
   assert.notEqual(changed, adjustedPhoto, 'create a new record only after rendering succeeds');
