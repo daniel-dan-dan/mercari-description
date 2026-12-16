@@ -11,8 +11,8 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=20261216f">
-  <script src="public-config.js?v=20261216f"></script>
+  <link rel="stylesheet" href="styles.css?v=20261216g">
+  <script src="public-config.js?v=20261216g"></script>
   <script src="vendor/lucide/lucide.min.js?v=1.24.0"></script>
 </head>
 <body>
@@ -59,7 +59,7 @@
           </div>
           <p id="listing-style-status" class="note small unknown">まだ過去出品の文体を取得していません。</p>
         </details>
-      <p class="settings-version" id="settings-version">v20261216f / UI改善・セキュリティ強化</p>
+      <p class="settings-version" id="settings-version">v20261216g / UI改善・セキュリティ強化</p>
     </section>
 
     <!-- メイン画面 -->
@@ -74,6 +74,7 @@
         <p id="inventory-hub-last-checked" class="note small">最終照合：未確認</p>
         <p id="inventory-hub-notice" class="note small">未出品候補は、出品済みと確認できていない在庫です。</p>
       </div>
+      <button type="button" class="btn" id="phone-assist-open" aria-haspopup="dialog">公式照合・販売分析</button>
       <p id="inventory-hub-status" class="status" role="status" aria-live="polite" hidden></p>
       <button id="inventory-hub-resume" class="btn small inventory-hub-resume" type="button" hidden>照合結果を再確認</button>
       <nav class="inventory-hub-filters" aria-label="在庫の表示切り替え">
@@ -89,7 +90,7 @@
 
     <section id="main-screen" class="screen" hidden>
       <header>
-        <div class="app-heading"><h1>メルカリAI出品</h1><small class="app-version">v20261216f</small></div>
+        <div class="app-heading"><h1>メルカリAI出品</h1><small class="app-version">v20261216g</small></div>
         <div class="header-actions">
           <button id="reset-btn" class="icon-btn" title="入力内容をリセット" aria-label="入力内容をリセット"><i data-lucide="trash-2" aria-hidden="true"></i></button>
           <button id="inventory-hub-open" class="icon-btn" type="button" title="在庫" aria-label="在庫" disabled><i data-lucide="package" aria-hidden="true"></i></button>
@@ -213,6 +214,7 @@
         <h2>2. 内容を確認</h2>
         <div id="draft-check-card" class="draft-card draft-check-card">
           <div id="draft-checklist" class="draft-checklist" hidden></div>
+          <button type="button" class="btn" id="phone-review-open" aria-haspopup="dialog">写真・商品名・カテゴリを点検</button>
           <p id="official-draft-advice" class="status warn" role="status" hidden></p>
           <details class="draft-check-completed">
             <summary>公式プラグインで下書きを確認する</summary>
@@ -411,9 +413,9 @@
         <div id="background-choices">
           <div class="scene-samples" role="group" aria-label="背景の種類">
             <button type="button" data-scene="auto"><span class="scene-auto" aria-hidden="true"><i data-lucide="sparkles"></i></span>おまかせ</button>
-            <button type="button" data-scene="terrace"><img src="assets/scenes/terrace.jpg?v=20261216f" alt="">玄関テラス</button>
-            <button type="button" data-scene="kids"><img src="assets/scenes/kids.jpg?v=20261216f" alt="">子供部屋</button>
-            <button type="button" data-scene="room"><img src="assets/scenes/room.jpg?v=20261216f" alt="">明るい室内</button>
+            <button type="button" data-scene="terrace"><img src="assets/scenes/terrace.jpg?v=20261216g" alt="">玄関テラス</button>
+            <button type="button" data-scene="kids"><img src="assets/scenes/kids.jpg?v=20261216g" alt="">子供部屋</button>
+            <button type="button" data-scene="room"><img src="assets/scenes/room.jpg?v=20261216g" alt="">明るい室内</button>
             <button type="button" data-scene="white"><span class="scene-white"></span>白</button>
             <button type="button" data-scene="gray"><span class="scene-gray"></span>グレー</button>
           </div>
@@ -518,7 +520,7 @@
     <section id="compose-modal" class="modal" hidden>
       <div class="modal-content compose">
         <header class="modal-header">
-          <h2 id="compose-title">✂️ 画像合成 <span class="ver-tag">v20261216f</span></h2>
+          <h2 id="compose-title">✂️ 画像合成 <span class="ver-tag">v20261216g</span></h2>
           <button id="compose-close" class="icon-btn" title="閉じる" aria-label="画像編集を閉じる"><i data-lucide="x" aria-hidden="true"></i></button>
         </header>
         <p id="compose-step-label" class="compose-step-label"></p>
@@ -529,16 +531,30 @@
 
   </div>
 
-  <script src="catalog-data.js?v=20261216f"></script>
-  <script src="photo-adjust.js?v=20261216f"></script>
-  <script src="photo-text.js?v=20261216f"></script>
-  <script src="photo-text-editor.js?v=20261216f"></script>
-  <script src="background-engine.js?v=20261216f"></script>
-  <script src="background-scene.js?v=20261216f"></script>
-  <script src="background-editor.js?v=20261216f"></script>
-  <script src="app.js?v=20261216f"></script>
-  <script src="inventory-hub.js?v=20261216f"></script>
-  <script src="review.js?v=20261216f"></script>
-  <script src="bootstrap.js?v=20261216f"></script>
+  <dialog id="phone-assist" aria-labelledby="phone-heading">
+    <div class="pa-head">
+      <h2 id="phone-heading"></h2>
+      <button type="button" class="btn small" id="phone-close" autofocus>閉じる</button>
+    </div>
+    <div class="pa-scroll">
+      <div id="phone-info"></div>
+      <p id="phone-notice" role="status" aria-live="polite" hidden></p>
+      <div id="phone-tabs" role="group" aria-label="表示を切り替え"></div>
+      <div id="phone-panel"></div>
+    </div>
+  </dialog>
+  <script src="catalog-data.js?v=20261216g"></script>
+  <script src="photo-adjust.js?v=20261216g"></script>
+  <script src="photo-text.js?v=20261216g"></script>
+  <script src="photo-text-editor.js?v=20261216g"></script>
+  <script src="background-engine.js?v=20261216g"></script>
+  <script src="background-scene.js?v=20261216g"></script>
+  <script src="background-editor.js?v=20261216g"></script>
+  <script src="app.js?v=20261216g"></script>
+  <script src="inventory-hub.js?v=20261216g"></script>
+  <script src="review.js?v=20261216g"></script>
+  <script src="phone-photos.js?v=20261216g"></script>
+  <script src="phone-assist.js?v=20261216g"></script>
+  <script src="bootstrap.js?v=20261216g"></script>
 </body>
 </html>

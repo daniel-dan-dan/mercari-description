@@ -9707,6 +9707,44 @@ function exportOfficialDraft_() {
 }
 
 
+// Keep photos on this device. Only these six listing fields can be compared on the Mac.
+function phoneReviewItem_() {
+  const category = getMercariCategoryOption(getSelectedMercariCategoryKey());
+  return {
+    title: el('title-text').value.trim(),
+    description: el('result-text').value.trim(),
+    mercari_brand: el('m-brand').value.trim(),
+    mercari_size: String(getSelectedMercariSize() || ''),
+    mercari_category: String(category?.path?.at(-1) || category?.label || ''),
+    mercari_condition: el('m-condition').value,
+  };
+}
+
+function phoneReviewSource_() {
+  if (isProductInputLocked_() || productSwitchInProgress_ || el('result-section').hidden) return null;
+  const item = phoneReviewItem_();
+  const workflow = currentProductWorkflowId;
+  const draft = activeTemporaryDraftId;
+  const original = el('title-text').value;
+  return {
+    item,
+    images() {
+      return buildDraftPayload_({ photos: uploadedImages }).photos.map(p => 'data:' + p.mediaType + ';base64,' + p.base64);
+    },
+    applyTitle(proposal) {
+      const input = el('title-text');
+      if (workflow !== currentProductWorkflowId || draft !== activeTemporaryDraftId ||
+          original !== input.value || isProductInputLocked_() || productSwitchInProgress_ ||
+          el('result-section').hidden || input.disabled || input.readOnly || !proposal ||
+          normalizeMercariTitle(proposal) !== proposal ||
+          JSON.stringify(item) !== JSON.stringify(phoneReviewItem_())) return false;
+      input.value = proposal;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    },
+  };
+}
+
 function currentDraftPayload_() {
   const price = el('price-input').value;
   const mercariCategoryKey = getSelectedMercariCategoryKey();

@@ -4361,3 +4361,60 @@ button.draft-check-item { display: grid; grid-template-columns: 24px minmax(0, 1
   .scene-stage { min-height:0; }
   #background-dialog footer { grid-template-columns:1fr 1fr; }
 }
+
+/* 公式照合と出品前の点検 */
+#phone-assist-open, #phone-review-open { width: 100%; margin: 8px 0 12px; min-height: 48px; color: #ae2435; background: #fff; border-color: #efb9bf; }
+#phone-assist {
+  padding: 0; border: 0; color: #251e24; background: #fffafb; border-radius: 22px;
+  width: min(600px, calc(100% - 16px)); max-width: none; margin: auto;
+  height: 92vh; height: min(94dvh, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 12px));
+  max-height: none; box-shadow: 0 20px 72px #45172a40; font-size: 15px; overflow: hidden;
+}
+#phone-assist[open] { display: flex; flex-direction: column; }
+#phone-assist::backdrop { background: #28142273; }
+body:has(#phone-assist[open]) { overflow: hidden; }
+#phone-assist .pa-head { display: flex; justify-content: space-between; gap: 6px; align-items: center; padding: 12px 16px; border-bottom: 1px solid #f3dce0; background: #fff; }
+#phone-assist h2, #phone-assist h3 { margin: 0; line-height: 1.45; font-weight: 750; letter-spacing: .01em; }
+#phone-assist h2 { font-size: 18px; }
+#phone-assist h3 { font-size: 16px; margin-bottom: 8px; }
+#phone-assist p { margin: 5px 0; }
+#phone-assist .pa-scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 9px 14px 28px; overflow-wrap: anywhere; }
+#phone-assist .pa-note { color: #655d66; font-size: 13px; line-height: 1.6; }
+#phone-assist .btn { margin: 0; padding: 9px 12px; font-size: 14px; min-height: 44px; width: 100%; line-height: 1.4; }
+#phone-assist .btn.small { width: auto; flex-shrink: 0; min-width: 62px; }
+#phone-assist .btn + .btn:not(.small) { margin-top: 8px; }
+#phone-assist .btn.small + .btn.small { margin-left: 6px; }
+#phone-assist .pa-warning, #phone-notice { padding: 10px; border-radius: 10px; background: #fff0cf; color: #694213; font-size: 14px; }
+#phone-tabs:not(:empty) { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; margin: 14px 0; }
+#phone-assist #phone-tabs button { margin: 0; border-radius: 11px; padding: 7px 1px; font-size: 13px; min-width: 0; color:#493c44; background:#fff; border: 1px solid #eddae0; box-shadow:none; }
+#phone-assist #phone-tabs button[aria-pressed="true"] { color:#fff; background: #c83245; border-color: #c83245; }
+#phone-assist #phone-tabs button:last-child { grid-column: span 2; }
+#phone-assist .pa-box, #phone-assist .pa-group { padding: 13px; margin: 12px 0; border-radius: 14px; border: 1px solid #efdee1; background: #fff; }
+#phone-assist .pa-group { padding: 0; }
+#phone-assist .pa-inside { padding: 0 12px 12px; }
+#phone-assist summary { min-height: 46px; padding: 12px; color: #552c39; cursor: pointer; font-weight: 700; line-height: 1.45; }
+#phone-assist .pa-entry, #phone-assist .pa-rule { padding: 9px 0; }
+#phone-assist .pa-entry + .pa-entry, #phone-assist .pa-rule + .pa-rule { border-top: 2px solid #eddbe0; }
+#phone-assist .pa-line { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 7px 0; line-height: 1.5; }
+#phone-assist .pa-line + .pa-line { border-top: 1px solid #f3eaec; }
+#phone-assist .pa-line > span:first-child { font-size: 13px; color:#695661; }
+#phone-assist .pa-line > span:last-child { white-space: pre-wrap; }
+#phone-assist .pa-line a { color:#a92437; text-decoration: underline; text-underline-offset: 3px; }
+#phone-assist .pa-highlight { background:#fff2f3; padding:10px; border-radius:10px; }
+#phone-assist .pa-highlight > span { display: block; width: 100%; }
+#phone-assist .pa-highlight .btn { display: block; margin-top: 8px; }
+#phone-assist .pa-title { font-size: 17px; font-weight: 700; padding: 8px 0; }
+#phone-assist .pa-field, #phone-assist .pa-check { display:block; margin:10px 0; font-size:14px; }
+#phone-assist .pa-check { display:flex; gap: 9px; align-items:center; min-height:44px; }
+#phone-assist .pa-check input { width:22px; height:22px; }
+#phone-assist .pa-field input, #phone-assist .pa-field select, #phone-assist .pa-search {
+  display:block; background:#fff; color:#272027; font-size:16px; padding:10px 11px;
+  min-height:46px; width:100%; min-width:0; margin:5px 0; border:1px solid #dfced4; border-radius:10px;
+}
+@media (max-width: 370px) {
+  #phone-tabs:not(:empty) { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  #phone-assist #phone-tabs button:last-child { grid-column: span 3; }
+  #phone-assist .pa-head { padding: 9px 11px; }
+  #phone-assist .pa-scroll { padding-inline: 11px; }
+  #phone-assist .pa-inside { padding-inline: 9px; }
+}
