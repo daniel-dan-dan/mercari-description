@@ -850,6 +850,7 @@ function showScreen(id) {
   if (id === 'main-screen') {
     prefetchInventoryCandidates_();
     updateTitleFieldDisplay_();
+    globalThis.MercariInventoryHub?.refreshBadge?.();
   }
   updateListingWorkflow_();
 }
@@ -1412,6 +1413,7 @@ async function init() {
   updateTemporarySaveButton_();
   inventoryHubReady_ = true;
   if (el('inventory-hub-open')) el('inventory-hub-open').disabled = isProductInputLocked_();
+  globalThis.MercariInventoryHub?.refreshBadge?.();
 }
 
 // ----- 設定 -----
@@ -1490,6 +1492,7 @@ function clearLocalMercariDeviceCredential_() {
   ].forEach(key => {
     try { localStorage.removeItem(key); } catch (_) {}
   });
+  globalThis.MercariInventoryHub?.refreshBadge?.();
 }
 
 async function refreshDeviceAuthPanel_({ showError = true } = {}) {
