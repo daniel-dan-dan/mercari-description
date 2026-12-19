@@ -1,0 +1,89 @@
+'use strict';
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const { webcrypto } = require('node:crypto');
+
+const context = {__MERCARI_TEST__:true, console:{warn(){}, log(){}}, crypto:webcrypto,
+  URL, Blob, TextEncoder, localStorage:{getItem:()=>null}, setTimeout, clearTimeout, AbortController};
+context.window=context;
+vm.createContext(context);
+const run=source=>vm.runInContext(source,context);
+run(['catalog-data.js','prep-flow.js','app.js'].map(file=>fs.readFileSync(file,'utf8')).join('\n'));
+const p=context.MercariPrep.test;
+const j={operationId:'prep-1',productId:'input-draft-a',status:'queued',count:30,remoteAt:12};
+const notes=Array.from({length:30},(_,i)=>'写真'+(i+1));
+const result = {brand:'---',brand_en:'---',item:'シャツ',tag_size:'---',color:'白',material:'---',
+  appeal:'試験文です。',condition:'良好です。',mercari_condition:'目立った傷や汚れなし',
+  mercari_category_key:'men_shirt', title_keywords:['シャツ'],photo_notes:notes};
+const response={...j,ok:true,status:'completed',backgroundStatus:'queued',updatedAt:15,text:JSON.stringify(result)};
+const complete={...j,...p.resultPatch(j,response)};
+assert.equal(complete.status,'completed');
+assert.equal(p.needsPoll(complete),true);
+assert.equal(p.parseResult(complete.text,30).photo_notes[29],'写真30');
+for (const patch of [{operationId:'prep-2'},{productId:'input-draft-b'},{ok:'true'},{ok:false},
+  {status:'ready'},{backgroundStatus:'done'}]) {
+  assert.throws(()=>p.resultPatch(j,{...response,...patch}),/一致/);
+}
+assert.equal(p.resultPatch(complete,{...response,updatedAt:14}),null);
+assert.equal(p.resultPatch(complete,{...response,status:'processing',updatedAt:16}),null);
+for (const photo_notes of [undefined,notes.slice(1),[...notes,'extra'],[...notes.slice(1),' ']]) {
+  const bad=p.resultPatch(j,{...response,text:JSON.stringify({...result,photo_notes})});
+  assert.equal(bad.status,'failed');
+  assert.ok(!bad.text);
+}
+const finished={...complete,...p.resultPatch(complete,{...response,backgroundStatus:'completed'})};
+assert.equal(finished.imageId,j.operationId);
+assert.equal(p.needsPoll(finished),false);
+assert.equal(p.needsPoll({...finished,draftStatus:'unknown'}),true);
+assert.equal(p.needsPoll({...finished,draftStatus:'needs_review'}),false);
+assert.equal(p.needsPoll({...j,status:'unknown',accepted:false,misses:5}),false);
+assert.equal(p.needsPoll({...j,status:'unknown',accepted:true}),false);
+assert.equal(p.needsPoll({...j,status:'unknown',accepted:false,misses:2}),true);
+assert.equal(p.resultPatch({...j,dismissed:true},response).text,undefined);
+assert.throws(()=>p.requireSameItem(j.productId,'input-draft-b'),/別画面/);
+const row={id:j.productId};
+for (const [patch,ready] of [[{},true],[{conflict:'編集'},false],[{draftStatus:'pending'},false],
+  [{draftStatus:'done'},false],[{draftStatus:'needs_review'},false],[{status:'unknown'},false]]) {
+  p.jobs.set(row.id,{...finished,...patch});
+  assert.equal(p.ready(row),ready);
+}
+const saved=p.draftPatch({inventoryLink:{status:'needs_review'}},finished);
+assert.ok(saved.attention);
+assert.ok(p.review(saved));
+assert.equal(p.progress(saved),'下書き保存済み');
+const state={productWorkflowId:'workflow-1',productGender:'other',category:'other',inventoryUuid:'a',photos:[
+  {mediaType:'image/jpeg',base64:'edited',prepOriginal:{mediaType:'image/jpeg',base64:'original'}},
+  {mediaType:'image/jpeg',base64:'second',skipDraft:true}
+]};
+const photos=p.photosOf(state);
+assert.equal(photos.length,2);
+assert.equal(photos[0].base64,'original');
+assert.equal(p.copyOf(state),p.copyOf({...state,price:4000}));
+assert.notEqual(p.copyOf(state),p.copyOf({...state,result:'手入力'}));
+const design=['index.html','app.js','prep-flow.js','prep-cover.js','prep-voice.js'].map(file=>fs.readFileSync(file,'utf8')).join('\n');
+assert.doesNotMatch(design,/有料|概算額|概算料金|推定料金|API料金|prep-estimate|約\s*[\d.]+円/);
+assert.match(design,/1枚目にAI背景<\/label>/);
+(async()=>{
+  const source=await p.sourceOf(state,photos);
+  assert.equal(await p.sourceOf({...state,measurements:{height:100}},photos),source);
+  assert.notEqual(await p.sourceOf({...state,inventoryUuid:'b'},photos),source);
+  assert.notEqual(await p.sourceOf(state,[...photos].reverse()),source);
+  const url='https://fixture.trycloudflare.com';
+  for(const mode of ['network','wrong','malformed','accepted']) {
+    const requests=[];
+    context.testFetch=async (address,options)=>{
+      requests.push(options.method);
+      if(mode==='network')throw new TypeError('Failed to fetch');
+      const data={ok:mode==='malformed'?'yes':true,job_id:'fixture',operationId:mode==='wrong'?'wrong':'draft-start-fixture'};
+      return {ok:true,status:200,text:async()=>JSON.stringify(data)};
+    };
+    run('fetchWithTimeout=testFetch');
+    const start=context.startDraftJob_(url,{price:'4000'},{operationId:'draft-start-fixture',
+      useOperationResult:true,receiptOnly:true,retryDelayMs:0});
+    if (mode==='accepted') assert.equal((await start).operationId,'draft-start-fixture');
+    else await assert.rejects(start);
+    assert.deepEqual(requests,['POST']);
+  }
+  console.log('PASS preparation: per-product receipts, 30 photos, no resend, manual edits, unknowns, no estimates');
+})().catch(error=>{console.error(error);process.exitCode=1;});

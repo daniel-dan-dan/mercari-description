@@ -34,6 +34,17 @@
     anchor.rel = 'noopener noreferrer';
   };
   let busy = false;
+  let focusedDraft = '';
+  // Show only the receipt selected in the tray. Do not replace the most
+  // recent local receipt or attach a resolution to the next product.
+  globalThis.MercariReviewDraft = operationId => {
+    if (busy || !readDraftOperations_().some(row=>row.operationId===operationId)) return;
+    focusedDraft=operationId;
+    openSettings();
+    if (panel.open) load();
+    else panel.open=true;
+    panel.scrollIntoView({block:'start'});
+  };
   let tunnel = '';
   async function api(path, payload) {
     const response = await fetchWithTimeout(`${tunnel}${path}`, payload ? {
@@ -57,7 +68,10 @@
       try {
         const response = await api(path, body);
         if (verify && !verify(response)) throw new Error('記録結果が一致しません。自動再送せず再確認してください。');
-        if (path === '/draft/review') markDraftOperationResolved_(body.operationId, body.resolution, response.item || response);
+        if (path === '/draft/review') {
+          markDraftOperationResolved_(body.operationId, body.resolution, response.item || response);
+          await globalThis.MercariPrep?.resolved?.(body.operationId);
+        }
         resultMessage = '確認結果を記録しました。販売価格・出品・在庫反映は実行していません。';
       } catch (error) {
         resultMessage = `確認記録の結果は未確定です。${error.message} 元の保留を確認してください。`;
@@ -79,8 +93,9 @@
       let localOperationId = '';
       let localReceipt = null;
       try {
-        localReceipt = JSON.parse(localStorage.getItem(DRAFT_OPERATION_STORAGE_KEY) || 'null');
-        localOperationId = localReceipt?.operationId || '';
+        localReceipt = focusedDraft ? readDraftOperations_().find(row=>row.operationId===focusedDraft)
+          : JSON.parse(localStorage.getItem(DRAFT_OPERATION_STORAGE_KEY) || 'null');
+        localOperationId = focusedDraft || localReceipt?.operationId || '';
       } catch (_) {}
       const sections = [
         ['下書き保存の要確認', '/draft/review', 'items'],
@@ -88,7 +103,7 @@
         ['在庫紐付けの未解決', '/inventory/links/review', 'items'],
         ['異常・復旧記録（未読の最新100件まで）', '/alerts', 'alerts'],
         ['売上CSVの取得・受信・反映（最新1件）', '/sales/csv-receipts?limit=1', 'receipts'],
-      ];
+      ].slice(0,focusedDraft ? 1 : undefined);
       const results = await Promise.allSettled(sections.map(([, path]) => api(path === '/draft/review' && localOperationId
         ? `${path}?operationId=${encodeURIComponent(localOperationId)}` : path)));
       results.forEach((result, index) => {
@@ -99,7 +114,7 @@
           node('p', `未取得（0件ではありません）: ${result.reason.message}`, section);
           return;
         }
-        const rows = result.value[key] || [];
+        const rows = (result.value[key] || []).filter(row=>!focusedDraft || row.operationId===localOperationId);
         if (path === '/draft/review' && localOperationId && !rows.some(row => row.operationId === localOperationId)) {
           const local = result.value.localOperation;
           node('p', `この端末の受付: ${local?.status || '未確認'}。受付IDは保持しています。`, section);
@@ -114,6 +129,7 @@
                 if (['confirmed', 'done', 'resolved_saved'].includes(local.status)) markDraftOperationResolved_(localOperationId, 'saved', local);
                 else if (['failed', 'error', 'resolved_not_saved'].includes(local.status)) markDraftOperationResolved_(localOperationId, 'not_saved', local);
                 else throw new Error('保存結果を確定できないため受付IDを保持します');
+                globalThis.MercariPrep?.resolved?.(localOperationId);
                 load();
               } catch (error) {
                 status.textContent = `受付記録を整理できませんでした。${error.message}`;
@@ -122,7 +138,7 @@
           }
         }
         if (!rows.length) node('p', '該当記録なし', section);
-        else node('p', `${result.value.count ?? rows.length}件`, section);
+        else node('p', `${focusedDraft ? rows.length : result.value.count ?? rows.length}件`, section);
         rows.forEach(row => {
           const card = node('article', null, section);
           card.className = 'safety-review-card';
@@ -133,7 +149,7 @@
             link(card, 'メルカリの下書きを開いて確認', 'https://jp.mercari.com/sell/drafts');
             for (const [resolution, label] of [['saved', '保存済みと確認'], ['not_saved', '未保存と確認']]) {
               action(card, label, `受付 ${row.operationId} の実際の下書きを確認し、「${label}」で記録しますか？未保存とすると同じ受付の再実行が可能になります。`, path,
-                { operationId: row.operationId, resolution }, data => data.item?.status === `resolved_${resolution}`);
+                { operationId: row.operationId, resolution }, data => data.item?.operationId===row.operationId && data.item?.status === `resolved_${resolution}`);
             }
           } else if (path === '/markdown/ambiguous' && /^m\d{8,20}$/.test(row.itemId)) {
             link(card, '商品ページで現在価格を確認', `https://jp.mercari.com/item/${row.itemId}`);
@@ -160,5 +176,6 @@
     }
   }
   refresh.addEventListener('click', load);
-  panel.addEventListener('toggle', () => { if (panel.open) load(); });
+  panel.addEventListener('toggle', () => { if (panel.open) load(); else focusedDraft=''; });
+  document.getElementById('settings-back-btn')?.addEventListener('click',()=>{if (focusedDraft) panel.open=false;});
 })();

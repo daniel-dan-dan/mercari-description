@@ -165,7 +165,12 @@
     }
     const box = root.MercariBackgroundEngine.bounds(mask);
     const frame = subjectFrame(box,w,h,size);
-    if (Object.prototype.hasOwnProperty.call(plates,scene)) {
+    if (scene === 'generated') {
+      // A generated plate has no known floor seam. Preserve its own perspective.
+      const pw = plate.naturalWidth || plate.width, ph = plate.naturalHeight || plate.height;
+      const ratio = Math.max(w / pw, h / ph);
+      ctx.drawImage(plate, (w - pw*ratio)/2, (h - ph*ratio)/2, pw*ratio, ph*ratio);
+    } else if (Object.prototype.hasOwnProperty.call(plates,scene)) {
       const camera = perspective(angle,estimate);
       drawPlate(ctx,plate,plates[scene],Math.min(camera.line,(frame.y+frame.h)/h-.11),camera.tilt);
     } else drawStudio(ctx,scene,estimate);

@@ -14,6 +14,7 @@
     const styleButtons = [...dialog.querySelectorAll('[data-text-style]')];
     let state = null;
     let composing = false;
+    const clearGestures = bindGestures(canvas, () => state, current => !isLocked() && owns(current), render);
 
     function owns(current) {
       if (!current || current !== state || getContextKey() !== current.contextKey) return false;
@@ -222,18 +223,6 @@
       }
     }
 
-    function canvasPoint(event, allowOutside = false) {
-      const rect = canvas.getBoundingClientRect();
-      const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
-      if (!Number.isFinite(scale) || scale <= 0) return null;
-      const left = rect.left + (rect.width - canvas.width * scale) / 2;
-      const top = rect.top + (rect.height - canvas.height * scale) / 2;
-      const x = (event.clientX - left) / scale;
-      const y = (event.clientY - top) / scale;
-      if (!allowOutside && (x < 0 || y < 0 || x > canvas.width || y > canvas.height)) return null;
-      return { x, y };
-    }
-
     byId('close').addEventListener('click', close);
     byId('cancel').addEventListener('click', close);
     byId('apply').addEventListener('click', apply);
@@ -276,6 +265,23 @@
       writeForm(state.overlay);
       render();
     });
+    return Object.freeze({ open, close, isOpen: () => !!state });
+  }
+
+  // Cover previews share the editor's drag, pinch and cancellation behaviour.
+  function bindGestures(canvas, getState, canEdit, render) {
+    const engine = globalThis.MercariPhotoText;
+    function canvasPoint(event, allowOutside = false) {
+      const rect = canvas.getBoundingClientRect();
+      const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
+      if (!Number.isFinite(scale) || scale <= 0) return null;
+      const left = rect.left + (rect.width - canvas.width * scale) / 2;
+      const top = rect.top + (rect.height - canvas.height * scale) / 2;
+      const x = (event.clientX - left) / scale;
+      const y = (event.clientY - top) / scale;
+      if (!allowOutside && (x < 0 || y < 0 || x > canvas.width || y > canvas.height)) return null;
+      return { x, y };
+    }
     function clearGestures(current) {
       const ids = [...current.pointers.keys()];
       current.pointers.clear();
@@ -292,8 +298,8 @@
       canvas.classList.add('is-dragging');
     }
     canvas.addEventListener('pointerdown', event => {
-      const current = state;
-      if (!current?.image || current.busy || isLocked() || !owns(current) || !current.layout
+      const current = getState();
+      if (!current?.image || current.busy || !canEdit(current) || !current.layout
           || event.button > 0 || current.pointers.size >= 2) return;
       const point = canvasPoint(event);
       const box = current.layout;
@@ -308,9 +314,9 @@
       canvas.classList.add('is-dragging');
     });
     canvas.addEventListener('pointermove', event => {
-      const current = state;
+      const current = getState();
       if (!current?.pointers.has(event.pointerId)) return;
-      if (current.busy || isLocked() || !owns(current)) { clearGestures(current); return; }
+      if (current.busy || !canEdit(current)) { clearGestures(current); return; }
       const point = canvasPoint(event, true);
       if (!point) return;
       event.preventDefault();
@@ -333,6 +339,7 @@
       render();
     });
     function stopDrag(event) {
+      const state = getState();
       if (!state?.pointers.has(event.pointerId)) return;
       if (event.type === 'pointercancel') { clearGestures(state); return; }
       state.pointers.delete(event.pointerId);
@@ -342,8 +349,8 @@
       if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
     }
     for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(name, stopDrag);
-    return Object.freeze({ open, close, isOpen: () => !!state });
+    return clearGestures;
   }
 
-  globalThis.MercariPhotoTextEditor = Object.freeze({ create });
+  globalThis.MercariPhotoTextEditor = Object.freeze({ create, bindGestures });
 })();

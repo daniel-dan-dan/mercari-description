@@ -158,7 +158,6 @@ const GENDERED_CATEGORY_FALLBACKS = {
 };
 const MULTI_VOICE_IDLE_STOP_MS = 45000;
 const MULTI_VOICE_RESTART_DELAY_MS = 250;
-const MULTI_VOICE_COMPLETE_STOP_MS = 900;
 
 let lastAiData = null;
 let activeMultiVoiceSession = null;
@@ -209,8 +208,6 @@ function setSelectedProductGender(value, { persist = true } = {}) {
   if (persist) localStorage.setItem(PRODUCT_GENDER_STORAGE_KEY, gender);
   const categoryField = el('category-field');
   if (categoryField) categoryField.hidden = nonApparel;
-  const researchNote = el('other-research-note');
-  if (researchNote) researchNote.hidden = !nonApparel;
   const sizeField = el('m-size-field');
   if (sizeField) sizeField.hidden = nonApparel;
   const categorySelect = el('category');
@@ -874,12 +871,9 @@ function updatePhotoSummary() {
   const limitNote = el('photo-limit-note');
   if (limitNote) {
     const duplicated = analysisCount < uploadedImages.length;
-    limitNote.hidden = !duplicated && uploadedImages.length <= MAX_AI_PHOTOS;
+    limitNote.hidden = uploadedImages.length <= MAX_DRAFT_PHOTOS;
     if (limitNote.dataset) limitNote.dataset.backgroundOnly = String(duplicated && analysisCount <= MAX_AI_PHOTOS && uploadedImages.length <= MAX_DRAFT_PHOTOS);
-    const note = duplicated ? '説明文の生成には元写真を使います。' : '';
-    limitNote.textContent = note + (uploadedImages.length > MAX_DRAFT_PHOTOS
-      ? `下書きには${uploadedImages.length - MAX_DRAFT_PHOTOS}枚減らしてください（合成・削除）`
-      : analysisCount > MAX_AI_PHOTOS ? '全写真を解析します。枚数に応じて時間とAPI料金が増えます。' : '');
+    limitNote.textContent = limitNote.hidden ? '' : '下書き用に20枚まで選んでください。';
   }
   pill.classList.toggle('ready', uploadedImages.length >= 2);
   pill.classList.toggle('over-limit', uploadedImages.length > MAX_DRAFT_PHOTOS);
@@ -924,6 +918,7 @@ function setProductSwitchLock_(locked) {
   productSwitchInProgress_ = locked;
   const screen = el('main-screen');
   if (screen) screen.inert = locked;
+  if (!locked) globalThis.MercariPrep?.resume();
 }
 
 async function saveInputBeforeProductSwitch_() {
@@ -978,7 +973,7 @@ function setTemporarySaveLock_(locked) {
     }
   });
   updateListingWorkflow_();
-  if (!locked) { updateGenerateButton(); updateTemporarySaveButton_(); }
+  if (!locked) { updateGenerateButton(); updateTemporarySaveButton_(); globalThis.MercariPrep?.resume(); }
 }
 
 function positionListingPrice_() {
@@ -988,7 +983,7 @@ function positionListingPrice_() {
   const price = el('price-input');
   if (!field || !price || document.activeElement === price) return;
   const settings = el('mercari-settings');
-  if (descriptionGenerationInProgress || (price.value && settings.hidden)) {
+  if (descriptionGenerationInProgress || (settings.hidden && (globalThis.MercariPrep?.pending() || price.value))) {
     if (field.parentElement === settings) el('size-suggestion')?.after?.(field);
   } else if (field.parentElement !== settings) {
     settings.querySelector?.('.inventory-link-field')?.before(field);
@@ -1041,6 +1036,7 @@ function setPhotoProcessingLock_(locked) {
     }
   });
   el('description-panel')?.classList.toggle('photo-processing-locked', locked);
+  if (!locked) globalThis.MercariPrep?.resume();
   updateListingWorkflow_();
   if (!locked) {
     updateGenerateButton();
@@ -1057,6 +1053,7 @@ function draftFormSignature_() {
     size: getSelectedMercariSize(), inventory: el('inventory-uuid-input')?.value || '',
     source: generationSourceFingerprint_(), product: lastAiData?.product_id || '',
     photoText: uploadedImages.map(photo => photo.textOverlay || null),
+    selectedPhotos: uploadedImages.map(p=>!p.skipDraft),
     backgroundCovers: uploadedImages.map(photo => photo.backgroundSource ? backgroundKey_(photo) : null),
   });
 }
@@ -1133,7 +1130,7 @@ function updateListingWorkflow_() {
   el('draft-btn').disabled = busy;
   el('draft-btn').textContent = draftSaveInProgress ? '下書きを保存中…' : '下書き保存（Mac自動入力）';
   el('generate-btn').textContent = descriptionGenerationInProgress ? '説明文を生成中…' : '説明文を生成';
-  el('generate-note').hidden = generated || busy;
+  el('generate-note').hidden = generated || busy || !el('generate-note').textContent;
   const missing = generated ? listingValidation.items.filter(item => !item.ok) : [];
   const missingLink = el('listing-missing-link');
   missingLink.hidden = !missing.length || busy;
@@ -1141,12 +1138,8 @@ function updateListingWorkflow_() {
   missingLink.dataset.listingTarget = missing[0]?.target || 'draft-checklist';
   const hint = el('listing-action-hint');
   const hasDraftStatus = generated && !!el('draft-status') && !el('draft-status').hidden;
-  hint.hidden = hasDraftStatus || (!busy && (!generated || !!missing.length));
-  hint.textContent = draftSaveInProgress ? 'Macで保存しています。結果が出るまでお待ちください。'
-    : descriptionGenerationInProgress ? '写真と採寸から説明文を作っています。'
-    : photoProcessingInProgress ? '写真を処理しています。'
-    : temporarySaveInProgress ? '写真と入力内容を一時保存しています。'
-    : '商品名・説明文・価格を確認して保存してください。';
+  hint.hidden = hasDraftStatus || !photoProcessingInProgress;
+  hint.textContent = photoProcessingInProgress ? '写真を処理中…' : '';
   document.querySelectorAll('#listing-progress button').forEach((button, index) => {
     const current = index + 1 === step;
     button.disabled = busy || (index > 0 && !generated);
@@ -1154,6 +1147,7 @@ function updateListingWorkflow_() {
     else button.removeAttribute('aria-current');
     button.classList.toggle('complete', index + 1 < step);
   });
+  globalThis.MercariPrep?.buttons();
 }
 
 function updateListingKeyboard_() {
@@ -1412,6 +1406,7 @@ async function init() {
   updateGenerateButton();
   updateTemporarySaveButton_();
   inventoryHubReady_ = true;
+  globalThis.MercariPrep?.init();
   if (el('inventory-hub-open')) el('inventory-hub-open').disabled = isProductInputLocked_();
   globalThis.MercariInventoryHub?.refreshBadge?.();
 }
@@ -1601,6 +1596,7 @@ async function revokeCurrentDeviceFromSettings_() {
 
 // ----- 写真アップロード＆リサイズ -----
 let uploadedImages = [];  // { dataUrl, mediaType, base64 }
+let prepStartedAt = null; // Local elapsed time from first import; no product data or analytics upload.
 let photoEditorState = null;
 let photoTextEditor = null;
 
@@ -1677,10 +1673,11 @@ function backgroundKey_(photo) {
   return backgroundKeys_.get(photo);
 }
 
-function descriptionPhotos_() {
-  if (!uploadedImages.some(photo => photo.backgroundSource)) return uploadedImages;
-  const originals = new Set(uploadedImages.filter(photo => !photo.backgroundSource).map(backgroundKey_));
-  return uploadedImages.filter(photo => !photo.backgroundSource || !originals.has(photo.backgroundSource));
+function descriptionPhotos_(images = uploadedImages) {
+  const photos = images.some(p => p.prepOriginal) ? images.map(p => p.prepOriginal || p) : images;
+  if (!photos.some(photo => photo.backgroundSource)) return photos;
+  const originals = new Set(photos.filter(photo => !photo.backgroundSource).map(backgroundKey_));
+  return photos.filter(photo => !photo.backgroundSource || !originals.has(photo.backgroundSource));
 }
 
 function backgroundPhoto_(canvas, source) {
@@ -1817,6 +1814,7 @@ async function handlePhotoSelect(e) {
     showStatus('status', '商品が切り替わったため、処理中だった写真は追加しませんでした。', 'warn');
     return;
   }
+  if (!uploadedImages.length && processedImages.length) prepStartedAt = Date.now();
   uploadedImages.push(...processedImages);
   hideStatus('status');
   if (processedImages.length) invalidateGeneratedResultAfterInputChange_('写真');
@@ -2225,6 +2223,11 @@ function setupPhotoEditor_() {
 }
 
 function renderPreviews() {
+  for (let i = 1; i < uploadedImages.length; i++) {
+    const p = uploadedImages[i];
+    if (p.prepOriginal) uploadedImages[i] = {...p.prepOriginal, skipDraft: p.skipDraft};
+  }
+  globalThis.MercariPrep?.photoSelection();
   const grid = el('photo-preview');
   grid.innerHTML = '';
   uploadedImages.forEach((img, idx) => {
@@ -2630,6 +2633,12 @@ function renderMeasurements(categoryOverride = '') {
     <div id="multi-voice-status" class="multi-voice-status"></div>
   `;
   container.appendChild(voiceBar);
+  globalThis.MercariPrepVoice?.mount(voiceBar, () => {
+    scheduleSave();
+    if (lastAiData && !pendingGenerationUi_) {
+      showStatus('status', '検品メモは次の生成で使います。作成済みの説明文はそのままです。変更があれば説明文を直接直してください。', 'warn');
+    }
+  });
 
   const schema = MEASUREMENT_SCHEMA[cat];
   schema.forEach((section, si) => {
@@ -2797,17 +2806,9 @@ function updateGenerateButton() {
   el('generate-btn').disabled = !ready || isProductInputLocked_();
   const note = el('generate-note');
   if (note) {
-    note.hidden = ready;
-  note.classList.toggle('ready', ready);
-    if (!hasPhotos && !hasCategory) {
-      note.textContent = '写真を追加して、カテゴリを選ぶと生成できます。';
-    } else if (!hasPhotos) {
-      note.textContent = '写真を1枚以上追加してください。タグ写真もあると精度が上がります。';
-    } else if (!hasCategory) {
-      note.textContent = 'カテゴリを選択してください。採寸欄が出ます。';
-    } else {
-      note.textContent = '生成できます。採寸も入れると説明文の精度が上がります。';
-    }
+    note.classList.toggle('ready', ready);
+    note.textContent = hasPhotos && !hasCategory ? 'カテゴリを選択してください' : '';
+    note.hidden = !note.textContent;
   }
   updatePhotoSummary();
   updateTemporarySaveButton_();
@@ -3919,7 +3920,7 @@ async function findDescriptionFailureViaHealth_(tunnelUrl, clientRequestId) {
 
 function makeDescriptionAmbiguousError_(originalError, reason = 'unknown') {
   const detail = reason === 'unknown'
-    ? 'この受付番号で取り出せる生成結果がありません。再生成すると追加のAPI料金がかかる可能性があります。'
+    ? '取り出せる生成結果がありません。'
     : reason === 'timeout'
       ? '待ち時間内に生成の完了を確認できませんでした。'
       : 'Macから生成結果を受け取れませんでした。';
@@ -4125,6 +4126,7 @@ async function pingMacService(url) {
     if (!resp.ok) return false;
     const data = await readJsonResponse(resp, 'Macサービス接続確認');
     if (data?.ok !== true || data.authRequired !== true) return false;
+    globalThis.MercariPrep?.ping(url, resp.headers?.get?.('X-Prep-Version'));
     bulkDescriptionUrl = resp.headers?.get?.('X-Description-Max-Images') === String(MAX_SELECT_PHOTOS) ? url : '';
     multipartDescriptionUrl = resp.headers?.get?.('X-Description-Upload') === 'multipart-v1' ? url : '';
     return true;
@@ -5043,7 +5045,7 @@ async function submitPhotoGroup_(aiImages, onChunk, mode, evidence, completed, f
     } catch (error) {
       // Explicit user choice is needed only when the server has lost its receipt.
       if (error.ambiguousDescriptionResult && error.reason === 'unknown'
-        && confirm('前回の生成結果をMacから取得できませんでした。前回分が課金済みの可能性があります。追加のAPI料金がかかる新しい生成を開始しますか？')) {
+        && confirm('前回の結果が不明です。新しく生成しますか？')) {
         clearDescriptionOperation_(receipt.operationId);
         receipt = null;
         if (aiImages.length > MAX_AI_PHOTOS && !context.bulk) {
@@ -5217,7 +5219,8 @@ function otherAccessoryText_(research, review) {
   included.push(...String(review.extras || '').split('\n').map(x => x.trim()).filter(Boolean));
   const lines = [...new Set(included)].map(x => '・' + x);
   if (missing.length) lines.push('欠品：' + missing.join('、'));
-  if (unknown.length) lines.push('要確認：' + unknown.join('、'));
+  // Spoken contents describe this item. Unknown standard accessories stay in the review UI.
+  if (unknown.length && !review.sellerAccessories) lines.push('要確認：' + unknown.join('、'));
   return lines.join('\n') || (review.confirmed ? '付属品はありません。' : '付属品は確認中です。');
 }
 
@@ -5290,7 +5293,7 @@ function renderOtherReview_() {
     <p class="note">調べた商品：${escapeHtml([research.manufacturer, research.model].filter(Boolean).join(' ') || '型番未確認')}</p>
     <p class="note small">${escapeHtml(research.note)}</p>
     ${research.features.length ? `<ul class="other-facts">${research.features.map(x => `<li>${escapeHtml(x.text)} ${source(x.source_url)}</li>`).join('')}</ul>` : ''}
-    <p class="note small">標準付属品をネットで調べ、写真から候補を表示しています。実際の付属・欠品を確認してください。写っていないだけでは欠品にしません。</p>
+    ${research.standard_accessories.length ? '<p class="note small">実際の付属・欠品を確認してください。</p>' : ''}
     ${research.standard_accessories.length ? '<div class="button-row"><button class="btn small" type="button" data-other-bulk="included">すべて付属</button><button class="btn small" type="button" data-other-bulk="missing">すべて欠品</button></div>' : ''}
     <div class="other-accessories">${research.standard_accessories.map((x, i) => `<label>${escapeHtml(x.name)} ${source(x.source_url)}
       <select data-other-choice="${i}" aria-label="${escapeHtml(x.name)}の有無">
@@ -5298,7 +5301,7 @@ function renderOtherReview_() {
       <option value="included" ${review.choices?.[i] === 'included' ? 'selected' : ''}>付属しています${x.observation === 'pictured' ? '（写真の候補）' : ''}</option>
       <option value="missing" ${review.choices?.[i] === 'missing' ? 'selected' : ''}>欠品しています</option></select></label>`).join('')}</div>
     ${research.pictured_accessories.length ? `<p class="note small">写真に見える候補：${escapeHtml(research.pictured_accessories.join('、'))}</p>` : ''}
-    <label for="other-extras">付属品の追加・標準一覧がない場合</label>
+    <label for="other-extras">${research.standard_accessories.length ? 'その他の付属品' : '付属品'}</label>
     <textarea id="other-extras" data-other-field="extras" rows="2" maxlength="1500" placeholder="実際に付属するものを1行ずつ。付属品がない場合は「なし」。">${escapeHtml(review.extras || '')}</textarea>
     <label for="other-operation">動作確認</label>
     <textarea id="other-operation" data-other-field="operation" rows="3" maxlength="1500" placeholder="実際に確認した内容と結果。未確認の部分も記載してください。">${escapeHtml(review.operation || '動作未確認です。')}</textarea>
@@ -5395,7 +5398,7 @@ ${sizeBlock}
 
 【${materialLabel}】${material}
 
-【状態】${condition}
+【状態】${condition}${aiData.voiceSections || ''}
 
 ${closingBlock}`;
 }
@@ -5700,7 +5703,7 @@ function isUnusedWithTags_(aiData = {}) {
 }
 
 function buildMercariTitle(aiData = {}) {
-  const taggedUnused = isUnusedWithTags_(aiData);
+  const taggedUnused = !aiData.voiceCaution && isUnusedWithTags_(aiData);
   const cleanGeneratedPart = value => {
     let text = String(value || '').replace(/[✨\uFE0E\uFE0F]/g, '');
     if (taggedUnused) text = text.replace(/タグ付(?:き)?|未使用|新品|極美品|超美品|美品|良品/g, '');
@@ -5711,7 +5714,7 @@ function buildMercariTitle(aiData = {}) {
   const brands = [brand, aiData.brand_en].filter(Boolean).join(' ');
   const item = generatedItemWords_(removeDeniedTitleFacts_(aiData.item, aiData), brands);
   const appealWords = extractTitleAppealWords(aiData);
-  const hasGoodCondition = appealWords.includes('✨美品✨');
+  const hasGoodCondition = !aiData.voiceCaution && appealWords.includes('✨美品✨');
   const conditionPrefix = taggedUnused ? '✨タグ付き未使用✨' : hasGoodCondition ? '✨美品✨' : '';
   const itemTitle = cleanGeneratedPart(item);
   const coreParts = [conditionPrefix, brand, itemTitle].filter(Boolean);
@@ -5800,7 +5803,73 @@ async function generateWithProgress_(images, textarea) {
   }
 }
 
-async function generateDescription() {
+function applyDescriptionResult_(rawText, analysisPhotos, measurements, audience) {
+  const textarea = el('result-text');
+  let aiData;
+  try {
+    aiData = sanitizeAiDataForSeason(validateAiResponseData_(parseAiJson(rawText)));
+  } catch (e) {
+    console.error('AI応答パース失敗:', e.name);
+    throw new Error('AIの応答が空か不完全だったため、生成結果として保存しませんでした。もう一度生成してください。');
+  }
+  const voice = globalThis.MercariPrepVoice;
+  if (voice) aiData = voice.apply(aiData, voice.collect(), audience);
+  const measurementText = formatMeasurements(measurements);
+  const title = buildMercariTitle(aiData);
+  const description = buildDescription(aiData, measurementText, title);
+  const mercariCategoryKey = coerceMercariCategoryForProductGender(
+    aiData.mercari_category_key,
+    measurements.category,
+  );
+  const mercariBrand = getPreferredMercariBrand(aiData);
+  const mercariSizeResult = deriveMercariSize(aiData, mercariCategoryKey);
+  el('result-section').hidden = false;
+  textarea.value = description;
+  // 商品名（タイトル）をセット
+  el('title-text').value = title;
+  // 下書き機能用にAIデータを保存
+  lastAiData = {
+    product_id: createOperationId_('product'),
+    generated_at: new Date().toISOString(),
+    photo_count: analysisPhotos.length,
+    photo_notes: aiData.photo_notes,
+    title: title,
+    description: description,
+    category: measurements.category,
+    product_gender: getSelectedProductGender(),
+    item: aiData.item,
+    ...(isNonApparelProductAudience() ? {
+      other_template_version: 1,
+      research: normalizeOtherResearch_(aiData.research),
+      other_review: aiData.other_review || initialOtherReview_(aiData.research),
+    } : {}),
+    generation_input_fingerprint: generationSourceFingerprint_(),
+    mercari_category_key: mercariCategoryKey,
+    brand: aiData.brand || '',
+    brand_en: aiData.brand_en || '',
+    tag_size: aiData.tag_size || '',
+    title_keywords: getAiTitleKeywordList(aiData),
+    mercari_brand: mercariBrand,
+    mercari_size: mercariSizeResult.value,
+    measurements: measurements,
+    images: uploadedImages,
+  };
+  pendingGenerationUi_ = null;
+  renderResultMetadata_(lastAiData);
+  renderFinalSize(aiData);
+  // メルカリ設定をAIデータで自動入力
+  el('mercari-settings').hidden = false;
+  if (aiData.mercari_condition) el('m-condition').value = aiData.mercari_condition;
+  setSelectedMercariCategoryKey(mercariCategoryKey);
+  el('m-brand').value = mercariBrand;
+  el('m-size').dataset.userEdited = '';
+  el('m-size').value = mercariSizeResult.value;
+  updateMercariSizeNote(mercariSizeResult);
+  updateDraftChecklist();
+}
+
+const RECOVER_PREP_LEGACY = Symbol('resume existing mobile receipt');
+async function generateDescription(mode) {
   if (draftSaveInProgress || temporarySaveInProgress || productSwitchInProgress_) return;
   const initial = collectMeasurements();
   if (!initial || initial.category === 'legacyUpper') { alert('トップス・アウターなどのカテゴリを選んでください'); return; }
@@ -5814,6 +5883,7 @@ async function generateDescription() {
     return;
   }
 
+  if (globalThis.MercariPrep && mode !== RECOVER_PREP_LEGACY) return MercariPrep.generate();
   descriptionGenerationInProgress = true;
   setDescriptionGenerationLock_(true);
   try {
@@ -5897,64 +5967,7 @@ async function generateDescription() {
       throw new Error('商品や写真が変わったため、生成結果は反映していません。');
     }
 
-    let aiData;
-    try {
-      aiData = sanitizeAiDataForSeason(validateAiResponseData_(parseAiJson(rawText)));
-    } catch (e) {
-      console.error('AI応答パース失敗:', e, 'rawText:', rawText);
-      throw new Error('AIの応答が空か不完全だったため、生成結果として保存しませんでした。もう一度生成してください。');
-    }
-    const measurementText = formatMeasurements(measurements);
-    const title = buildMercariTitle(aiData);
-    const description = buildDescription(aiData, measurementText, title);
-    const mercariCategoryKey = coerceMercariCategoryForProductGender(
-      aiData.mercari_category_key,
-      measurements.category,
-    );
-    const mercariBrand = getPreferredMercariBrand(aiData);
-    const mercariSizeResult = deriveMercariSize(aiData, mercariCategoryKey);
-    textarea.value = description;
-    // 商品名（タイトル）をセット
-    el('title-text').value = title;
-    // 下書き機能用にAIデータを保存
-    lastAiData = {
-      product_id: createOperationId_('product'),
-      generated_at: new Date().toISOString(),
-      photo_count: analysisPhotos.length,
-      photo_notes: aiData.photo_notes,
-      title: title,
-      description: description,
-      category: measurements.category,
-      product_gender: getSelectedProductGender(),
-      item: aiData.item,
-      ...(isNonApparelProductAudience() ? {
-        other_template_version: 1,
-        research: normalizeOtherResearch_(aiData.research),
-        other_review: initialOtherReview_(aiData.research),
-      } : {}),
-      generation_input_fingerprint: generationSourceFingerprint_(),
-      mercari_category_key: mercariCategoryKey,
-      brand: aiData.brand || '',
-      brand_en: aiData.brand_en || '',
-      tag_size: aiData.tag_size || '',
-      title_keywords: getAiTitleKeywordList(aiData),
-      mercari_brand: mercariBrand,
-      mercari_size: mercariSizeResult.value,
-      measurements: measurements,
-      images: uploadedImages,
-    };
-    pendingGenerationUi_ = null;
-    renderResultMetadata_(lastAiData);
-    renderFinalSize(aiData);
-    // メルカリ設定をAIデータで自動入力
-    el('mercari-settings').hidden = false;
-    if (aiData.mercari_condition) el('m-condition').value = aiData.mercari_condition;
-    setSelectedMercariCategoryKey(mercariCategoryKey);
-    el('m-brand').value = mercariBrand;
-    el('m-size').dataset.userEdited = '';
-    el('m-size').value = mercariSizeResult.value;
-    updateMercariSizeNote(mercariSizeResult);
-    updateDraftChecklist();
+    applyDescriptionResult_(rawText, analysisPhotos, measurements, audience);
     // Do not interrupt a number being typed or a voice measurement underway.
     if (inputStage && !activeMultiVoiceSession && !inputStage.contains?.(document.activeElement)) {
       inputStage.open = false;
@@ -6021,7 +6034,7 @@ async function generateDescription() {
 
 // ----- 再生成 -----
 function retryGeneration() {
-  if (confirm('現在の商品名と説明文を、新しく生成した文章に差し替えますか？ 手書きの追記も差し替わり、API料金がかかります。')) {
+  if (confirm('手入力した内容も含め、商品名と説明文を作り直しますか？')) {
     generateDescription();
   }
 }
@@ -6177,6 +6190,9 @@ function compactTemporaryDraftPhoto_(photo = {}) {
     base64HQ: source.base64HQ !== source.base64 ? source.base64HQ : '',
     thumbnailBase64: source.thumbnailBase64,
     ...(source.backgroundSource && {backgroundSource: source.backgroundSource}),
+    ...(source.prepOriginal && {prepOriginal: compactTemporaryDraftPhoto_(source.prepOriginal)}),
+    ...(source.prepCoverId && {prepCoverId: source.prepCoverId}),
+    ...(source.skipDraft && {skipDraft: true}),
     originalBase64: originalBase64 !== source.base64 ? originalBase64 : '',
     originalBase64HQ: source.originalBase64HQ !== source.base64HQ ? source.originalBase64HQ : '',
     adjust: source.adjust,
@@ -6204,6 +6220,9 @@ function hydrateTemporaryDraftPhoto_(photo = {}) {
   const listingBase64HQ = textOverlay ? safeTemporaryThumbnailBase64_(photo.listingBase64HQ || '') : '';
   return {
     mediaType, base64, base64HQ, dataUrl,
+    ...(photo.prepOriginal && {prepOriginal: hydrateTemporaryDraftPhoto_({...photo.prepOriginal, prepOriginal: null})}),
+    ...(typeof photo.prepCoverId === 'string' && /^prep-[a-zA-Z0-9._:-]{1,155}$/.test(photo.prepCoverId) && {prepCoverId:photo.prepCoverId}),
+    ...(photo.skipDraft === true && {skipDraft: true}),
     ...(/^\d{1,9}-[0-9a-z]{1,7}$/.test(photo.backgroundSource) && {backgroundSource: photo.backgroundSource}),
     thumbnailBase64: String(photo.thumbnailBase64 || ''),
     originalDataUrl: originalBase64 ? `data:${mediaType};base64,${originalBase64}` : '',
@@ -6253,6 +6272,8 @@ function temporaryDraftSummaryFromRecord_(record = {}) {
     status: record.status,
     errorMessage: String(record.errorMessage || ''),
     displayName: temporaryDraftDisplayName_(record),
+    productWorkflowId: snapshot.productWorkflowId || record.id,
+    prepBackground: snapshot.prepBackground !== false,
     photoCount: photos.length,
     measurementCount: temporaryDraftMeasurementCount_(snapshot),
     category: snapshot.category || '',
@@ -6640,16 +6661,15 @@ function renderTemporaryDrafts_() {
   const summary = el('temporary-draft-summary');
   if (!list || !count || !summary) return;
   count.textContent = `${temporaryDrafts.length}件`;
-  summary.textContent = temporaryDrafts.length
-    ? `${temporaryDrafts.length}商品を端末内に保存しています`
-    : '写真と採寸を保存して、次の商品へ進めます';
+  summary.textContent = '';
+  summary.hidden = true;
 
   if (!temporaryDrafts.length) {
     list.innerHTML = '<div class="temporary-draft-empty">一時保存した商品はまだありません</div>';
     return;
   }
 
-  list.innerHTML = temporaryDrafts.map(record => {
+  list.innerHTML = (globalThis.MercariPrep?.ordered() || temporaryDrafts).map(record => {
     const photoBase64 = safeTemporaryThumbnailBase64_(record.thumbnailBase64);
     const mediaType = ['image/jpeg', 'image/png', 'image/webp'].includes(record.thumbnailMediaType)
       ? record.thumbnailMediaType
@@ -6685,6 +6705,7 @@ function renderTemporaryDrafts_() {
       </article>
     `;
   }).join('');
+  globalThis.MercariPrep?.decorate();
 }
 
 async function refreshTemporaryDrafts_({ recoverInterrupted = false } = {}) {
@@ -6709,6 +6730,7 @@ async function refreshTemporaryDrafts_({ recoverInterrupted = false } = {}) {
     activeTemporaryDraftId = null;
   }
   renderTemporaryDrafts_();
+  globalThis.MercariPrep?.resume();
   updateTemporarySaveButton_();
   return rows;
 }
@@ -6721,6 +6743,7 @@ function showTemporaryDraftError_(error) {
 }
 
 function hasMeaningfulCurrentInput_() {
+  if (globalThis.MercariPrepVoice?.hasNotes()) return true;
   const category = el('category')?.value;
   if (uploadedImages.length || (category && (category !== 'other' || !isNonApparelProductAudience()))) return true;
   if (
@@ -6845,7 +6868,7 @@ async function saveCurrentAsTemporaryDraft_({
       showStatus(
         'temporary-draft-status',
         conflict ? '別画面で変更されたため、今回の内容を別の商品として一時保存しました。' : resetAfter
-          ? '一時保存しました。続けて次の商品の写真と採寸を入力できます。'
+          ? '一時保存しました。'
           : '現在の入力も一時保存しました。',
         'success',
       );
@@ -6889,6 +6912,7 @@ async function openTemporaryDraft_(id) {
   const tray = el('temporary-draft-stage');
   if (tray) tray.open = false;
   window.scrollTo({ top: 0, behavior: 'smooth' });
+  globalThis.MercariPrep?.resume();
   return record;
 }
 
@@ -6931,8 +6955,10 @@ async function handleTemporaryDraftAction_(event) {
     }
 
     if (action === 'delete') {
+      if (globalThis.MercariPrep?.protectedItem(id)) throw new Error('この商品の処理結果を確認してから削除してください。');
       if (!confirm(`「${temporaryDraftDisplayName_(record)}」を一時保存から削除しますか？`)) return;
       const deleted = await deleteTemporaryDraft_(id, record.updatedAt);
+      if (deleted) await globalThis.MercariPrep?.forget(id);
       if (!deleted) {
         await refreshTemporaryDrafts_();
         showStatus('temporary-draft-status', '別の画面で商品が更新されました。一覧で最新の内容を確認してください。', 'warn');
@@ -6979,10 +7005,13 @@ function collectState() {
   const result = pendingGenerationUi_?.result ?? el('result-text').value;
   return {
     productWorkflowId: getCurrentProductWorkflowId_(),
+    prepStartedAt,
+    prepBackground: el('prep-background')?.checked !== false,
     photos: uploadedImages,
     category,
     measurementCategoryVersion: 2,
     productGender: getSelectedProductGender(),
+    voiceNotes: globalThis.MercariPrepVoice?.collect(),
     raglanChecked: raglanToggle ? raglanToggle.checked : false,
     measurements,
     title, result,
@@ -7067,7 +7096,11 @@ function handleSessionBackground_() {
 function restoreState(s) {
   if (draftSaveInProgress || temporarySaveInProgress) return;
   if (!s) return;
+  stopActiveMultiVoiceInput({ clearStatus: true });
+  globalThis.MercariPrepVoice?.restore(s.voiceNotes);
   activeTemporaryDraftId = s.temporaryDraftId || null;
+  prepStartedAt = Number.isSafeInteger(s.prepStartedAt) ? s.prepStartedAt : null;
+  if (el('prep-background')) el('prep-background').checked = s.prepBackground !== false;
   activeDraftRevision = s.temporaryDraftRevision ?? null;
   currentProductWorkflowId = String(s.productWorkflowId || s.temporaryDraftId || s.lastAiData?.product_id || '') || createOperationId_('product-workflow');
   const restoredProductGender = resolveRestoredProductGender_(s);
@@ -7173,7 +7206,10 @@ async function clearCurrentProduct_({ clearSession = true, scroll = false, compl
   } catch (_) {}
   if (clearSession) await clearSessionDb();
   stopActiveMultiVoiceInput({ clearStatus: true });
+  globalThis.MercariPrepVoice?.restore();
+  if (el('prep-background')) el('prep-background').checked = true;
   uploadedImages = [];
+  prepStartedAt = null;
   activeDraftRevision = null;
   lastAiData = null;
   activeTemporaryDraftId = null;
@@ -7321,18 +7357,27 @@ function startMultiVoiceInput(btn) {
   btn._stopFn = () => stopActiveMultiVoiceInput({ clearStatus: true });
   btn.classList.add('listening');
   btn.textContent = '⏹ 停止（録音中…）';
-  setStatus('続けて話してください。終える時は停止を押します');
+  setStatus('採寸・状態・付属品・動作確認を続けて話し、終わったら停止を押してください');
   scheduleIdleStop();
 
   rec.onresult = (e) => {
-    if (activeMultiVoiceSession !== session) return;
+    if (activeMultiVoiceSession !== session || btn.disabled || productSwitchInProgress_) return;
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const result = e.results[i];
       if (!result.isFinal) continue;
+      const voice = globalThis.MercariPrepVoice;
+      const first = result[0]?.transcript || '';
+      const spoken = voice?.parse(first, getMeasurementDict(el('category').value), session.nextField);
+      session.nextField = spoken?.nextField || '';
+      const feedback = spoken && voice.record(spoken);
       let matches = [];
       for (let a = 0; a < result.length; a++) {
-        const t = result[a]?.transcript || '';
-        const parsed = parseMeasurementUtterances(t);
+        // Do not let an alternative transcript change a spoken negative or read
+        // the number of missing parts as a measurement.
+        if (a && feedback) break;
+        const t = a === 0 ? first : result[a]?.transcript || '';
+        const measurements = a === 0 ? spoken : voice?.parse(t, getMeasurementDict(el('category').value));
+        const parsed = parseMeasurementUtterances(measurements?.measurementText ?? t);
         if (parsed.length) { matches = parsed; break; }
       }
       if (matches.length) {
@@ -7355,18 +7400,10 @@ function startMultiVoiceInput(btn) {
         if (missing.length) {
           setStatus(`⚠️ ${missing.join('、')} の入力欄が見つかりません（ラグランONを確認）`);
         }
-        if (progress.complete) {
-          clearTimeout(session.idleTimer);
-          setStatus(`✅ 採寸がすべて入りました（${progress.filled}/${progress.total}）`);
-          setTimeout(() => {
-            if (activeMultiVoiceSession === session) {
-              stopActiveMultiVoiceInput({ message: '採寸がすべて入りました' });
-            }
-          }, MULTI_VOICE_COMPLETE_STOP_MS);
-          return;
-        }
+        if (feedback) setStatus([statusEl?.textContent, feedback].filter(Boolean).join('　'));
+      } else if (feedback) {
+        setStatus(feedback);
       } else {
-        const first = result[0]?.transcript || '';
         setStatus(`⚠️ 認識できませんでした: "${first}"`);
       }
       scheduleIdleStop();
@@ -7383,7 +7420,7 @@ function startMultiVoiceInput(btn) {
       alert('マイクのアクセスが許可されていません');
       stopActiveMultiVoiceInput({ clearStatus: true });
     } else if (e.error === 'no-speech') {
-      setStatus('待機中です。続けて採寸を話してください（終了は停止）');
+      setStatus('待機中です。続けて採寸や検品内容を話してください（終了は停止）');
       scheduleIdleStop();
     } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
       console.warn('音声認識エラー:', e.error);
@@ -9245,9 +9282,9 @@ function updateDraftChecklist() {
     updateListingWorkflow_();
     return listingValidation;
   }
-  const photoCount = uploadedImages.length;
+  const photoCount = uploadedImages.filter(p => !p.skipDraft).length;
   const hasPhotos = photoCount > 0;
-  const hasDraftPhotoCount = hasPhotos && photoCount <= MAX_DRAFT_PHOTOS;
+  const hasDraftPhotoCount = photoCount > 0 && photoCount <= MAX_DRAFT_PHOTOS;
   const hasTitle = !!el('title-text').value.trim();
   const hasDesc = !!el('result-text').value.trim();
   const price = Number(el('price-input').value || 0);
@@ -9530,6 +9567,7 @@ async function startDraftJob_(initialTunnelUrl, payload, options = {}) {
   if (options.useOperationResult && options.reused) {
     const previous = await checkPrevious({ allowFailedRetry: true });
     if (previous) return previous;
+    if (options.receiptOnly) throw makeDraftResultError_({status:'needs_review'});
     if (options.changedPayload) {
       throw new Error('前回の下書きの保存結果を「要確認」で確定してから、変更した内容を送信してください。');
     }
@@ -9563,6 +9601,13 @@ async function startDraftJob_(initialTunnelUrl, payload, options = {}) {
         parseError.retryableDraftStart = !!response.ok;
         throw parseError;
       }
+      if (options.receiptOnly && response.ok && (data.ok !== true ||
+          (data.status !== undefined && !['pending','running','done'].includes(data.status)) ||
+          (data.status !== 'done' && (typeof data.job_id !== 'string' || !data.job_id.trim())))) {
+        const error = new Error('下書きの受付結果を確認できません。再送せず確認します。');
+        error.ambiguousDraftStart = true;
+        throw error;
+      }
       if (response.ok && data.ok && data.status === 'done') {
         if (String(data.operationId || '') !== operationId) {
           const mismatch = new Error('保存済み応答の受付IDが一致しません。前回の受付を保持して「要確認」から確認してください。');
@@ -9579,10 +9624,17 @@ async function startDraftJob_(initialTunnelUrl, payload, options = {}) {
         error.ambiguousDraftStart = response.ok || data.status === 'needs_review';
         throw error;
       }
+      if (options.receiptOnly && data.operationId !== operationId) {
+        throw makeDraftResultError_({status:'needs_review'});
+      }
       return { data, tunnelUrl, operationId };
     } catch (error) {
       if (signal?.aborted) throw makeDraftWaitCancelledError_();
       lastError = error;
+      if (options.receiptOnly && isRetryableDraftStartError_(error)) {
+        error.ambiguousDraftStart = true;
+        throw error;
+      }
       // A later definitive rejection cannot rule out acceptance of an earlier
       // interrupted request. Keep that same receipt for manual recovery.
       if (attempt > 1) error.ambiguousDraftStart = true;
@@ -9763,7 +9815,7 @@ function currentDraftPayload_() {
     mercariCategoryPath: mercariCategoryOption.path,
     mercariBrand: el('m-brand').value,
     mercariSize: getSelectedMercariSize(),
-    photos: uploadedImages,
+    photos: uploadedImages.filter(p => !p.skipDraft),
     mercariCondition: el('m-condition').value,
     inventoryUuid: inventoryState.uuid,
   });
@@ -9799,7 +9851,7 @@ async function saveDraft() {
     alert(`下書き保存前チェックを完了してください。\n${firstMissing}`);
     return;
   }
-  if (uploadedImages.length > MAX_DRAFT_PHOTOS) {
+  if (uploadedImages.filter(p => !p.skipDraft).length > MAX_DRAFT_PHOTOS) {
     const message = `メルカリ下書き保存は写真${MAX_DRAFT_PHOTOS}枚までです。現在${uploadedImages.length}枚あるため、画像合成や削除で${MAX_DRAFT_PHOTOS}枚以下にしてください。`;
     alert(message);
     const draftStatus = el('draft-status');
@@ -9822,6 +9874,7 @@ async function saveDraft() {
     'この商品は公式プラグイン用に書き出しています。公式の処理が進行中・結果不明・保存済みの場合はキャンセルしてください。下書きと出品一覧を確認し、公式で未保存と確認できた場合だけMac自動入力を続けますか？'
   )) return;
 
+  if (globalThis.MercariPrep) return MercariPrep.submitDraft();
   const draftStatus = el('draft-status');
   const draftBtn = el('draft-btn');
   let waitControl = null;
