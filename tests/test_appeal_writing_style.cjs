@@ -156,7 +156,7 @@ console.log(JSON.stringify({
   ok: true,
   punctuationFallback: true,
   sampleStyle: 'paragraph-or-bullets',
-  version: 'v20261219b',
+  version: 'v20261220a',
 }));
 
 const bulletInput = '・素材が特徴です。軽く羽織れます。\n・型番3.5です。';

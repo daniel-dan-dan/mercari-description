@@ -112,6 +112,42 @@ const record = (id = 'fixture') => ({ id, createdAt: Date.now(), updatedAt: Date
   const resumed = await app.loadSession();
   assert.equal(resumed.title, 'latest');
   assert.equal(app.hydrateTemporaryDraftPhoto_(resumed.photos[0]).originalBase64HQ, high);
+  // Field-only edits must not rewrite the large record or carry over images
+  // from another product or window. A failed delta must preserve both halves.
+  const stored = () => control.values.get('session');
+  const full = () => stored().get('current');
+  const initialKey = full()._photosKey;
+  assert.ok(initialKey);
+  await app.saveSession({...app.__edited, price:'3200', result:'更新済み'},writer);
+  assert.equal(full()._photosKey,initialKey);
+  assert.equal(stored().get('current-fields').fields.photos,undefined);
+  assert.equal((await app.loadSession()).result,'更新済み');
+  control.failure = 'abort';
+  await assert.rejects(app.saveSession({...app.__edited, price:'3300'},writer));
+  assert.equal((await app.loadSession()).price,'3200');
+  const other = {title:'second', photos:[{...photo,base64HQ:'Yw=='}]};
+  await app.saveSession(other,writer);
+  assert.notEqual(full()._photosKey,initialKey);
+  assert.equal((await app.loadSession()).photos[0].base64HQ,'Yw==');
+  // A different tab replaces the base. The original tab writes its full
+  // same-length image again rather than reusing that unrelated record.
+  await app.saveSession(app.__edited);
+  const foreignKey = full()._photosKey;
+  await app.saveSession({...other,title:'second edited'},writer);
+  assert.notEqual(full()._photosKey,foreignKey);
+  assert.equal((await app.loadSession()).photos[0].base64HQ,'Yw==');
+  await app.saveSession({...other,title:'newer'},writer);
+  full()._savedAt = Date.now()-31*86400000;
+  assert.equal((await app.loadSession()).title,'newer');
+  stored().get('current-fields').savedAt = Date.now()-31*86400000;
+  assert.equal(await app.loadSession(),null);
+  assert.equal(stored().has('current-fields'),false);
+  await app.saveSession(other,writer);
+  assert.equal((await app.loadSession()).title,'second');
+  await app.clearSessionDb();
+  assert.equal(stored().size,0);
+  stored().set('current',{id:'current',_savedAt:Date.now(),photos:[photo],title:'legacy'});
+  assert.equal((await app.loadSession()).title,'legacy');
   writer.onversionchange();
   assert.equal(writer.closed, true);
   const reopened = await app.prepareSessionWriter_();

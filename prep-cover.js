@@ -58,7 +58,33 @@
     return node;
   }
 
-  function mount(container, {photo, manufacturer, model, backgroundBlob, guide, isCurrent, onApply}) {
+  // This is only the local detector's unedited mask. The Mac outline,
+  // geometry/colour checks and the seller's repair strokes run on every edit.
+  let warm;
+  function matchesMask(productId, source) {
+    return !!warm && !!productId && warm.id===productId && !!source &&
+      warm.version===root.MercariPublicConfig?.version &&
+      warm.mediaType===source.mediaType && warm.base64===source.base64 &&
+      warm.hq===source.base64HQ;
+  }
+  function primeMask(productId, photo, start=false) {
+    const source=original(photo);
+    if (matchesMask(productId,source)) return;
+    warm?.abort.abort();
+    warm=null;
+    if (!start || !productId || !source?.base64 || !root.MercariBackgroundEngine?.cutout) return;
+    const entry=warm={id:productId, version:root.MercariPublicConfig?.version,
+      mediaType:source.mediaType,base64:source.base64,hq:source.base64HQ,abort:new AbortController()};
+    const {signal}=entry.abort;
+    entry.result=(async()=>{
+      const image=await load(sourceUrl(source),signal);
+      if (signal.aborted) return null;
+      const mask=await root.MercariBackgroundEngine.cutout(image,null,signal);
+      return signal.aborted || mask?.length!==320*320 ? null : mask;
+    })().catch(()=>null); // Optional warm-up. Normal preview can still run the detector.
+  }
+
+  function mount(container, {photo, productId, manufacturer, model, backgroundBlob, guide, isCurrent, onApply}) {
     if (!container || !photo || typeof isCurrent !== 'function' || typeof onApply !== 'function') {
       throw Error('商品と1枚目の写真を選び直してください。');
     }
@@ -328,7 +354,12 @@
           const scene = root.MercariBackgroundScene;
           let mask = null;
           try {
-            mask = await root.MercariBackgroundEngine.cutout(state.image,
+            if (matchesMask(productId,source)) {
+              const entry=warm, cached=await entry.result;
+              if (!current()) return false;
+              if (cached && entry===warm && matchesMask(productId,source)) mask=cached.slice();
+            }
+            if (!mask) mask = await root.MercariBackgroundEngine.cutout(state.image,
               message => { if (current() && !state.busy) status.textContent = message; }, abort.signal);
           } catch (error) {
             if (!guide?.outline || !scene.prepareCover || abort.signal.aborted) throw error;
@@ -412,7 +443,7 @@
     return controller;
   }
 
-  const api = Object.freeze({original, label, mount});
+  const api = Object.freeze({original, label, mount, primeMask});
   root.MercariPrepCover = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(globalThis);

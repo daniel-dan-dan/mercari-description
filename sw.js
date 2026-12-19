@@ -1,41 +1,41 @@
 const CACHE_PREFIX = 'mercari-description-';
-const CACHE_NAME = 'mercari-description-v20261219b';
+const CACHE_NAME = 'mercari-description-v20261220a';
 const ASSETS = [
   './',
   './index.html',
   './pair.html',
-  './styles.css?v=20261219b',
-  './public-config.js?v=20261219b',
-  './catalog-data.js?v=20261219b',
-  './photo-adjust.js?v=20261219b',
-  './photo-text.js?v=20261219b',
-  './photo-text-editor.js?v=20261219b',
-  './background-engine.js?v=20261219b',
-  './background-scene.js?v=20261219b',
-  './background-editor.js?v=20261219b',
-  './background-worker.js?v=20261219b',
-  './assets/scenes/kids.jpg?v=20261219b',
-  './assets/scenes/terrace.jpg?v=20261219b',
-  './assets/scenes/room.jpg?v=20261219b',
+  './styles.css?v=20261220a',
+  './public-config.js?v=20261220a',
+  './catalog-data.js?v=20261220a',
+  './photo-adjust.js?v=20261220a',
+  './photo-text.js?v=20261220a',
+  './photo-text-editor.js?v=20261220a',
+  './background-engine.js?v=20261220a',
+  './background-scene.js?v=20261220a',
+  './background-editor.js?v=20261220a',
+  './background-worker.js?v=20261220a',
+  './assets/scenes/kids.jpg?v=20261220a',
+  './assets/scenes/terrace.jpg?v=20261220a',
+  './assets/scenes/room.jpg?v=20261220a',
   './models/u2netp.onnx',
   './models/LICENSE',
   './vendor/onnxruntime/ort.wasm.min.js',
   './vendor/onnxruntime/ort-wasm-simd-threaded.mjs',
   './vendor/onnxruntime/ort-wasm-simd-threaded.wasm',
   './vendor/onnxruntime/LICENSE',
-  './prep.css?v=20261219b',
-  './prep-cover.css?v=20261219b',
-  './prep-voice.js?v=20261219b',
-  './photo-match.js?v=20261219b',
-  './prep-cover.js?v=20261219b',
-  './prep-flow.js?v=20261219b',
-  './app.js?v=20261219b',
-  './inventory-hub.js?v=20261219b',
-  './review.js?v=20261219b',
-  './phone-photos.js?v=20261219b',
-  './phone-assist.js?v=20261219b',
-  './bootstrap.js?v=20261219b',
-  './pair.js?v=20261219b',
+  './prep.css?v=20261220a',
+  './prep-cover.css?v=20261220a',
+  './prep-voice.js?v=20261220a',
+  './photo-match.js?v=20261220a',
+  './prep-cover.js?v=20261220a',
+  './prep-flow.js?v=20261220a',
+  './app.js?v=20261220a',
+  './inventory-hub.js?v=20261220a',
+  './review.js?v=20261220a',
+  './phone-photos.js?v=20261220a',
+  './phone-assist.js?v=20261220a',
+  './bootstrap.js?v=20261220a',
+  './pair.js?v=20261220a',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -65,11 +65,35 @@ async function releaseCacheComplete_() {
   return entries.every((entry, index) => validAssetResponse_(ASSETS[index], entry));
 }
 
+// Only these large, unversioned runtime files can be reused, and only
+// after checking every byte against this release. App code always refreshes.
+const RUNTIME_DIGESTS = new Map([
+  ['./models/u2netp.onnx', '309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8'],
+  ['./vendor/onnxruntime/ort-wasm-simd-threaded.wasm', '3398c10d07d229bd91b364548e130e0e51a8e5704b88c7c083ebbeb78842dee2'],
+]);
+
+async function previousRuntime_(asset) {
+  const expected = RUNTIME_DIGESTS.get(asset);
+  if (!expected || !globalThis.crypto?.subtle || typeof caches.match !== 'function') return null;
+  try {
+    const previous = (await caches.keys()).reverse().find(name =>
+      name !== CACHE_NAME && name.startsWith(CACHE_PREFIX) && /^v[0-9]{8}[a-z]*$/.test(name.slice(CACHE_PREFIX.length)));
+    if (!previous) return null;
+    const saved = await caches.match(asset, { cacheName: previous });
+    if (!validAssetResponse_(asset, saved)) return null;
+    const digest = await crypto.subtle.digest('SHA-256', await saved.clone().arrayBuffer());
+    const hex = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2,'0')).join('');
+    return hex === expected ? saved : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 async function installRelease_() {
   // Start with validated files; continue while every cache write succeeds;
   // finish only after read-back, or discard this incomplete new release.
   const responses = await Promise.all(ASSETS.map(async asset => {
-    const response = await fetch(asset, { cache: 'reload' });
+    const response = await previousRuntime_(asset) || await fetch(asset, { cache: 'reload' });
     if (!validAssetResponse_(asset, response)) throw new Error(`invalid app asset: ${asset}`);
     return response;
   }));

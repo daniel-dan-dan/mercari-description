@@ -35,8 +35,9 @@ globalThis.MercariPrep = (() => {
   const canPick = r => r.canGenerate && r.category !== 'legacyUpper' && !protectedItem(r.id) &&
     !ready(r) && r.status !== 'generating' && !saved(jobs.get(r.id));
   let initialized = false, loading = true, uploading = false, onlyReview = false;
-  let polling = false, scheduled = false, timer, applying = false, lastUrl = '', draftCursor = 0;
-  let editor, coverKey = '', mountedOn, mountedPhoto, renderingKey = '', coverEpoch = 0;
+  let scheduled = false, applying = false, lastUrl = '', draftCursor = 0;
+  const resultPoll = {}, draftPoll = {};
+  let editor, coverKey = '', mountedOn, mountedPhoto, mountedSource, renderingKey = '', coverEpoch = 0;
   const report = (msg, kind = 'warn') => showStatus('prep-report', msg, kind);
   const fail = e => report(e?.name === 'QuotaExceededError' ? '端末の空き容量が不足しています。入力は画面に残しました。' : (e?.message || '処理を確認できませんでした。'), 'error');
   const handle = fn => (...args) => Promise.resolve().then(() => fn(...args)).catch(fail);
@@ -70,6 +71,10 @@ globalThis.MercariPrep = (() => {
       });
     } finally { db.close(); }
   }
+  function unchanged(old,patch) {
+    return !!old && Object.keys(patch).every(k=>old[k]===patch[k] ||
+      (k==='guide' && JSON.stringify(old[k])===JSON.stringify(patch[k])));
+  }
   async function modify(id, change, revision = null) {
     const key = prefix+id;
     const result = await transaction('readwrite',(store,request,done,summaries) => {
@@ -80,7 +85,7 @@ globalThis.MercariPrep = (() => {
         }
         request(store.get(key), old => {
           const patch = change(old);
-          if (!patch) { done(old); return; }
+          if (!patch || unchanged(old,patch)) { done(old); return; }
           const row = {...old,...patch,id:key,productId:id,touched:Date.now()};
           if (old && old.imageId !== row.imageId) store.delete(cachePrefix+id);
           store.put(row);
@@ -92,6 +97,7 @@ globalThis.MercariPrep = (() => {
     return result;
   }
   async function forget(id) {
+    if (ahead?.job.productId===id) dropAhead();
     await transaction('readwrite',(store) => {
       store.delete(prefix+id);
       store.delete(cachePrefix+id);
@@ -160,15 +166,15 @@ globalThis.MercariPrep = (() => {
   }
   function updatePick() {
     const eligible = temporaryDrafts.filter(canPick);
+    const available = new Set(eligible.map(r=>r.id));
     const picked = eligible.filter(r=>selected.has(r.id));
-    for (const id of selected) if (!picked.some(r=>r.id===id)) selected.delete(id);
+    for (const id of selected) if (!available.has(id)) selected.delete(id);
     const all = el('prep-select'), batch=el('prep-batch');
     all.hidden=!eligible.length || onlyReview;
     batch.hidden=!picked.length || onlyReview;
     for (const node of el('temporary-draft-list').querySelectorAll('[data-temporary-action="generate"]')) {
       const id=node.closest('[data-temporary-draft-id]').dataset.temporaryDraftId;
-      const row=temporaryDrafts.find(r=>r.id===id);
-      node.hidden=uploading || !row || !canPick(row) || !!picked.length;
+      node.hidden=uploading || !available.has(id) || !!picked.length;
     }
     all.disabled=uploading || !eligible.length;
     all.textContent=eligible.length && picked.length===eligible.length ? '選択を解除' : 'すべて選択';
@@ -176,9 +182,11 @@ globalThis.MercariPrep = (() => {
     batch.textContent = picked.length ? picked.length+'件を生成' : 'まとめて生成';
 
   }
+  const decorated = new WeakMap();
   function decorate() {
     if (!initialized) return;
     const rows=ordered();
+    const summaries=new Map(rows.map(row=>[row.id,row]));
     const tools=el('prep-tools');
     tools.hidden=!rows.some(canPick) && !rows.some(r=>review(byId(r.id)));
     const toReview=rows.filter(r=>review(byId(r.id)));
@@ -201,10 +209,26 @@ globalThis.MercariPrep = (() => {
       done?'下書き済み '+done+'件':'',
     ].filter(Boolean).join('　') || '確認待ち '+readyRows.length+'件';
     for (const card of el('temporary-draft-list').querySelectorAll('[data-temporary-draft-id]')) {
-      const id=card.dataset.temporaryDraftId, r=rows.find(x=>x.id===id);
+      const id=card.dataset.temporaryDraftId, r=summaries.get(id);
       if (!r) continue;
-      const j=byId(id), body=card.querySelector('.temporary-draft-card-body');
+      const j=byId(id);
+      const previous=decorated.get(card);
+      const flags=[uploading,onlyReview,selected.has(id),canPick(r),ready(r),protectedItem(id)].join(':');
+      if(previous && previous.job===j && previous.flags===flags) continue;
+      const body=card.querySelector('.temporary-draft-card-body');
       const actions=body.querySelector('.temporary-draft-actions');
+      if(previous) {
+        for(const node of body.querySelectorAll('.prep-pick,.prep-check-note,.prep-dynamic-check')) node.remove();
+        body.querySelector('h3').textContent=previous.title;
+        const badge=card.querySelector('.temporary-draft-badge');
+        badge.textContent=previous.badge;
+        badge.className=previous.badgeClass;
+        card.querySelector('[data-temporary-action="open"]').textContent=previous.open;
+      }
+      decorated.set(card,{job:j,flags,title:body.querySelector('h3').textContent,
+        badge:card.querySelector('.temporary-draft-badge').textContent,
+        badgeClass:card.querySelector('.temporary-draft-badge').className,
+        open:card.querySelector('[data-temporary-action="open"]').textContent});
       card.hidden=onlyReview&&!review(j);
       const gen=card.querySelector('[data-temporary-action="generate"]');
       if (gen) gen.hidden=!canPick(r) || selected.size>0;
@@ -215,7 +239,12 @@ globalThis.MercariPrep = (() => {
         const label=document.createElement('label'), box=document.createElement('input');
         label.className='prep-pick';
         box.type='checkbox'; box.checked=selected.has(id);box.disabled=uploading;
-        box.addEventListener('change',()=>{if(box.checked) selected.add(id);else selected.delete(id);updatePick();});
+        box.addEventListener('change',()=>{
+          if(box.checked) selected.add(id);else selected.delete(id);
+          const current=decorated.get(card);
+          if(current) current.flags='';
+          updatePick();
+        });
         label.append(box,'選択');
         actions.before(label);
       } else if (!canPick(r)) selected.delete(id);
@@ -232,7 +261,7 @@ globalThis.MercariPrep = (() => {
       }
       if (review(j) || drafting(j)) {
         const check=document.createElement('button');
-        check.type='button'; check.textContent='状況確認';check.className='btn small';
+        check.type='button'; check.textContent='状況確認';check.className='btn small prep-dynamic-check';
         check.addEventListener('click',handle(()=>checkOne(id)));
         actions.append(check);
       }
@@ -258,7 +287,7 @@ globalThis.MercariPrep = (() => {
       count();
       uploadedImages.forEach((photo,i)=>{
         const label=document.createElement('label'),img=document.createElement('img'),box=document.createElement('input');
-        img.src=listingPhotoDataUrl_(photo);img.alt=(i+1)+'枚目';
+        img.src=listingThumbnailUrl_(photo);img.alt=(i+1)+'枚目';
         box.type='checkbox';box.checked=!photo.skipDraft;
         box.addEventListener('change',()=>{
           if (isProductInputLocked_()) {box.checked=!photo.skipDraft;return;}
@@ -372,8 +401,8 @@ globalThis.MercariPrep = (() => {
       payload.coverPrompt=String(s.prepPrompt||'').trim().slice(0,120);
       if(refresh)payload.coverPhoto=images[0];
     }
-    const body=JSON.stringify(payload);
-    if (new Blob([body]).size>30*1024*1024) throw Error('写真の容量が大きく、この商品は送信できません。');
+    if (estimatePhotoPayloadBytes_(payload,'images')>30*1024*1024) throw Error('写真の容量が大きく、この商品は送信できません。');
+    const {body,headers}=buildPhotoUpload_(url,payload,'images');
     const submitted = Date.now();
     await modify(id, old=>{
       if (old?.operationId!==prev?.operationId || unresolved(old?.status)||unresolved(old?.backgroundStatus) ||
@@ -390,7 +419,7 @@ globalThis.MercariPrep = (() => {
     activeUploads.add(id);paint();
     try {
       const response=await fetchWithTimeout(url+'/prep',{method:'POST',redirect:'error',body,
-        headers:{'Content-Type':'application/json','X-Operation-Id':operationId}},120000);
+        headers:{...headers,'X-Operation-Id':operationId}},120000);
       const data=await readJsonResponse(response,'Mac受付');
       if (!response.ok && data.ok===false && ['PREP_INPUT','PREP_BUSY','PREP_UNAVAILABLE','PREP_NOT_READY','PREP_SOURCE_MISSING','RATE_LIMITED','UNAUTHORIZED','AUTH_NOT_CONFIGURED','PREP_SIZE'].includes(data.code)) {
         await receipt(id,operationId,j=>({...(refresh?{...prev}:{status:'failed',backgroundStatus:'none'}),message:String(data.message||data.error||'Macに受け付けられませんでした。').slice(0,140)}));
@@ -409,7 +438,7 @@ globalThis.MercariPrep = (() => {
     if (loading || uploading || isProductInputLocked_() || productSwitchInProgress_) return;
     uploading=true;
     const batch=Date.now();
-    let n=0,problem='';
+    let n=0,problem='',justSaved=null;
     try {
       if (single || ids.includes(activeTemporaryDraftId)) {
         const previous=activeTemporaryDraftId;
@@ -418,6 +447,7 @@ globalThis.MercariPrep = (() => {
         requireSameItem(previous,savedRecord.id);
         if (single) {
           ids=[savedRecord.id];
+          justSaved=savedRecord;
           // Only an explicit single-item action may enter the old receipt recovery path.
           if (!refresh && readDescriptionOperations_().length) {
             const snapshot=savedRecord.snapshot, photos=photosOf(snapshot);
@@ -441,7 +471,9 @@ globalThis.MercariPrep = (() => {
         const {id,revision}=plan[i];
         report('送信中 '+(i+1)+' / '+plan.length+'　画面を閉じないでください','loading');
         try {
-          const row=await getTemporaryDraft_(id);
+          // Single-product generation can use its committed local snapshot.
+          // sendOne rechecks the stored revision before reserving any operation.
+          const row=justSaved?.id===id ? justSaved : await getTemporaryDraft_(id);
           if(!row || row.updatedAt!==revision) throw Error('変更された商品は送信していません。');
           if (await sendOne(url,row,batch,i,plan.length,refresh)) { n++;selected.delete(id); }
         } catch(e) { problem=e.message||'受付に失敗しました。'; }
@@ -463,53 +495,131 @@ globalThis.MercariPrep = (() => {
     if (protectedItem(activeTemporaryDraftId) || saved(displayed())) return checkOne(activeTemporaryDraftId).catch(fail);
     return begin([],{single:true});
   }
-  function schedulePoll(ms=5000) {
-    clearTimeout(timer);
-    if (document.hidden) return;
-    if ([...jobs.values()].some(j=>needsPoll(j))) timer=setTimeout(()=>poll(),ms);
+  function schedulePoll(ms=5000, lane) {
+    if (!lane) {
+      schedulePoll(ms,resultPoll);
+      schedulePoll(ms,draftPoll);
+      return;
+    }
+    if (lane.busy || document.hidden || !pollRows(lane).length) return;
+    if (lane.timer && lane.backoff) return;
+    // A new upload should not postpone a check that was already due.
+    const due = Date.now()+ms;
+    if (lane.timer && lane.due<=due) return;
+    clearTimeout(lane.timer);
+    lane.due=due;
+    lane.timer=setTimeout(()=>{
+      lane.timer=null;
+      return pollLane(lane);
+    },ms);
   }
+  const waitingDraft=j=>['sending','pending','running','unknown'].includes(j.draftStatus);
   function needsPoll(j) {
     return !!j && !activeUploads.has(j.productId) && (running(j.status) || running(j.backgroundStatus) ||
-      ((j.status==='unknown'||j.backgroundStatus==='unknown') && !j.accepted && (j.misses||0)<5) ||
-      (['sending','pending','running','unknown'].includes(j.draftStatus)));
+      ((j.status==='unknown'||j.backgroundStatus==='unknown') &&
+        (!j.accepted || j.misses>0) && (j.misses||0)<5) ||
+      waitingDraft(j));
   }
   async function queryJobs(url,rows) {
     const query=rows.map(j=>'operationId='+encodeURIComponent(j.operationId)).join('&');
     const r=await fetchWithTimeout(url+'/prep/results?'+query,{cache:'no-store',redirect:'error'},18000);
     const data=await readJsonResponse(r,'処理状況');
     if(!r.ok||data.ok!==true||!Array.isArray(data.results)) throw Error('処理状況を確認できません。');
-    await Promise.all(rows.map(j=>receipt(j.productId,j.operationId,old=>{
-      const entry=data.results.find(d=>d.operationId===j.operationId&&d.productId===j.productId);
-      if(entry) return resultPatch(old,entry);
-      return {status:old.text?'completed':'unknown',backgroundStatus:old.text?'unknown':'none',
-        misses:(old.misses||0)+1,message:'受付を確認できません。再送せず確認を続けてください。'};
-    })));
-  }
-  async function poll(onlyId) {
-    if (polling || !initialized || !getApiAuthToken()) return;
-    const rows=[...jobs.values()].filter(j=>onlyId ? j.productId===onlyId : needsPoll(j));
-    if(!rows.length) return;
-    polling=true;
-    let delay=5000;
-    try {
-      const url=lastUrl || await getMercariServiceUrl();
-      lastUrl=url;
-      const generations=rows.filter(j=>j.operationId && (!j.draftStatus || running(j.backgroundStatus)));
-      for(let i=0;i<generations.length;i+=30) await queryJobs(url,generations.slice(i,i+30));
-      // Keep receipt reads under the Mac's per-route rate limit for a full tray.
-      const drafts=rows.filter(x=>x.draftId && !saved(x));
-      if (onlyId && drafts.length) await readDraft(url,drafts[0]);
-      else for (let i=0;i<Math.min(4,drafts.length);i++) {
-        const j=drafts[draftCursor++ % drafts.length];
-        await readDraft(url,j);
+    // Read all receipts under one transaction. Never load or rewrite the pictures,
+    // and never let an old response replace another tab's newer operation.
+    const updates=[], entries=new Map();
+    let problem;
+    for(const row of data.results) {
+      if(!row?.operationId || entries.has(row.operationId))
+        throw Error('受付番号を確認できません。');
+      entries.set(row.operationId,row);
+    }
+    await transaction('readwrite',(store,request,done,summaries)=>{
+      for(const {productId:id,operationId:op} of rows) {
+        request(summaries.get(id),summary=>{
+          if(!summary) return;
+          request(store.get(prefix+id),old=>{
+            if(!old || old.operationId!==op || old.productId!==id) return;
+            const entry=entries.get(op);
+            // An omitted receipt is a failed read, not a provider outcome.
+            // A late partial response must not erase another tab's completion.
+            if (!entry && !(running(old.status)||running(old.backgroundStatus)||
+                ((old.status==='unknown'||old.backgroundStatus==='unknown')&&(!old.accepted||old.misses>0)))) {
+              updates.push(old);
+              return;
+            }
+            let patch;
+            try {
+              patch=entry ? resultPatch(old,entry) : {
+                status:old.text?'completed':'unknown',backgroundStatus:old.text?'unknown':'none',
+                misses:(old.misses||0)+1,message:'受付を確認できません。再送せず確認を続けてください。'};
+            } catch(e) {problem=e;return;}
+            let row=old;
+            if(patch && !unchanged(old,patch)) {
+              row={...old,...patch,id:prefix+id,productId:id,touched:Date.now()};
+              if(old.imageId!==row.imageId) store.delete(cachePrefix+id);
+              store.put(row);
+            }
+            updates.push(row);
+          });
+        });
       }
+    });
+    // Nothing is visible until COMMIT. A failed commit leaves the old state intact.
+    for(const row of updates) {
+      const local=byId(row.productId);
+      if(local?.operationId===row.operationId &&
+          !(local.touched>row.touched) && !unchanged(local,row)) jobs.set(row.productId,row);
+    }
+    if(problem) throw problem;
+  }
+  function pollRows(lane, onlyId) {
+    const rows=onlyId ? [byId(onlyId)].filter(Boolean) : [...jobs.values()].filter(needsPoll);
+    if (lane===draftPoll) {
+      return rows.filter(j=>j.draftId && !saved(j) && (onlyId || waitingDraft(j)) &&
+        !(draftSaveInProgress && j.productId===activeTemporaryDraftId && j.draftStatus==='sending'));
+    }
+    return rows.filter(j=>j.operationId && (!j.draftStatus || running(j.backgroundStatus)));
+  }
+  // Both lanes only read existing receipts. Start on acceptance or wake, continue
+  // for outstanding receipts and stop when the lane is empty or the app is hidden.
+  function poll(onlyId) {
+    return Promise.all([pollLane(resultPoll,onlyId),pollLane(draftPoll,onlyId)]);
+  }
+  async function pollLane(lane, onlyId) {
+    if (lane.busy || !initialized || !getApiAuthToken() || document.hidden) return;
+    const rows=pollRows(lane,onlyId);
+    if(!rows.length) return;
+    clearTimeout(lane.timer);lane.timer=null;
+    lane.busy=true;
+    const active=rows.find(j=>j.productId===activeTemporaryDraftId);
+    let delay=lane===resultPoll && active && (running(active.status)||running(active.backgroundStatus)) &&
+      rows.length<=30 && !rows.some(j=>!j.accepted || j.misses) ? 2000 : 5000;
+    let url;
+    try {
+      url=(!lane.backoff && lastUrl) || await getMercariServiceUrl();
+      lastUrl=url;
+      if (lane===resultPoll) {
+        for(let i=0;i<rows.length;i+=30) await queryJobs(url,rows.slice(i,i+30));
+      } else {
+        // Keep the draft endpoint at its prior cadence, independently of the
+        // open product's two-second checks. Do not replay a write here.
+        for (let i=0;i<Math.min(4,rows.length);i++) {
+          const j=rows[onlyId ? 0 : draftCursor++ % rows.length];
+          if (byId(j.productId)?.draftId===j.draftId && !saved(byId(j.productId))) await readDraft(url,j);
+        }
+      }
+      lane.backoff=false;
       if (onlyId) report(detail(byId(onlyId)) || progress(byId(onlyId)),'warn');
       else if (![...jobs.values()].some(needsPoll)) hideStatus('prep-report');
     } catch(e) {
-      delay=16000;lastUrl='';
+      delay=16000;
+      lane.backoff=true;
       report('Macの状態を確認できません。入力は保持し、送信済みの依頼は再送しません。');
     } finally {
-      polling=false;paint();resume();schedulePoll(delay);
+      lane.busy=false;
+      if(onlyId || rows.some(j=>byId(j.productId)!==j)) paint();
+      resume();schedulePoll(delay,lane);
     }
   }
   async function checkOne(id) {
@@ -531,27 +641,88 @@ globalThis.MercariPrep = (() => {
   function releaseEditor() {
     coverEpoch++;
     editor?.destroy();editor=null;
-    mountedPhoto=mountedOn=null;coverKey=renderingKey='';
+    mountedSource=mountedPhoto=mountedOn=null;coverKey=renderingKey='';
     el('prep-preview').hidden=true;
     el('prep-cover-note').textContent='';
     el('prep-again').hidden=true;
     if(el('prep-remark'))el('prep-remark').hidden=true;
   }
-  async function imageFor(j) {
+  // Hold one PNG in memory, only for the same product openNext() would pick.
+  // Do not load any of that product's original photos or write to its record.
+  let ahead;
+  const sameCover=(a,b)=>a && b && a.productId===b.productId && a.operationId===b.operationId &&
+    a.imageId===b.imageId && a.expectedDirect===b.expectedDirect && a.guide?.source===b.guide?.source &&
+    a.backgroundStatus==='completed' && b.backgroundStatus==='completed';
+  function dropAhead() {
+    ahead?.controller.abort();
+    ahead=null;
+  }
+  function canPrepare() {
+    return !document.hidden && !navigator.connection?.saveData &&
+      !(navigator.deviceMemory && navigator.deviceMemory<=2);
+  }
+  function prepareNext() {
+    if (uploading || productSwitchInProgress_ || isProductInputLocked_()) return;
+    // Leave an arriving, requested image for preview(), even during its editor load.
+    const current=displayed();
+    if (sameCover(ahead?.job,current) && ahead.owner===getApiAuthToken()) return;
+    const next=current?.text && !current.conflict && lastAiData?.prepId===current.descriptionId &&
+      ordered().find(r=>r.id!==activeTemporaryDraftId && ready(r));
+    const job=next && byId(next.id);
+    if (!job?.text || job.dismissed || !job.expectedDirect || !job.imageId || job.imageId!==job.operationId ||
+        job.backgroundStatus!=='completed' || !job.guide?.direct || !canPrepare() ||
+        navigator.onLine===false || !getApiAuthToken() || !lastUrl || lastUrl!==getCachedMacServiceUrl_()) {
+      dropAhead();return;
+    }
+    if (sameCover(ahead?.job,job) && ahead.owner===getApiAuthToken()) return;
+    dropAhead();
+    const ticket=ahead={job,owner:getApiAuthToken(),controller:new AbortController()};
+    ticket.result=(async()=>{
+      if (navigator.storage?.estimate) {
+        const {quota,usage}=await navigator.storage.estimate();
+        if (quota-usage < 24*1024*1024) return null;
+      }
+      if (ahead!==ticket) return null;
+      ticket.started=true;
+      return readImage(job,ticket);
+    })().catch(()=>null); // Fail silently. Only the requested preview may report an error.
+  }
+  async function readImage(j,ticket) {
     const key=cachePrefix+j.productId;
     const cached=await transaction('readonly',(store,request,done)=>request(store.get(key),done));
     const direct=j.guide?.direct===true;
     if (direct!==!!j.expectedDirect)throw Error('背景の形式を確認できません。');
-    if (cached?.imageId===j.imageId && !!cached.direct===direct && cached.blob) return cached.blob;
+    if (cached?.imageId===j.imageId && !!cached.direct===direct && cached.blob) return {blob:cached.blob,cached:true};
+    if (ticket && (ticket.controller.signal.aborted || !canPrepare() || !sameCover(byId(j.productId),j) ||
+        ticket.owner!==getApiAuthToken() || !lastUrl || lastUrl!==getCachedMacServiceUrl_())) return null;
     const url=lastUrl||await getMercariServiceUrl();
+    if (!ticket) lastUrl=url;
     const r=await fetchWithTimeout(url+'/prep/background?operationId='+encodeURIComponent(j.imageId)+(direct?'&format='+mode:''),
-      {cache:'no-store',redirect:'error'},30000);
-    if(!r.ok || direct!==(r.headers?.get?.('X-Cover-Mode')===mode)) {lastUrl='';throw Error('背景を取得できません。元の写真で続けられます。');}
+      {cache:'no-store',redirect:'error',signal:ticket?.controller.signal},30000);
+    if(!r.ok || direct!==(r.headers?.get?.('X-Cover-Mode')===mode)) {
+      if (!ticket && lastUrl===url) lastUrl='';
+      throw Error('背景を取得できません。元の写真で続けられます。');
+    }
     const blob=await r.blob();
-    if (blob.type!=='image/png'||!blob.size) throw Error('背景の画像形式を確認できません。');
+    if (blob.type!=='image/png'||!blob.size || blob.size>12*1024*1024) throw Error('背景の画像形式を確認できません。');
+    return {blob};
+  }
+  async function imageFor(j) {
+    const ticket=ahead;
+    let result;
+    if (sameCover(ticket?.job,j)) {
+      // Take ownership of an in-flight read, but never delay an explicit open
+      // just because the optional storage estimate has not resolved.
+      ahead=null;
+      if (ticket.started) result=await ticket.result;
+      if (ticket.owner!==getApiAuthToken() || !sameCover(byId(j.productId),j)) throw Error('受付が変わりました。');
+    }
+    if (!result) result=await readImage(j);
+    const {blob,cached}=result;
+    if (cached) return blob;
     await transaction('readwrite',(store,request)=>{
       request(store.get(j.id),row=>{
-        if(row?.imageId===j.imageId)store.put({id:key,imageId:j.imageId,blob,direct});
+        if(sameCover(row,j))store.put({id:cachePrefix+j.productId,imageId:j.imageId,blob,direct:!!j.expectedDirect});
       });
     }).catch(()=>report('端末の空き容量が不足し、背景を保存できませんでした。'));
     return blob;
@@ -564,16 +735,24 @@ globalThis.MercariPrep = (() => {
       return;
     }
     const original=photo.prepOriginal||photo;
+    const key=j.operationId+'|'+j.backgroundStatus+'|'+draftPayloadFingerprint_(photo.textOverlay||null);
+    // The photo object can be edited in place. Reuse a verified fingerprint only
+    // while the original bytes, type and the expected receipt are still identical.
+    if(mountedPhoto===photo && mountedOn===id && mountedSource?.first===j.first &&
+       mountedSource?.base64===original.base64 && mountedSource?.hq===original.base64HQ && mountedSource?.mediaType===original.mediaType &&
+       (coverKey===key||renderingKey===key))return;
     if (j.first!==draftPayloadFingerprint_({mediaType:original.mediaType,base64:original.base64})) {
       releaseEditor();return;
     }
-    const key=j.operationId+'|'+j.backgroundStatus+'|'+draftPayloadFingerprint_(photo.textOverlay||null);
-    if(mountedPhoto===photo && mountedOn===id && (coverKey===key||renderingKey===key))return;
     releaseEditor();
     const epoch=coverEpoch;
     renderingKey=key;mountedPhoto=photo;mountedOn=id;
+    const source=mountedSource={base64:original.base64,hq:original.base64HQ,mediaType:original.mediaType,first:j.first};
     const valid=()=>epoch===coverEpoch && activeTemporaryDraftId===id && uploadedImages[0]===photo &&
-        displayed()?.operationId===j.operationId && !drafting(displayed()) && !saved(displayed());
+        (photo.prepOriginal||photo).base64HQ===source.hq &&
+        (photo.prepOriginal||photo).base64===source.base64 && (photo.prepOriginal||photo).mediaType===source.mediaType &&
+        displayed()?.operationId===j.operationId && displayed()?.guide?.source===j.guide?.source &&
+        !drafting(displayed()) && !saved(displayed()) && !displayed()?.conflict;
     const section=el('prep-preview'),note=el('prep-cover-note');
     const r=lastAiData.research;
     const verified=r?.status==='verified';
@@ -610,7 +789,7 @@ globalThis.MercariPrep = (() => {
     }
     coverKey=key;renderingKey='';
     editor=MercariPrepCover.mount(el('prep-cover'),{
-      photo,manufacturer,model,backgroundBlob:blob,guide:j.guide,isCurrent:valid,
+      photo,productId:id,manufacturer,model,backgroundBlob:blob,guide:j.guide,isCurrent:valid,
       onApply:async(replacement,current)=>{
         if(!current()||!valid()||isProductInputLocked_()||productSwitchInProgress_)return false;
         if (replacement.prepOriginal && replacement.backgroundSource) replacement.prepCoverId=j.imageId;
@@ -680,7 +859,12 @@ globalThis.MercariPrep = (() => {
       scheduled=false;
       if (mountedPhoto && (mountedPhoto!==uploadedImages[0]||mountedOn!==activeTemporaryDraftId)) releaseEditor();
       if (loading || applying || productSwitchInProgress_||isProductInputLocked_()) return;
-      applyCurrent().catch(fail);
+      const j=displayed();
+      const active=canPrepare() && j?.accepted && j.expectedDirect && !j.conflict && !j.dismissed &&
+        !saved(j) && !drafting(j) && (running(j.backgroundStatus) || j.backgroundStatus==='completed');
+      globalThis.MercariPrepCover?.primeMask?.(active ? activeTemporaryDraftId : '',uploadedImages[0],
+        !!active && running(j.backgroundStatus));
+      applyCurrent().then(prepareNext).catch(fail);
     },0);
   }
   function draftPatch(data,j) {
@@ -818,7 +1002,12 @@ globalThis.MercariPrep = (() => {
       return begin([],{single:true,refresh:true});
     });
     const wake=handle(async()=>{
-      if(document.hidden||uploading||polling)return;
+      if(document.hidden) {
+        dropAhead();
+        globalThis.MercariPrepCover?.primeMask?.();
+        return;
+      }
+      if(uploading)return;
       await loadJobs();loading=false;paint();resume();await poll();
     });
     document.addEventListener('visibilitychange',wake);
@@ -837,5 +1026,5 @@ globalThis.MercariPrep = (() => {
       if (coverMode===mode) editUrls.add(url);
       else editUrls.delete(url);
     },
-    ...(globalThis.__MERCARI_TEST__?{test:{resultPatch,parseResult,jobs,progress,sourceOf,copyOf,review,ready,photosOf,draftPatch,requireSameItem,needsPoll}}:{})};
+    ...(globalThis.__MERCARI_TEST__?{test:{resultPatch,parseResult,jobs,progress,sourceOf,copyOf,review,ready,photosOf,draftPatch,requireSameItem,needsPoll,queryJobs,poll,prepareNext,imageFor}}:{})};
 })();
