@@ -46,8 +46,8 @@ function harness() {
   await vm.runInContext('generateDescription()', ctx);
   await vm.runInContext('resetAll()', ctx);
   assert.equal(await vm.runInContext('saveCurrentAsTemporaryDraft_()', ctx), null);
-  await assert.rejects(vm.runInContext("openTemporaryDraft_('product-b')", ctx), /下書き保存中/);
-  await assert.rejects(vm.runInContext('clearCurrentProduct_()', ctx), /下書き保存中/);
+  await assert.rejects(vm.runInContext("openTemporaryDraft_('product-b')", ctx), /メルカリへの保存中/);
+  await assert.rejects(vm.runInContext('clearCurrentProduct_()', ctx), /メルカリへの保存中/);
   // An asynchronous callback or programmatic update cannot change the frozen payload.
   get('title-text').value = '商品B'; get('result-text').value = '説明B'; get('price-input').value = '9900';
   get('m-brand').value = 'ブランドB'; get('m-size').value = 'L';

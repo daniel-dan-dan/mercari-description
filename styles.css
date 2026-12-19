@@ -3436,12 +3436,12 @@ select {
 }
 
 .temporary-draft-summary-copy small {
-  overflow: hidden;
   color: #5d786c;
   font-size: 11px;
   font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .temporary-draft-count {
@@ -3542,6 +3542,9 @@ select {
 
 .temporary-draft-badge {
   position: absolute;
+  max-width: calc(100% - 8px);
+  text-align: center;
+  text-wrap: balance;
   right: 4px;
   bottom: 4px;
   z-index: 2;

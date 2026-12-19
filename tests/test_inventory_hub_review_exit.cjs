@@ -44,10 +44,10 @@ function fixture(extra = {}) {
   const a = fixture(); await a.get('inventory-hub-open').click(); await a.filters[2].click();
   const start = find(a.get('inventory-hub-list'), '候補にない商品を出品する'); assert.ok(start);
   await start.click(); assert.ok(a.dialog()); assert.match(a.dialog().textContent, /表示された候補とは別の商品として、出品の準備を始めます。/);
-  assert.match(a.dialog().textContent, /入力中.*一時保存/); assert.equal(a.starts.length, 0); assert.equal(a.calls.length, 1);
+  assert.match(a.dialog().textContent, /入力中.*このアプリに保存/); assert.equal(a.starts.length, 0); assert.equal(a.calls.length, 1);
   await find(a.dialog(), 'キャンセル').click(); assert.equal(a.dialog(), undefined); assert.equal(a.starts.length, 0);
   assert.equal(JSON.stringify(a.currentInput), a.initialInput); assert.equal(a.row.listingChecked, false);
-  await start.click(); await find(a.dialog(), '保存して出品準備へ').click();
+  await start.click(); await find(a.dialog(), 'このアプリに保存して出品準備へ').click();
   assert.equal(a.starts.length, 1); assert.equal(a.starts[0].fresh.inventoryUuid, uuid);
   assert.equal(a.starts[0].options.saveCurrent, true); assert.equal(a.starts[0].options.differentProductConfirmed, true);
   assert.equal(a.screen(), 'main-screen'); assert.equal(a.calls.length, 2); assert.ok(a.calls.every(call => !call.options.method));
@@ -55,7 +55,7 @@ function fixture(extra = {}) {
 
   const changed = fixture(); await changed.get('inventory-hub-open').click(); await changed.filters[2].click();
   await find(changed.get('inventory-hub-list'), '候補にない商品を出品する').click(); changed.row.candidates[0].title = '新しい候補';
-  await find(changed.dialog(), '保存して出品準備へ').click(); assert.equal(changed.starts.length, 0); assert.match(changed.dialog().textContent, /候補が変わりました/);
+  await find(changed.dialog(), 'このアプリに保存して出品準備へ').click(); assert.equal(changed.starts.length, 0); assert.match(changed.dialog().textContent, /候補が変わりました/);
 
   for (const extra of [{ listingChecked: true }, { listingItemId: 'm999' }, { listing: { itemId: 'm999' } }, { holdReason: '書込み未確認' }, { canList: false }, { candidates: [] }]) {
     const blocked = fixture(extra); await blocked.get('inventory-hub-open').click(); await blocked.filters[2].click();

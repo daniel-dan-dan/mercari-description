@@ -5,7 +5,8 @@ const {ctx, open, cutout, container, committed, photo, tick} = require('./test_p
 
 function controls(options) {
   const session = open(options);
-  const [header,,,,,,tools] = container.children[0].children;
+  const part = name => container.children[0].children.find(node => node.className==='prep-cover-'+name);
+  const header = part('header'), tools = part('tools');
   const [,repair] = header.children;
   const [brush,,finish] = tools.children;
   const [restore,erase,undo] = brush.children;
@@ -63,6 +64,7 @@ function controls(options) {
   const mask=source.mask, at=(x,y)=>mask[y*320+x], first=mask.slice();
   ui.repair.click();
   assert.equal(ui.apply.hidden,true);
+  assert.equal(ui.styles.hidden,true);
   assert.ok(ui.apply.disabled && ui.undo.disabled && !ui.tools.hidden);
   ui.pointer('pointerdown',30,100);
   ui.pointer('pointermove',62,100);
@@ -92,6 +94,7 @@ function controls(options) {
   ui.finish.click();
   assert.equal(ui.canvas.text,'composite-2MakerAB-123');
   assert.ok(!ui.apply.disabled && ui.tools.hidden);
+  assert.equal(ui.styles.hidden,false);
   ui.background.click();
   ui.background.click();
   assert.equal(ui.canvas.text,'composite-2MakerAB-123');

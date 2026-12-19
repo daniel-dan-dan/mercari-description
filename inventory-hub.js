@@ -468,13 +468,13 @@
       if (item.listingState === 'review') {
         if (!canStartReviewItem(item)) return;
         ask({ title: '候補にない商品を出品する',
-          message: '表示された候補とは別の商品として、出品の準備を始めます。' + (saveCurrent ? '入力中の写真・採寸・説明文は一時保存します。' : ''), item,
-          label: saveCurrent ? '保存して出品準備へ' : '出品準備を始める', action: () => choose(item, saveCurrent, true) });
+          message: '表示された候補とは別の商品として、出品の準備を始めます。' + (saveCurrent ? '入力中の写真・採寸・説明文はこのアプリに保存します。' : ''), item,
+          label: saveCurrent ? 'このアプリに保存して出品準備へ' : '出品準備を始める', action: () => choose(item, saveCurrent, true) });
         return;
       }
       if (saveCurrent) {
-        ask({ title: '入力中の商品を一時保存', message: '今の写真・採寸・説明文を一時保存して、選んだ商品の出品準備を始めます。', item,
-          label: '保存して切り替える', action: () => choose(item, true) });
+        ask({ title: '入力中の商品をこのアプリに保存', message: '今の写真・採寸・説明文をこのアプリに保存して、選んだ商品の出品準備を始めます。', item,
+          label: 'このアプリに保存して切り替える', action: () => choose(item, true) });
       } else choose(item, false).catch(error => controller.notice(error.message, 'error'));
     }
     async function updateItem(item, action, candidate, manual = false) {

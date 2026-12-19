@@ -35,8 +35,9 @@ class Element {
       canvas:this, save(){}, restore(){}, translate(){}, scale(){}, fillRect(){},
       clearRect:()=>{ this.text = ''; this.draws = []; },
       drawImage:(image,...args)=>{ this.draws.push({image,args}); this.text = image.text; },
-      measureText:line=>({width:line.length*10}), strokeText(){},
-      fillText:line=>{ this.text = (this.text || '') + line; },
+      measureText:line=>({width:line.length*10}),
+      strokeText(){ this.canvas.inkEdge = this.strokeStyle; },
+      fillText(line){ this.canvas.ink = this.fillStyle; this.canvas.text = (this.canvas.text || '') + line; },
       createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}), putImageData(){},
       getImageData:()=>({data:new Uint8ClampedArray(320*320*4)}),
       createRadialGradient:()=>({addColorStop(){}}),
@@ -85,9 +86,11 @@ ctx.MercariBackgroundEngine.cutout = cutout;
 function open(options={}) {
   const controller = mount(container, {photo, backgroundBlob, manufacturer:'Maker', model:'AB-123',
     isCurrent:()=>current, onApply:p=>{ committed.push(p); }, ...options});
-  const [,canvas,choices,,status,apply] = container.children[0].children;
+  const part = name => container.children[0].children.find(node => node.className==='prep-cover-'+name);
+  const [canvas,choices,styles,status,apply] = ['preview','choices','styles','status','apply'].map(part);
+  const swatches = Object.fromEntries(styles.children.filter(x=>x.tag==='button').map(x=>[x.attrs['data-cover-style'],x]));
   const [background,text,reset] = choices.children;
-  return {...controller,canvas,background,text,reset,status,apply};
+  return {...controller,canvas,background,text,reset,status,apply,styles,swatches};
 }
 module.exports = {ctx, open, cutout, container, committed, photo, tick};
 if (require.main === module) (async () => {
@@ -105,6 +108,8 @@ if (require.main === module) (async () => {
   assert.equal(committed.length,0,'preview never commits');
   assert.equal(masks,1);
   assert.equal(session.canvas.text,'MakerAB-123');
+  assert.equal(session.swatches['white-gold'].attrs['aria-pressed'],'true');
+  assert.deepEqual([session.canvas.ink,session.canvas.inkEdge],['#ffffff','#a87927']);
   const backgroundCanvas = session.canvas.draws[0].image;
   assert.deepEqual([backgroundCanvas.width,backgroundCanvas.height],[750,1000]);
   assert.deepEqual(backgroundCanvas.draws[0].args,[-125,0,1000,1000],'plate keeps its aspect ratio');
@@ -112,6 +117,7 @@ if (require.main === module) (async () => {
   assert.equal(committed.length,1);
   const chosen = committed[0];
   assert.equal(chosen.textOverlay.text,'Maker\nAB-123');
+  assert.equal(chosen.textOverlay.style,'white-gold');
   assert.equal(chosen.textOverlay.x,.04);
   assert.equal(chosen.listingBase64HQ,bytes('750,1000,MakerAB-123'));
   assert.equal(chosen.base64HQ,bytes('750,1000,'));
@@ -160,6 +166,36 @@ if (require.main === module) (async () => {
   assert.equal(committed.at(-1).listingBase64HQ,chosen.listingBase64HQ);
   assert.equal(committed.at(-1).backgroundSource,undefined);
 
+  const custom = {...chosen.textOverlay,style:'black-white',text:'My label',x:.17,y:.23,fontSize:.08,italic:false};
+  const edit = open({photo:{...restored,textOverlay:{...custom}},backgroundBlob:null});
+  await edit.ready;
+  assert.equal(edit.swatches['black-white'].attrs['aria-pressed'],'true');
+  assert.equal(edit.canvas.ink,'#161616');
+  assert.deepEqual(Object.keys(edit.swatches).sort(),Object.keys(ctx.MercariPhotoText.STYLES).sort());
+  for (const name of ['white-gold','white-black','red-white']) {
+    edit.swatches[name].click();
+    assert.equal(edit.swatches[name].attrs['aria-pressed'],'true');
+    assert.equal(Object.values(edit.swatches).filter(b=>b.attrs['aria-pressed']==='true').length,1);
+    assert.equal(edit.canvas.ink,ctx.MercariPhotoText.STYLES[name].fill);
+    assert.equal(edit.canvas.inkEdge,ctx.MercariPhotoText.STYLES[name].stroke);
+  }
+  edit.text.click();
+  assert.equal(edit.styles.hidden,true);
+  edit.text.click();
+  assert.equal(edit.styles.hidden,false);
+  assert.equal(edit.canvas.ink,'#ed2639');
+  await edit.apply.click();
+  const saved = hydrate(compact(committed.at(-1)));
+  const {x,y,...savedStyle} = saved.textOverlay;
+  assert.ok(Math.abs(x-custom.x)<1e-12 && Math.abs(y-custom.y)<1e-12);
+  assert.deepEqual({...savedStyle,x:custom.x,y:custom.y},{...custom,style:'red-white'});
+  assert.equal(saved.base64HQ,chosen.base64HQ);
+  const remake = open({photo:saved});
+  await remake.ready;
+  assert.equal(remake.swatches['red-white'].attrs['aria-pressed'],'true');
+  assert.equal(remake.canvas.text,'My label');
+  assert.equal(ctx.MercariPhotoText.normalizeOverlay({text:'manual'}).style,'white-black');
+
   const count = committed.length;
   const inactive = open({backgroundBlob:null});
   await inactive.ready;
@@ -174,6 +210,7 @@ if (require.main === module) (async () => {
   await latest.ready;
   assert.equal(latest.background.disabled,true);
   assert.equal(latest.text.disabled,true);
+  assert.equal(latest.styles.hidden,true);
   assert.equal(committed.length,count);
   ctx.MercariBackgroundEngine.cutout = async()=>{throw Error('mask failed');};
   const failed = open();

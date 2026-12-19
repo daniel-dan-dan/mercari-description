@@ -73,7 +73,7 @@ function harness({ route, linked, manualReviewFields = ['brand'], manualCategory
       const { ctx, get, storage, calls } = harness({ route, linked });
       await ctx.MercariAppTestHooks.saveDraft();
       const finalText = get('draft-status').textContent;
-      assert.match(finalText, /下書き保存が完了しました/);
+      assert.match(finalText, /メルカリに保存しました/);
       assert.ok(finalText.includes(warning), `${route} must retain the brand warning after completion`);
       assert.equal(finalText.split(warning).length, 2, 'show the warning once');
       assert.doesNotMatch(finalText, /ブランドは未選択|ブランドは空欄/);
@@ -118,7 +118,7 @@ function harness({ route, linked, manualReviewFields = ['brand'], manualCategory
     const { ctx, get, storage, calls } = harness({ route: 'resume', linked: false, needsReview: true });
     await ctx.MercariAppTestHooks.saveDraft();
     assert.match(get('draft-status').textContent, /^❌/);
-    assert.doesNotMatch(get('draft-status').textContent, /下書き保存が完了しました/);
+    assert.doesNotMatch(get('draft-status').textContent, /メルカリに保存しました/);
     assert.equal(storage.has(receiptKey), true, 'an unknown save outcome must keep the receipt');
     assert.deepEqual(calls, ['GET'], 'a brand warning must not bypass duplicate protection');
   }

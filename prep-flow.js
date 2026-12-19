@@ -80,7 +80,7 @@ globalThis.MercariPrep = (() => {
     const result = await transaction('readwrite',(store,request,done,summaries) => {
       request(summaries.get(id), summary => {
         if (!summary || (revision !== null && revision !== summary.updatedAt)) {
-          if (revision !== null) throw Error('一時保存が別の画面で変更されました。開き直してください。');
+          if (revision !== null) throw Error('このアプリに保存した商品が別の画面で変更されました。開き直してください。');
           return;
         }
         request(store.get(key), old => {
@@ -116,9 +116,9 @@ globalThis.MercariPrep = (() => {
   }
   function progress(j) {
     if (!j) return '';
-    if (saved(j)) return '下書き保存済み';
+    if (saved(j)) return 'メルカリに保存済み';
     if (j.draftStatus === 'needs_review' || j.draftStatus === 'unknown') return '保存要確認';
-    if (drafting(j)) return '下書き保存中';
+    if (drafting(j)) return 'メルカリに保存中';
     if (review(j)) return '要確認';
     if (j.status === 'completed') return running(j.backgroundStatus) ? '背景作成中' : '確認できます';
     if (j.status === 'sending') return '送信中';
@@ -146,8 +146,8 @@ globalThis.MercariPrep = (() => {
     else g.disabled = !(uploadedImages.length && el('category').value && el('category').value !== 'legacyUpper');
     if (retry) retry.disabled = !!(busy || uploading || locked || unresolved(j?.backgroundStatus));
     d.disabled = !!(busy || locked || j?.conflict);
-    d.textContent = draftSaveInProgress ? '下書きを送信中…' : saved(j) ? '下書き保存済み' :
-      drafting(j) ? progress(j) : '下書き保存して次へ';
+    d.textContent = draftSaveInProgress ? 'メルカリに保存中…' : saved(j) ? 'メルカリに保存済み' :
+      drafting(j) ? progress(j) : 'メルカリに保存';
     note.textContent = detail(j);
     note.dataset.warn = String(!!review(j));
     note.hidden = !note.textContent || (saved(j) && !j.attention) || (drafting(j) && !review(j));
@@ -206,8 +206,8 @@ globalThis.MercariPrep = (() => {
     if (active.length) el('temporary-draft-summary').textContent=[
       processing?'処理中 '+processing+'件':'',
       toReview.length?'要確認 '+toReview.length+'件':'',
-      done?'下書き済み '+done+'件':'',
-    ].filter(Boolean).join('　') || '確認待ち '+readyRows.length+'件';
+      done?'メルカリに保存済み '+done+'件':'',
+    ].filter(Boolean).map(part=>part.replace(' ', '\u00a0')).join('　') || '確認待ち '+readyRows.length+'件';
     for (const card of el('temporary-draft-list').querySelectorAll('[data-temporary-draft-id]')) {
       const id=card.dataset.temporaryDraftId, r=summaries.get(id);
       if (!r) continue;
@@ -283,7 +283,7 @@ globalThis.MercariPrep = (() => {
     if (!panel.hidden) {
       const legend=document.createElement('legend'),grid=document.createElement('div');
       panel.append(legend,grid);
-      const count=()=>legend.textContent='下書き用 '+uploadedImages.filter(p=>!p.skipDraft).length+' / 20枚';
+      const count=()=>legend.textContent='メルカリに保存する写真 '+uploadedImages.filter(p=>!p.skipDraft).length+' / 20枚';
       count();
       uploadedImages.forEach((photo,i)=>{
         const label=document.createElement('label'),img=document.createElement('img'),box=document.createElement('input');
@@ -482,7 +482,7 @@ globalThis.MercariPrep = (() => {
         if (navigator.onLine===false) {problem='オフラインのため残りは未送信です。';break;}
       }
       if (n===plan.length) report(n+'件受付済み。画面を閉じられます。','success');
-      else report('受付済み '+n+' / '+plan.length+'件。'+(problem||'残りは一時保存トレイで確認してください。'));
+      else report('受付済み '+n+' / '+plan.length+'件。'+(problem||'残りは「このアプリに保存した商品」で確認してください。'));
     } catch(e) { fail(e); }
     finally {
       activeUploads.clear();uploading=false;
@@ -872,25 +872,25 @@ globalThis.MercariPrep = (() => {
     if (data.inventoryLink?.status==='needs_review') note.push('在庫との対応を確認してください。');
     if(j.manualCategory)note.push('カテゴリなどをメルカリで選択してください。');
     if(data.manualReviewFields?.includes('brand'))note.push('ブランドを確認してください。');
-    return {draftStatus:'done',finishedAt:Date.now(),attention:note.length>0,draftNote:'下書き保存済み。'+note.join('')};
+    return {draftStatus:'done',finishedAt:Date.now(),attention:note.length>0,draftNote:'メルカリに保存済み。'+note.join('')};
   }
   async function readDraft(url,j) {
     const id=j.productId,op=j.draftId;
     const update=patch=>modify(id,old=>old?.draftId===op&&!saved(old)?patch:null);
     const local=readDraftOperations_().find(r=>r.operationId===op);
     if (local?.completed) return update(draftPatch(local.completedResult||{},j));
-    if (local?.notSaved) return update({draftStatus:'error',draftNote:'未保存です。内容を確認してください。'});
+    if (local?.notSaved) return update({draftStatus:'error',draftNote:'メルカリには未保存です。内容を確認してください。'});
     const data=await fetchDraftOperationResult_(url,op);
     if(data.status==='done') {
       markDraftOperationResolved_(op,'saved',data);
       return update(draftPatch(data,j));
     }
-    if(data.status==='pending'||data.status==='running')return update({draftStatus:data.status,draftNote:'下書き保存中'});
+    if(data.status==='pending'||data.status==='running')return update({draftStatus:data.status,draftNote:'メルカリに保存中'});
     if(data.status==='error') {
       markDraftOperationResolved_(op,'not_saved');
-      return update({draftStatus:'error',draftNote:'保存できませんでした。内容を確認してください。'});
+      return update({draftStatus:'error',draftNote:'メルカリに保存できませんでした。内容を確認してください。'});
     }
-    return update({draftStatus:'needs_review',draftNote:'保存結果が不明です。設定の「要確認」で確認してください。'});
+    return update({draftStatus:'needs_review',draftNote:'メルカリへの保存結果が不明です。設定の「要確認」で確認してください。'});
   }
   async function resolved(operationId) {
     const j=[...jobs.values()].find(j=>j.draftId===operationId);
@@ -932,7 +932,7 @@ globalThis.MercariPrep = (() => {
       created=!entry.reused;
       const j=await modify(row.id,old=>{
         if(saved(old)||drafting(old)||unresolved(old?.status))throw Error('この商品は処理済みか確認待ちです。');
-        return {draftId:op,workflow,draftStatus:'sending',draftNote:'下書き送信中',attention:false,
+        return {draftId:op,workflow,draftStatus:'sending',draftNote:'メルカリに保存中',attention:false,
           manualCategory:!payload.mercari_category.length,draftStarted:Date.now()};
       },row.updatedAt);
       if(entry.completed) {
@@ -949,7 +949,7 @@ globalThis.MercariPrep = (() => {
         });
         if(result.completed)markDraftOperationResolved_(op,'saved',result.data);
         await modify(row.id,old=>old?.draftId!==op||saved(old)?null:result.completed?
-          draftPatch(result.data,j):{draftStatus:'pending',draftNote:'下書き保存中'});
+          draftPatch(result.data,j):{draftStatus:'pending',draftNote:'メルカリに保存中'});
         accepted=true;
       }
     } catch(e) {
@@ -958,7 +958,7 @@ globalThis.MercariPrep = (() => {
         const rejected=!e.ambiguousDraftStart && [400,401,403,413,429].includes(e.httpStatus);
         if (rejected && created)clearDraftOperation_(op);
         await modify(row.id,old=>old?.draftId!==op||saved(old)?null:{
-          draftStatus:rejected?'error':'unknown',draftNote:rejected?'Macで受け付けられませんでした。':'下書きの受付を確認しています。再送しません。'
+          draftStatus:rejected?'error':'unknown',draftNote:rejected?'Macで受け付けられませんでした。':'メルカリへの保存状況を確認しています。再送しません。'
         }).catch(fail);
       }
       fail(e);

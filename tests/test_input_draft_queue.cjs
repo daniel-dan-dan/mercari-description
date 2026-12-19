@@ -106,10 +106,12 @@ const indexHtml = fs.readFileSync('index.html', 'utf8');
   const matches = indexHtml.match(new RegExp(`id="${id}"`, 'g')) || [];
   assert.equal(matches.length, 1, `${id} should exist exactly once`);
 });
-assert.match(indexHtml, />一時保存して次の商品へ</);
+assert.match(indexHtml, />このアプリに保存</);
+assert.match(indexHtml, /id="draft-btn"[^>]*>メルカリに保存</);
+assert.match(indexHtml, /<strong>このアプリに保存した商品<\/strong>/);
 assert.match(indexHtml, /この端末内に保存します/);
-assert.match(indexHtml, /styles\.css\?v=20261220a/);
-assert.match(indexHtml, /app\.js\?v=20261220a/);
+assert.match(indexHtml, /styles\.css\?v=20261220b/);
+assert.match(indexHtml, /app\.js\?v=20261220b/);
 
 assert.match(source, /const DB_VERSION = 2;/);
 assert.match(source, /const DB_TEMPORARY_DRAFT_STORE = 'inputDrafts';/);
@@ -140,7 +142,7 @@ assert.match(styles, /\.temporary-draft-card/);
 assert.match(styles, /\.btn\.temporary-save-btn/);
 
 const serviceWorker = fs.readFileSync('sw.js', 'utf8');
-assert.match(serviceWorker, /mercari-description-v20261220a/);
+assert.match(serviceWorker, /mercari-description-v20261220b/);
 
 console.log(JSON.stringify({
   ok: true,
@@ -149,5 +151,5 @@ console.log(JSON.stringify({
   compactPhotoFields: Object.keys(compactPhoto),
   measurementCount: hooks.temporaryDraftMeasurementCount_(compactState),
   statuses: ['incomplete', 'saved', 'failed', 'generated'],
-  version: 'v20261220a',
+  version: 'v20261220b',
 }));

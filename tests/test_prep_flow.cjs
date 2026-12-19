@@ -63,7 +63,13 @@ for (const [patch,ready] of [[{},true],[{conflict:'編集'},false],[{draftStatus
 const saved=p.draftPatch({inventoryLink:{status:'needs_review'}},finished);
 assert.ok(saved.attention);
 assert.ok(p.review(saved));
-assert.equal(p.progress(saved),'下書き保存済み');
+assert.equal(p.progress(saved),'メルカリに保存済み');
+for (const draftStatus of ['pending','running','sending']) {
+  assert.equal(p.progress({...finished,draftStatus}),'メルカリに保存中');
+}
+for (const draftStatus of ['unknown','needs_review']) {
+  assert.equal(p.progress({...finished,draftStatus}),'保存要確認');
+}
 const state={productWorkflowId:'workflow-1',productGender:'other',category:'other',inventoryUuid:'a',photos:[
   {mediaType:'image/jpeg',base64:'edited',prepOriginal:{mediaType:'image/jpeg',base64:'original'}},
   {mediaType:'image/jpeg',base64:'second',skipDraft:true}

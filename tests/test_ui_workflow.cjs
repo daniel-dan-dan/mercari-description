@@ -43,6 +43,7 @@ assert.equal(progress[0].attrs['aria-current'], 'step');
 ctx.testItems = missing;
 vm.runInContext('lastAiData = {}; listingValidation = { ok: false, items: testItems }; updateListingWorkflow_()', ctx);
 assert.equal(nodes.get('generate-btn').hidden, true); assert.equal(nodes.get('draft-btn').hidden, false);
+assert.equal(nodes.get('draft-btn').textContent,'メルカリに保存');
 assert.equal(nodes.get('listing-missing-link').dataset.listingTarget, 'price-input');
 assert.equal(progress[1].attrs['aria-current'], 'step');
 vm.runInContext('listingValidation = { ok: true, items: [] }; updateListingWorkflow_()', ctx);
@@ -70,7 +71,7 @@ document.activeElement = null; hooks.updateListingKeyboard_();
 assert.equal(nodes.get('listing-action-bar').classList.contains('keyboard-open'), false);
 
 // The visible fixed status always wins over a generic ready-to-save hint.
-node('draft-status', { hidden: false, textContent: '下書き保存が完了しました。' });
+node('draft-status', { hidden: false, textContent: 'メルカリに保存しました。' });
 vm.runInContext('listingValidation = { ok: true, items: [] }; updateListingWorkflow_()', ctx);
 assert.equal(nodes.get('listing-action-hint').hidden, true);
 

@@ -892,11 +892,9 @@ function updateTemporarySaveButton_() {
   const hasCategory = !!el('category')?.value;
   const ready = hasPhotos && hasCategory;
   button.disabled = !ready || descriptionGenerationInProgress || photoProcessingInProgress || draftSaveInProgress || temporarySaveInProgress;
-  button.textContent = temporarySaveInProgress ? '一時保存中…' : activeTemporaryDraftId
-    ? '変更を保存して次の商品へ'
-    : '一時保存して次の商品へ';
+  button.textContent = temporarySaveInProgress ? 'このアプリに保存中…' : 'このアプリに保存';
   if (!hasPhotos && !hasCategory) {
-    note.textContent = '写真を追加し、カテゴリを選ぶと一時保存できます。';
+    note.textContent = '写真を追加し、カテゴリを選ぶとこのアプリに保存できます。';
   } else if (!hasPhotos) {
     note.textContent = '写真を1枚以上追加してください。';
   } else if (!hasCategory) {
@@ -960,7 +958,7 @@ async function startListingFromInventory_(item, { saveCurrent = false, different
   setProductSwitchLock_(true);
   try {
     if (hasMeaningfulCurrentInput_()) {
-      if (!saveCurrent) throw new Error('現在の入力を一時保存してから切り替えてください。');
+      if (!saveCurrent) throw new Error('現在の入力をこのアプリに保存してから切り替えてください。');
       await saveInputBeforeProductSwitch_();
     }
     if (isProductInputLocked_()) throw new Error('処理が始まったため、商品を切り替えていません。');
@@ -985,7 +983,14 @@ function setTemporarySaveLock_(locked) {
     }
   });
   updateListingWorkflow_();
-  if (!locked) { updateGenerateButton(); updateTemporarySaveButton_(); globalThis.MercariPrep?.resume(); }
+  if (!locked) {
+    updateGenerateButton();
+    updateTemporarySaveButton_();
+    // The first saved item can make "select all" available while the form is
+    // locked. Recheck the current list after restoring the old disabled flags.
+    globalThis.MercariPrep?.decorate?.();
+    globalThis.MercariPrep?.resume();
+  }
 }
 
 function positionListingPrice_() {
@@ -1140,7 +1145,7 @@ function updateListingWorkflow_() {
   el('generate-btn').hidden = generated && !descriptionGenerationInProgress;
   el('draft-btn').hidden = !generated || descriptionGenerationInProgress;
   el('draft-btn').disabled = busy;
-  el('draft-btn').textContent = draftSaveInProgress ? '下書きを保存中…' : '下書き保存（Mac自動入力）';
+  el('draft-btn').textContent = draftSaveInProgress ? 'メルカリに保存中…' : 'メルカリに保存';
   el('generate-btn').textContent = descriptionGenerationInProgress ? '説明文を生成中…' : '説明文を生成';
   el('generate-note').hidden = generated || busy || !el('generate-note').textContent;
   const missing = generated ? listingValidation.items.filter(item => !item.ok) : [];
@@ -1556,7 +1561,7 @@ async function revokeCurrentDeviceFromSettings_() {
   const deviceId = String(localStorage.getItem(MERCARI_DEVICE_ID_KEY) || '').trim();
   const deviceToken = getApiAuthToken();
   if (!deviceId || !deviceToken) return false;
-  if (!confirm('この端末の接続を解除しますか？解除後は、新しい接続コードで再接続するまでAI生成と下書き保存を使えません。')) {
+  if (!confirm('この端末の接続を解除しますか？解除後は、新しい接続コードで再接続するまでAI生成とメルカリへの保存を使えません。')) {
     return false;
   }
   const status = el('device-auth-status');
@@ -3561,7 +3566,7 @@ async function applyInventoryUuidFromPageUrl_() {
     const parsed = parseInventoryReference_(incoming);
     if (!parsed.valid || parsed.empty) return '';
     if (hasMeaningfulCurrentInput_()) {
-      if (!confirm('入力中の「' + (el('title-text')?.value || '商品') + '」を一時保存して、リンク先の在庫で新しい商品を始めますか？')) return '';
+      if (!confirm('入力中の「' + (el('title-text')?.value || '商品') + '」をこのアプリに保存して、リンク先の在庫で新しい商品を始めますか？')) return '';
       const saved = await saveCurrentAsTemporaryDraft_({ resetAfter: true, allowIncomplete: true });
       if (!saved || hasMeaningfulCurrentInput_() && (uploadedImages.length || el('title-text')?.value || activeTemporaryDraftId)) return '';
     }
@@ -6327,9 +6332,9 @@ async function generateDescription(mode) {
         await refreshTemporaryDrafts_({ recoverInterrupted: true });
         showStatus(
           'status',
-          claim.reason === 'conflict' ? '別画面の更新があります。現在の内容を一時保存してから開き直してください。' : claim.reason === 'active'
+          claim.reason === 'conflict' ? '別画面の更新があります。現在の内容をこのアプリに保存してから開き直してください。' : claim.reason === 'active'
             ? 'この商品は別の画面でAI生成中です。完了するまでお待ちください。'
-            : '一時保存した商品が見つかりません。もう一度開き直してください。',
+            : 'このアプリに保存した商品が見つかりません。もう一度開き直してください。',
           'warn',
         );
         descriptionGenerationInProgress = false;
@@ -6411,11 +6416,11 @@ async function generateDescription(mode) {
         if (finalized) {
           hideStatus('status');
         } else {
-          showStatus('status', '説明文は生成できましたが、別の画面で同じ商品が更新されたため一時保存一覧には反映していません。', 'warn');
+          showStatus('status', '説明文は生成できましたが、別の画面で同じ商品が更新されたためこのアプリの保存一覧には反映していません。', 'warn');
         }
       } catch (error) {
         console.error('生成結果の一時保存更新に失敗:', error);
-        showStatus('status', '説明文は生成できましたが、一時保存一覧の更新に失敗しました。現在の画面は消さずに残しています。', 'warn');
+        showStatus('status', '説明文は生成できましたが、このアプリの保存一覧を更新できませんでした。現在の画面は消さずに残しています。', 'warn');
       }
     } else {
       hideStatus('status');
@@ -6564,7 +6569,7 @@ function formatCurrentSessionSaveError_(error) {
   const quota = error?.name === 'QuotaExceededError'
     || /quota|容量|storage full/i.test(String(error?.message || ''));
   return quota
-    ? '端末の保存容量が不足し、現在の入力を自動保存できませんでした。入力はこの画面に残っています。不要な一時保存を削除してください。'
+    ? '端末の保存容量が不足し、現在の入力を自動保存できませんでした。入力はこの画面に残っています。このアプリに保存した不要な商品を削除してください。'
     : `現在の入力を自動保存できませんでした。入力はこの画面に残っています。${error?.message || ''}`.trim();
 }
 
@@ -6814,7 +6819,7 @@ async function putTemporaryDraft_(record, expectedUpdatedAt = null) {
     };
     tx.onabort = () => {
       db.close();
-      reject(tx.error || new Error('一時保存が中断されました'));
+      reject(tx.error || new Error('このアプリへの保存が中断されました'));
     };
   }).finally(() => db.close());
 }
@@ -6953,7 +6958,7 @@ async function finalizeTemporaryDraftGeneration_(id, token, {
     };
     tx.onabort = () => {
       db.close();
-      reject(tx.error || new Error('AI生成結果を一時保存へ反映できませんでした'));
+      reject(tx.error || new Error('AI生成結果をこのアプリに保存できませんでした'));
     };
   }).finally(() => db.close());
 }
@@ -6970,7 +6975,7 @@ async function getTemporaryDraft_(id, { summaryOnly = false } = {}) {
     tx.oncomplete = () => resolve(result);
     tx.onabort = () => {
       db.close();
-      reject(tx.error || new Error('一時保存を読み込めませんでした'));
+      reject(tx.error || new Error('このアプリに保存した商品を読み込めませんでした'));
     };
   }).finally(() => db.close());
 }
@@ -6989,7 +6994,7 @@ async function listTemporaryDrafts_() {
     tx.oncomplete = () => resolve(result);
     tx.onabort = () => {
       db.close();
-      reject(tx.error || new Error('一時保存一覧を読み込めませんでした'));
+      reject(tx.error || new Error('このアプリの保存一覧を読み込めませんでした'));
     };
   }).finally(() => db.close());
 }
@@ -7025,7 +7030,7 @@ async function pruneExpiredTemporaryDrafts_() {
     };
     tx.onabort = () => {
       db.close();
-      reject(tx.error || new Error('古い一時保存の整理が中断されました'));
+      reject(tx.error || new Error('アプリ内の古い保存データの整理が中断されました'));
     };
   }).finally(() => db.close());
 }
@@ -7062,7 +7067,7 @@ async function deleteTemporaryDraft_(id, expectedUpdatedAt) {
     };
     tx.onabort = () => {
       db.close();
-      reject(tx.error || new Error('一時保存を削除できませんでした'));
+      reject(tx.error || new Error('アプリ内の保存データを削除できませんでした'));
     };
   }).finally(() => db.close());
 }
@@ -7157,7 +7162,7 @@ function renderTemporaryDrafts_() {
 
   if (!temporaryDrafts.length) {
     temporaryCardCache_.delete(list);
-    list.innerHTML = '<div class="temporary-draft-empty">一時保存した商品はまだありません</div>';
+    list.innerHTML = '<div class="temporary-draft-empty">このアプリに保存した商品はまだありません</div>';
     return;
   }
 
@@ -7254,8 +7259,8 @@ async function refreshTemporaryDrafts_({ recoverInterrupted = false } = {}) {
 
 function showTemporaryDraftError_(error) {
   const message = error?.name === 'QuotaExceededError'
-    ? '一時保存できませんでした。端末の保存容量が不足しています。不要な一時保存を削除してください。現在の写真と採寸は消していません。'
-    : `一時保存できませんでした。${error?.message || '現在の写真と採寸は消していません。'}`;
+    ? 'このアプリに保存できませんでした。端末の保存容量が不足しています。このアプリに保存した不要な商品を削除してください。現在の写真と採寸は消していません。'
+    : `このアプリに保存できませんでした。${error?.message || '現在の写真と採寸は消していません。'}`;
   showStatus('temporary-draft-status', message, 'error');
 }
 
@@ -7298,11 +7303,11 @@ async function saveCurrentAsTemporaryDraft_({
 } = {}) {
   if (draftSaveInProgress || temporarySaveInProgress || (productSwitchInProgress_ && !duringProductSwitch)) return null;
   if (photoProcessingInProgress) {
-    showStatus('temporary-draft-status', '写真の処理が完了してから一時保存してください。', 'warn');
+    showStatus('temporary-draft-status', '写真の処理が完了してからこのアプリに保存してください。', 'warn');
     return null;
   }
   if (descriptionGenerationInProgress) {
-    showStatus('temporary-draft-status', 'AI生成中は商品を切り替えられません。生成完了後に一時保存してください。', 'warn');
+    showStatus('temporary-draft-status', 'AI生成中は商品を切り替えられません。生成完了後にこのアプリに保存してください。', 'warn');
     return null;
   }
   if (!hasMeaningfulCurrentInput_()) return null;
@@ -7359,8 +7364,8 @@ async function saveCurrentAsTemporaryDraft_({
       showStatus(
         'temporary-draft-status',
         putResult.reason === 'active'
-          ? '別の画面でAI生成が始まったため、一時保存は上書きしませんでした。現在の写真と採寸はこの画面に残しています。'
-          : '別の画面で同じ商品が更新されたため、一時保存は上書きしませんでした。現在の写真と採寸はこの画面に残しています。',
+          ? '別の画面でAI生成が始まったため、アプリ内の保存データは上書きしませんでした。現在の写真と採寸はこの画面に残しています。'
+          : '別の画面で同じ商品が更新されたため、アプリ内の保存データは上書きしませんでした。現在の写真と採寸はこの画面に残しています。',
         'warn',
       );
       return null;
@@ -7376,7 +7381,7 @@ async function saveCurrentAsTemporaryDraft_({
       const latestState = compactTemporaryDraftState_({ ...collectState(), temporaryDraftId: initialDraftId, temporaryDraftRevision: inputState.temporaryDraftRevision });
       if (!stillCurrent(latestState)) {
         scheduleSave();
-        showStatus('temporary-draft-status', '一時保存しました。保存中に変更された入力はこの画面に残しています。', 'warn');
+        showStatus('temporary-draft-status', 'このアプリに保存しました。保存中に変更された入力はこの画面に残しています。', 'warn');
         return record;
       }
       await clearCurrentProduct_({ clearSession: true, scroll: true, completingTemporarySave: true });
@@ -7390,9 +7395,9 @@ async function saveCurrentAsTemporaryDraft_({
     if (announce) {
       showStatus(
         'temporary-draft-status',
-        conflict ? '別画面で変更されたため、今回の内容を別の商品として一時保存しました。' : resetAfter
-          ? '一時保存しました。'
-          : '現在の入力も一時保存しました。',
+        conflict ? '別画面で変更されたため、今回の内容を別の商品としてこのアプリに保存しました。' : resetAfter
+          ? 'このアプリに保存しました。'
+          : '現在の入力もこのアプリに保存しました。',
         'success',
       );
     }
@@ -7404,8 +7409,8 @@ async function saveCurrentAsTemporaryDraft_({
 }
 
 function checkTemporaryDraftSwitchAllowed_() {
-  if (draftSaveInProgress) throw new Error('下書き保存中は商品を切り替えられません');
-  if (temporarySaveInProgress) throw new Error('一時保存中は商品を切り替えられません');
+  if (draftSaveInProgress) throw new Error('メルカリへの保存中は商品を切り替えられません');
+  if (temporarySaveInProgress) throw new Error('このアプリへの保存中は商品を切り替えられません');
   if (descriptionGenerationInProgress) throw new Error('AI生成中は商品を切り替えられません');
   if (photoProcessingInProgress) {
     throw new Error('写真を処理中のため、商品を切り替えられません');
@@ -7416,7 +7421,7 @@ async function openTemporaryDraft_(id) {
   checkTemporaryDraftSwitchAllowed_();
   const record = await getTemporaryDraft_(id);
   checkTemporaryDraftSwitchAllowed_();
-  if (!record) throw new Error('選択した一時保存が見つかりません');
+  if (!record) throw new Error('このアプリに保存した商品が見つかりません');
   if (record.status === 'generating') throw new Error('この商品は別の画面でAI生成中です。完了するまでお待ちください。');
   if (hasMeaningfulCurrentInput_() && activeTemporaryDraftId !== id) {
     await saveInputBeforeProductSwitch_();
@@ -7461,7 +7466,7 @@ async function handleTemporaryDraftAction_(event) {
 
   try {
     let record = await getTemporaryDraft_(id);
-    if (!record) throw new Error('選択した一時保存が見つかりません');
+    if (!record) throw new Error('このアプリに保存した商品が見つかりません');
     if (record.status === 'generating') {
       const recovered = await recoverInterruptedTemporaryDraft_(
         id,
@@ -7473,13 +7478,13 @@ async function handleTemporaryDraftAction_(event) {
         return;
       }
       record = await getTemporaryDraft_(id);
-      if (!record) throw new Error('選択した一時保存が見つかりません');
+      if (!record) throw new Error('このアプリに保存した商品が見つかりません');
       showStatus('temporary-draft-status', '途中で止まったAI生成を解除しました。もう一度実行できます。', 'warn');
     }
 
     if (action === 'delete') {
       if (globalThis.MercariPrep?.protectedItem(id)) throw new Error('この商品の処理結果を確認してから削除してください。');
-      if (!confirm(`「${temporaryDraftDisplayName_(record)}」を一時保存から削除しますか？`)) return;
+      if (!confirm(`「${temporaryDraftDisplayName_(record)}」をこのアプリから削除しますか？`)) return;
       const deleted = await deleteTemporaryDraft_(id, record.updatedAt);
       if (deleted) await globalThis.MercariPrep?.forget(id);
       if (!deleted) {
@@ -7492,13 +7497,13 @@ async function handleTemporaryDraftAction_(event) {
         scheduleSave();
       }
       await refreshTemporaryDrafts_();
-      showStatus('temporary-draft-status', '選択した一時保存を削除しました。', 'success');
+      showStatus('temporary-draft-status', '選択した商品をこのアプリから削除しました。', 'success');
       return;
     }
 
     if (activeTemporaryDraftId !== id) {
       await openTemporaryDraft_(id);
-      if (action === 'open') showStatus('temporary-draft-status', '一時保存した商品を開きました。編集を続けられます。', 'success');
+      if (action === 'open') showStatus('temporary-draft-status', 'このアプリに保存した商品を開きました。', 'success');
     } else if (action === 'open') {
       showStatus('temporary-draft-status', 'この商品は現在編集中です。入力内容はそのまま残しています。', 'success');
     }
@@ -7719,8 +7724,8 @@ function escapeHtml(value) {
 
 // ----- リセット -----
 async function clearCurrentProduct_({ clearSession = true, scroll = false, completingTemporarySave = false } = {}) {
-  if (draftSaveInProgress) throw new Error('下書き保存中は入力を消去できません');
-  if (temporarySaveInProgress && !completingTemporarySave) throw new Error('一時保存中は入力を消去できません');
+  if (draftSaveInProgress) throw new Error('メルカリへの保存中は入力を消去できません');
+  if (temporarySaveInProgress && !completingTemporarySave) throw new Error('このアプリへの保存中は入力を消去できません');
   lastTrayCommit_ = null;
   photoProcessingOperationId += 1;
   if (_saveTimer) {
@@ -7790,7 +7795,7 @@ async function resetAll() {
     showStatus('status', 'AI生成中はリセットできません。完了後に操作してください。', 'warn');
     return;
   }
-  if (!confirm('現在入力中の写真・採寸・説明文をリセットしますか？（一時保存トレイの商品は残ります）')) return;
+  if (!confirm('現在入力中の写真・採寸・説明文をリセットしますか？（このアプリに保存した商品は残ります）')) return;
   try { await clearCurrentProduct_({ clearSession: true, scroll: true }); }
   catch (_) { showStatus('status', '端末の保存データを消去できませんでした。入力を残しました。もう一度リセットしてください。', 'error'); }
 }
@@ -9833,7 +9838,7 @@ function updateDraftChecklist() {
     ? '写真を選んでください'
     : photoCount <= MAX_DRAFT_PHOTOS
       ? `写真 ${photoCount}枚`
-      : `写真 ${photoCount}枚：下書き保存は${MAX_DRAFT_PHOTOS}枚までです`;
+      : `写真 ${photoCount}枚：メルカリに保存できるのは${MAX_DRAFT_PHOTOS}枚までです`;
   const items = [
     { ok: hasDraftPhotoCount, label: photoLabel, shortLabel: '写真', target: 'photo-preview' },
     { ok: generatedResultCurrent, shortLabel: '再確認', target: 'retry-btn', label: generatedResultCurrent ? '現在の写真・採寸で生成済みです' : '写真・採寸の変更後に説明文を再確認してください' },
@@ -9854,7 +9859,7 @@ function updateDraftChecklist() {
       ok: inventoryState.valid, shortLabel: '在庫情報', target: 'inventory-candidates-btn',
       kind: inventoryState.empty ? 'neutral' : (inventoryState.valid ? 'ok' : 'ng'),
       label: inventoryState.empty
-        ? '在庫未選択: 自動連携対象外（下書き保存はできます）'
+        ? '在庫未選択: 自動連携対象外（メルカリへの保存はできます）'
         : (
           inventoryState.valid
             ? `在庫連携: ${inventoryState.label || '在庫を選択済み'}${inventoryState.meta ? ` / ${inventoryState.meta}` : ''}`
@@ -10365,7 +10370,7 @@ async function saveDraft() {
       + '現在表示している商品名と説明文が変更後の商品に合うことを確認しましたか？'
     );
     if (!confirmed) {
-      showStatus('draft-status', '下書き保存を止めました。説明文を再生成するか、内容を確認してからもう一度保存してください。', 'warn');
+      showStatus('draft-status', 'メルカリへの保存を止めました。説明文を再生成するか、内容を確認してからもう一度保存してください。', 'warn');
       return;
     }
     lastAiData.generation_input_fingerprint = generationSourceFingerprint_();
@@ -10376,7 +10381,7 @@ async function saveDraft() {
   const validation = updateDraftChecklist();
   if (!validation?.ok) {
     const firstMissing = validation?.items?.find(item => !item.ok)?.label || '入力内容を確認してください';
-    alert(`下書き保存前チェックを完了してください。\n${firstMissing}`);
+    alert(`メルカリへの保存に必要な項目を確認してください。\n${firstMissing}`);
     return;
   }
   if (uploadedImages.filter(p => !p.skipDraft).length > MAX_DRAFT_PHOTOS) {
@@ -10464,10 +10469,10 @@ async function saveDraft() {
       completedDraftData = completedDraft.data;
     }
     draftStatus.textContent = draftPayload.payload.inventoryUuid
-      ? '下書き保存が完了しました。出品確定後、価格改定アプリの最新取得で在庫連携を確認します。'
-      : '下書き保存が完了しました。在庫未選択のため自動連携対象外です。メルカリアプリで確認してください。';
+      ? 'メルカリに保存しました。出品確定後、価格改定アプリの最新取得で在庫連携を確認します。'
+      : 'メルカリに保存しました。在庫未選択のため自動連携対象外です。メルカリアプリで確認してください。';
     if (completedDraftData?.inventoryLink?.status === 'needs_review') {
-      draftStatus.textContent = '下書き保存が完了しました。'
+      draftStatus.textContent = 'メルカリに保存しました。'
         + ' 【要確認】在庫連携の確認が必要です。価格改定アプリの在庫連携状況を確認してください。下書きの再保存は不要です。';
     }
     if (!draftPayload.payload.mercari_category.length) {
@@ -10478,11 +10483,11 @@ async function saveDraft() {
       draftStatus.textContent += ' 【要確認】ブランドは自動選択できなかったため、出品前にメルカリの下書きで手動確認・修正してください。';
     }
     if (draftOperation.completed || draftOperation.changedPayload) {
-      draftStatus.textContent += ' この商品は保存済みのため、新しい下書きは作成していません。保存後の変更はメルカリの下書きで編集してください。別の商品はリセットしてから入力できます。';
+      draftStatus.textContent += ' この商品はメルカリに保存済みのため、新しい下書きは作成していません。保存後の変更はメルカリの下書きで編集してください。別の商品はリセットしてから入力できます。';
     }
     try { markDraftOperationResolved_(draftOperationId, 'saved', completedDraftData); } catch (cleanupError) {
       console.warn('[draft-receipt-cleanup]', cleanupError);
-      draftStatus.textContent += ' 端末の保存済み記録を更新できませんでした。下書き保存は完了しています。受付IDは保持しています。';
+      draftStatus.textContent += ' 端末の保存済み記録を更新できませんでした。メルカリへの保存は完了しています。受付IDは保持しています。';
     }
   } catch (e) {
     console.error('[draft-save]', e);

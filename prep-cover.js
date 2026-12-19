@@ -93,7 +93,7 @@
     const source = original(photo);
     const text = root.MercariPhotoText;
     const autoText = label(manufacturer, model);
-    const overlay = text.normalizeOverlay(photo.textOverlay?.text ? photo.textOverlay : {text:autoText});
+    const overlay = text.normalizeOverlay(photo.textOverlay?.text ? photo.textOverlay : {text:autoText, style:'white-gold'});
     const state = {image:null, pointers:new Map(), overlay, busy:false, layout:null};
     const hasSavedBackground = !!(photo.prepOriginal && photo.backgroundSource);
     let useText = !!overlay.text && (!photo.prepOriginal || !!photo.textOverlay);
@@ -112,6 +112,25 @@
     const bg = element('button', 'background', '背景');
     const lettering = element('button', 'text', '文字');
     const reset = element('button', 'reset', '元写真');
+    const styles = element('div', 'styles');
+    styles.setAttribute('role', 'group');
+    styles.setAttribute('aria-label', '文字色');
+    styles.append(element('span', 'styles-label', '文字色'));
+    const swatches = [
+      ['white-gold', '白＋金ふち'], ['white-black', '白＋黒ふち'],
+      ['black-white', '黒＋白ふち'], ['red-white', '赤＋白ふち'],
+    ].map(([style, caption]) => {
+      const button = element('button', 'style');
+      button.setAttribute('data-cover-style', style);
+      button.setAttribute('aria-label', caption);
+      button.title = caption;
+      const sample = element('span', 'sample', 'あ');
+      sample.className = 'photo-text-style-sample ' + style;
+      sample.setAttribute('aria-hidden', 'true');
+      button.append(sample);
+      styles.append(button);
+      return {style,button};
+    });
     const note = element('p', 'note');
     const apply = element('button', 'apply', '1枚目に採用');
     const status = element('p', 'status');
@@ -138,7 +157,7 @@
     canvas.setAttribute('role', 'img');
     canvas.hidden = true;
     choices.append(bg, lettering, reset);
-    panel.append(header, canvas, choices, note, status, apply, tools);
+    panel.append(header, canvas, choices, styles, note, status, apply, tools);
     container.replaceChildren(panel);
 
     function current() {
@@ -160,6 +179,11 @@
       repair.textContent = editing ? 'キャンセル' : '輪郭を直す';
       title.textContent = editing ? '輪郭を直す' : '1枚目の仕上がり';
       choices.hidden = apply.hidden = !!editing;
+      styles.hidden = !!editing || !useText || !state.overlay.text;
+      for (const {style,button} of swatches) {
+        button.disabled = locked || styles.hidden;
+        button.setAttribute('aria-pressed', String(state.overlay.style === style));
+      }
       note.hidden = tools.hidden = !editing;
       undo.disabled = locked || !editing?.history.length || !!editing?.stroke;
       restore.disabled = erase.disabled = finish.disabled = size.disabled = locked || !!editing?.stroke;
@@ -215,6 +239,14 @@
     bg.addEventListener('click', () => choose(!useBackground, useText));
     lettering.addEventListener('click', () => choose(useBackground, !useText));
     reset.addEventListener('click', () => choose(false, false));
+    for (const {style,button} of swatches) {
+      button.addEventListener('click', () => {
+        if (button.disabled || !current() || state.busy || editing || !useText || state.overlay.style === style) return;
+        clearGestures(state);
+        state.overlay.style = style;
+        render();
+      });
+    }
 
     // A brush stroke edits only the mask on the original photo. Render the
     // full-size composite once when leaving the editor, never per touch.

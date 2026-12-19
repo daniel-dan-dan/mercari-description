@@ -25,7 +25,7 @@ function fixture() {
 }
 (async () => {
   const a = fixture();
-  await assert.rejects(a.start(item), /一時保存/); assert.equal(a.context.cleared, 0); assert.equal(a.context.input.photos[0].base64, 'original-photo');
+  await assert.rejects(a.start(item), /このアプリに保存/); assert.equal(a.context.cleared, 0); assert.equal(a.context.input.photos[0].base64, 'original-photo');
   await a.start(item, { saveCurrent: true }); assert.equal(a.context.saved, 1); assert.equal(a.context.cleared, 1); assert.equal(a.context.selected.uuid, uuid);
   const same = fixture(); same.get('inventory-uuid-input').value = uuid;
   await same.start(item); assert.equal(same.context.saved, 0); assert.equal(same.context.cleared, 0); assert.equal(same.context.input.title, '現在の商品');
