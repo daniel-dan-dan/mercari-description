@@ -5,7 +5,16 @@
 globalThis.MercariPrep = (() => {
   const prefix = 'prep-v1:', cachePrefix = 'prep-img:';
   const jobs = new Map(), selected = new Set(), versions = new Map();
+  const editUrls = new Set();
+  const mode = 'edit-v1';
   const activeUploads = new Set();
+  function restorePrompt(value) {
+    for (const name of ['prep-prompt','prep-remark']) {
+      const field=el(name);
+      if (field) field.value=typeof value==='string' ? value.slice(0,120) : '';
+    }
+    if(el('prep-prompt')) el('prep-prompt').hidden=!el('prep-background')?.checked;
+  }
   const running = s => ['sending','queued','processing'].includes(s);
   const unresolved = s => running(s) || s === 'unknown';
   const saved = j => j?.draftStatus === 'done';
@@ -146,6 +155,8 @@ globalThis.MercariPrep = (() => {
       el('generate-note').hidden=true;
     }
     el('prep-background').disabled = busy || !!locked;
+    if(el('prep-again')) el('prep-again').disabled=!!(busy || locked || uploading || unresolved(j?.backgroundStatus));
+    for(const name of ['prep-prompt','prep-remark']) if(el(name))el(name).disabled=busy || !!locked;
   }
   function updatePick() {
     const eligible = temporaryDrafts.filter(canPick);
@@ -259,8 +270,9 @@ globalThis.MercariPrep = (() => {
     resume();
   }
 
-  async function digest(value) {
-    const bytes = new TextEncoder().encode(JSON.stringify(value));
+  const digest = value => digestString(JSON.stringify(value));
+  async function digestString(value) {
+    const bytes = new TextEncoder().encode(value);
     const sum = await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(sum), n=>n.toString(16).padStart(2,'0')).join('');
   }
@@ -287,6 +299,14 @@ globalThis.MercariPrep = (() => {
     const patch = {status:data.status,backgroundStatus:data.backgroundStatus,remoteAt:data.updatedAt||Date.now(),
       ...(data.backgroundStatus==='completed'?{imageId:data.operationId}:{}),
       message:String(data.message||'').slice(0,160),accepted:true, misses:0};
+    if (data.backgroundStatus==='completed') {
+      const guide=data.coverGuide;
+      if (j.expectedDirect ? (guide?.direct!==true || !['matched','review'].includes(guide.match) ||
+          !/^[a-f0-9]{64}$/.test(guide.source||'')) : guide?.direct===true) {
+        Object.assign(patch,{backgroundStatus:'failed',guide:null,imageId:'',
+          message:'背景と元写真を照合できません。元写真を残しました。'});
+      } else patch.guide=guide||null;
+    }
     if (data.status==='completed'&&!j.text) {
       try {
         const ai=parseResult(data.text,j.count);
@@ -345,6 +365,13 @@ globalThis.MercariPrep = (() => {
       {operationId,productId,images,productAudience,systemPrompt:buildDescriptionSystemPrompt('',productAudience),
        sellerStyle:{category:s.category,notes:''},background:s.prepBackground!==false,
        ...(productAudience==='other'?{descriptionPlan:'sourced-v2'}:{})};
+    const expectedDirect=refresh || payload.background;
+    if (expectedDirect) {
+      if(!editUrls.has(url)) throw Error('Macの背景編集に接続できません。写真は送信していません。');
+      payload.coverMode=mode;
+      payload.coverPrompt=String(s.prepPrompt||'').trim().slice(0,120);
+      if(refresh)payload.coverPhoto=images[0];
+    }
     const body=JSON.stringify(payload);
     if (new Blob([body]).size>30*1024*1024) throw Error('写真の容量が大きく、この商品は送信できません。');
     const submitted = Date.now();
@@ -353,7 +380,7 @@ globalThis.MercariPrep = (() => {
         saved(old)||drafting(old)) throw Error('別の画面の受付があります。');
       return {operationId,productId,workflow:getWorkflow(s),source,submitted,remoteAt:0,misses:0,accepted:false,
         draftStatus:'',draftId:'',draftNote:'',attention:false,conflict:'',message:'',dismissed:false,
-        imageId:refresh?prev.imageId:operationId,
+        expectedDirect,guide:null,imageId:refresh?prev.imageId:operationId,
         ...(refresh?{backgroundStatus:'sending'}:{
           status:'sending',backgroundStatus:payload.background?'queued':'none',copy:copyOf(s),count:images.length,
           first: draftPayloadFingerprint_(images[0]),text:'',name:s.inventoryLabel||'',position,batch,total,
@@ -508,20 +535,23 @@ globalThis.MercariPrep = (() => {
     el('prep-preview').hidden=true;
     el('prep-cover-note').textContent='';
     el('prep-again').hidden=true;
+    if(el('prep-remark'))el('prep-remark').hidden=true;
   }
   async function imageFor(j) {
     const key=cachePrefix+j.productId;
     const cached=await transaction('readonly',(store,request,done)=>request(store.get(key),done));
-    if (cached?.imageId===j.imageId && cached.blob) return cached.blob;
+    const direct=j.guide?.direct===true;
+    if (direct!==!!j.expectedDirect)throw Error('背景の形式を確認できません。');
+    if (cached?.imageId===j.imageId && !!cached.direct===direct && cached.blob) return cached.blob;
     const url=lastUrl||await getMercariServiceUrl();
-    const r=await fetchWithTimeout(url+'/prep/background?operationId='+encodeURIComponent(j.imageId),
+    const r=await fetchWithTimeout(url+'/prep/background?operationId='+encodeURIComponent(j.imageId)+(direct?'&format='+mode:''),
       {cache:'no-store',redirect:'error'},30000);
-    if(!r.ok) {lastUrl='';throw Error('背景を取得できません。元の写真で続けられます。');}
+    if(!r.ok || direct!==(r.headers?.get?.('X-Cover-Mode')===mode)) {lastUrl='';throw Error('背景を取得できません。元の写真で続けられます。');}
     const blob=await r.blob();
     if (blob.type!=='image/png'||!blob.size) throw Error('背景の画像形式を確認できません。');
     await transaction('readwrite',(store,request)=>{
       request(store.get(j.id),row=>{
-        if(row?.imageId===j.imageId)store.put({id:key,imageId:j.imageId,blob});
+        if(row?.imageId===j.imageId)store.put({id:key,imageId:j.imageId,blob,direct});
       });
     }).catch(()=>report('端末の空き容量が不足し、背景を保存できませんでした。'));
     return blob;
@@ -554,7 +584,12 @@ globalThis.MercariPrep = (() => {
     let blob=null;
     if (j.backgroundStatus==='completed' && !(photo.prepOriginal && photo.backgroundSource && photo.prepCoverId===j.imageId)) {
       note.textContent='背景を読み込み中…';
-      try { blob=await imageFor(j); }
+      try {
+        if (j.expectedDirect && j.guide?.source!==await digestString(original.base64))
+          throw Error('元写真が変わりました。');
+        if (!valid()) return;
+        blob=await imageFor(j);
+      }
       catch(e) {
         if (!valid()) return;
         note.textContent='背景を取得できません。';
@@ -565,15 +600,17 @@ globalThis.MercariPrep = (() => {
     }
     if(!valid())return;
     if (blob) note.textContent='';
-    if (j.backgroundStatus==='failed') note.textContent='背景を作成できませんでした。元写真を使用できます。';
+    if (j.backgroundStatus==='failed') note.textContent=j.message||'背景を作成できませんでした。元写真を使用できます。';
     if (j.backgroundStatus==='unknown') note.textContent='背景の結果を確認中です。自動で作り直しません。';
     el('prep-again').hidden=unresolved(j.backgroundStatus);
+    buttons();
+    if(el('prep-remark')) el('prep-remark').hidden=el('prep-again').hidden;
     if(!blob && !manufacturer && !model && !photo.prepOriginal && !photo.textOverlay && j.backgroundStatus==='none') {
       section.hidden=true;return;
     }
     coverKey=key;renderingKey='';
     editor=MercariPrepCover.mount(el('prep-cover'),{
-      photo,manufacturer,model,backgroundBlob:blob,isCurrent:valid,
+      photo,manufacturer,model,backgroundBlob:blob,guide:j.guide,isCurrent:valid,
       onApply:async(replacement,current)=>{
         if(!current()||!valid()||isProductInputLocked_()||productSwitchInProgress_)return false;
         if (replacement.prepOriginal && replacement.backgroundSource) replacement.prepCoverId=j.imageId;
@@ -763,8 +800,20 @@ globalThis.MercariPrep = (() => {
     el('prep-batch').onclick=handle(()=>begin([...selected].filter(id=>temporaryDrafts.some(r=>r.id===id&&canPick(r)))));
     el('prep-next').onclick=handle(()=>openNext(false));
     el('prep-check').onclick=handle(()=>checkOne(activeTemporaryDraftId));
-    el('prep-background').onchange=()=>{scheduleSave();updatePick();};
+    el('prep-background').onchange=()=>{
+      if(el('prep-prompt'))el('prep-prompt').hidden=!el('prep-background').checked;
+      scheduleSave();updatePick();
+    };
+    for(const name of ['prep-prompt','prep-remark']) {
+      const field=el(name);
+      if(field)field.oninput=()=>{
+        const other=el(name==='prep-prompt'?'prep-remark':'prep-prompt');
+        if(other)other.value=field.value;
+        scheduleSave();
+      };
+    }
     el('prep-again').onclick=handle(()=>{
+      if(el('prep-cover')?.querySelector?.('.prep-cover-tools:not([hidden])'))return;
       if (!confirm('背景を作り直しますか？'))return;
       return begin([],{single:true,refresh:true});
     });
@@ -782,6 +831,11 @@ globalThis.MercariPrep = (() => {
     } catch(e) {fail(e);}
   }
   return {init,generate,submitDraft,decorate,ordered,resume,protectedItem,forget,buttons,photoSelection,pending,resolved,
-    ping:(url,version)=>versions.set(url,version),
+    restorePrompt,
+    ping:(url,version,coverMode)=>{
+      versions.set(url,version);
+      if (coverMode===mode) editUrls.add(url);
+      else editUrls.delete(url);
+    },
     ...(globalThis.__MERCARI_TEST__?{test:{resultPatch,parseResult,jobs,progress,sourceOf,copyOf,review,ready,photosOf,draftPatch,requireSameItem,needsPoll}}:{})};
 })();

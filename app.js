@@ -4126,7 +4126,7 @@ async function pingMacService(url) {
     if (!resp.ok) return false;
     const data = await readJsonResponse(resp, 'Macサービス接続確認');
     if (data?.ok !== true || data.authRequired !== true) return false;
-    globalThis.MercariPrep?.ping(url, resp.headers?.get?.('X-Prep-Version'));
+    globalThis.MercariPrep?.ping(url, resp.headers?.get?.('X-Prep-Version'), resp.headers?.get?.('X-Cover-Mode'));
     bulkDescriptionUrl = resp.headers?.get?.('X-Description-Max-Images') === String(MAX_SELECT_PHOTOS) ? url : '';
     multipartDescriptionUrl = resp.headers?.get?.('X-Description-Upload') === 'multipart-v1' ? url : '';
     return true;
@@ -7007,6 +7007,7 @@ function collectState() {
     productWorkflowId: getCurrentProductWorkflowId_(),
     prepStartedAt,
     prepBackground: el('prep-background')?.checked !== false,
+    prepPrompt: (el('prep-prompt')?.value || '').slice(0,120),
     photos: uploadedImages,
     category,
     measurementCategoryVersion: 2,
@@ -7101,6 +7102,7 @@ function restoreState(s) {
   activeTemporaryDraftId = s.temporaryDraftId || null;
   prepStartedAt = Number.isSafeInteger(s.prepStartedAt) ? s.prepStartedAt : null;
   if (el('prep-background')) el('prep-background').checked = s.prepBackground !== false;
+  globalThis.MercariPrep?.restorePrompt?.(s.prepPrompt);
   activeDraftRevision = s.temporaryDraftRevision ?? null;
   currentProductWorkflowId = String(s.productWorkflowId || s.temporaryDraftId || s.lastAiData?.product_id || '') || createOperationId_('product-workflow');
   const restoredProductGender = resolveRestoredProductGender_(s);
@@ -7208,6 +7210,7 @@ async function clearCurrentProduct_({ clearSession = true, scroll = false, compl
   stopActiveMultiVoiceInput({ clearStatus: true });
   globalThis.MercariPrepVoice?.restore();
   if (el('prep-background')) el('prep-background').checked = true;
+  globalThis.MercariPrep?.restorePrompt?.();
   uploadedImages = [];
   prepStartedAt = null;
   activeDraftRevision = null;

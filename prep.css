@@ -1,3 +1,6 @@
+.prep-scene input.prep-place { flex:1 1 156px; min-width:0; width:100%; padding:9px 10px; min-height:42px; border-radius:12px; font-size:16px; }
+.prep-scene #prep-again { width:auto; flex:1 0 auto; min-height:42px; }
+#prep-preview:has(.prep-cover-preview.repairing) .prep-scene { display:none; }
 .prep-row, .prep-option, .prep-pick {
   display:flex; align-items:center; gap:8px; flex-wrap:wrap;
 }

@@ -58,7 +58,7 @@
     return node;
   }
 
-  function mount(container, {photo, manufacturer, model, backgroundBlob, isCurrent, onApply}) {
+  function mount(container, {photo, manufacturer, model, backgroundBlob, guide, isCurrent, onApply}) {
     if (!container || !photo || typeof isCurrent !== 'function' || typeof onApply !== 'function') {
       throw Error('商品と1枚目の写真を選び直してください。');
     }
@@ -73,9 +73,14 @@
     let useText = !!overlay.text && (!photo.prepOriginal || !!photo.textOverlay);
     let useBackground = !!(backgroundBlob || hasSavedBackground);
     let background = null, pending = useBackground, warning = '', committed = false;
+    let cutout = null, plate = null, editing = null, uncertain = false;
 
     const panel = element('section', 'panel');
+    const header = element('div', 'header');
     const title = element('h3', 'title', '1枚目の仕上がり');
+    const repair = element('button', 'repair', '輪郭を直す');
+    repair.hidden = true;
+    header.append(title, repair);
     const canvas = element('canvas', 'preview');
     const choices = element('div', 'choices');
     const bg = element('button', 'background', '背景');
@@ -84,13 +89,30 @@
     const note = element('p', 'note');
     const apply = element('button', 'apply', '1枚目に採用');
     const status = element('p', 'status');
+    const tools = element('div', 'tools');
+    const brush = element('div', 'choices');
+    const restore = element('button', 'restore', '戻す');
+    const erase = element('button', 'erase', '消す');
+    const undo = element('button', 'undo', '取り消す');
+    const thickness = element('label', 'thickness', '太さ');
+    const size = element('input', 'size');
+    size.type = 'range';
+    size.min = '1';
+    size.max = '16';
+    size.value = '5';
+    thickness.append(size);
+    const finish = element('button', 'finish', '仕上がりを見る');
+    brush.append(restore, erase, undo);
+    tools.append(brush, thickness, finish);
+    tools.hidden = true;
+    note.textContent = '赤い部分が消えます。指でなぞってください。';
     status.setAttribute('role', 'status');
     choices.setAttribute('role', 'group');
     choices.setAttribute('aria-label', '1枚目に使う内容');
     canvas.setAttribute('role', 'img');
     canvas.hidden = true;
     choices.append(bg, lettering, reset);
-    panel.append(title, canvas, choices, note, status, apply);
+    panel.append(header, canvas, choices, note, status, apply, tools);
     container.replaceChildren(panel);
 
     function current() {
@@ -98,17 +120,27 @@
     }
     function controls() {
       const locked = state.busy || !state.image || !current();
-      bg.disabled = locked || (!background && !pending);
-      lettering.disabled = locked || !overlay.text;
-      reset.disabled = locked || !(useBackground || useText);
+      bg.disabled = locked || !!editing || (!background && !pending);
+      lettering.disabled = locked || !!editing || !overlay.text;
+      reset.disabled = locked || !!editing || !(useBackground || useText);
       bg.setAttribute('aria-pressed', String(useBackground));
       lettering.setAttribute('aria-pressed', String(useText));
       reset.setAttribute('aria-pressed', String(!useBackground && !useText));
-      apply.disabled = locked || canvas.hidden || (useBackground && !background) || (useText && !state.layout);
+      apply.disabled = locked || !!editing || canvas.hidden || (useBackground && !background) || (useText && !state.layout);
       apply.textContent = committed ? '反映しました' : state.busy ? '反映中…'
         : useText || useBackground ? '1枚目に採用' : '元写真を使う';
-      note.hidden = true;
-      canvas.title = useText ? 'ドラッグで移動、ピンチで拡大縮小' : '1枚目のプレビュー';
+      repair.hidden = !cutout || !plate || pending;
+      repair.disabled = locked;
+      repair.textContent = editing ? 'キャンセル' : '輪郭を直す';
+      title.textContent = editing ? '輪郭を直す' : '1枚目の仕上がり';
+      choices.hidden = apply.hidden = !!editing;
+      note.hidden = tools.hidden = !editing;
+      undo.disabled = locked || !editing?.history.length || !!editing?.stroke;
+      restore.disabled = erase.disabled = finish.disabled = size.disabled = locked || !!editing?.stroke;
+      restore.setAttribute('aria-pressed', String(editing?.value === 255));
+      erase.setAttribute('aria-pressed', String(editing?.value === 0));
+      canvas.classList.toggle('repairing', !!editing);
+      canvas.title = editing ? '指で輪郭を修正' : useText ? 'ドラッグで移動、ピンチで拡大縮小' : '1枚目のプレビュー';
       canvas.classList.toggle('with-text', !locked && !!state.layout);
     }
     function paint(target) {
@@ -121,6 +153,14 @@
       if (!current() || !state.image) return;
       state.layout = null;
       try {
+        if (editing) {
+          root.MercariBackgroundScene.render(canvas, cutout, {
+            scene:'generated', mode:'repair', maxEdge:Math.max(canvas.width,canvas.height),
+          });
+          canvas.setAttribute('aria-label', '輪郭の修正。元写真の赤い部分が消えます。');
+          status.textContent = '';
+          return;
+        }
         state.layout = paint(canvas);
         if (state.layout) {
           state.overlay.x = state.layout.x / canvas.width;
@@ -129,16 +169,18 @@
         canvas.hidden = false;
         canvas.setAttribute('aria-label', (useBackground && background ? '背景つきの1枚目' : '元の1枚目')
           + (useText ? '　' + state.overlay.text : ''));
-        if (!pending) status.textContent = warning;
+        if (!pending) status.textContent = uncertain
+          ? (useBackground ? '商品に欠けや変更がないか確認してください。' : '元写真を表示中です。商品と輪郭を確認してください。')
+          : warning;
       } catch (error) {
         canvas.hidden = true;
         status.textContent = error.message;
       }
-      controls();
+      finally { controls(); }
     }
-    const clearGestures = root.MercariPhotoTextEditor.bindGestures(canvas, () => state, current, render);
+    const clearGestures = root.MercariPhotoTextEditor.bindGestures(canvas, () => state, () => !editing && current(), render);
     function choose(withBackground, withText) {
-      if (state.busy || !current()) return;
+      if (state.busy || !current() || editing) return;
       clearGestures(state);
       useBackground = withBackground;
       useText = withText;
@@ -147,6 +189,121 @@
     bg.addEventListener('click', () => choose(!useBackground, useText));
     lettering.addEventListener('click', () => choose(useBackground, !useText));
     reset.addEventListener('click', () => choose(false, false));
+
+    // A brush stroke edits only the mask on the original photo. Render the
+    // full-size composite once when leaving the editor, never per touch.
+    function compose() {
+      const next = document.createElement('canvas');
+      const maxEdge = Math.min(MAX_MERCARI_EDGE, Math.max(state.image.naturalWidth, state.image.naturalHeight));
+      if (guide?.direct === true) {
+        const result = root.MercariPhotoMatch?.render(next,cutout,{plate,guide,maxEdge});
+        if (typeof result?.uncertain !== 'boolean') throw Error('商品を確認できませんでした。');
+        uncertain = result.uncertain || !!cutout.uncertain;
+      } else {
+        root.MercariBackgroundScene.render(next, cutout, {
+          scene:'generated', plate, size:86, mode:'preview', maxEdge,
+        });
+        uncertain = !!cutout.uncertain;
+      }
+      if (background?.getContext) background.width = 0;
+      background = next;
+    }
+    function endRepair() {
+      if (!editing) return;
+      const {frame,stroke} = editing;
+      editing = null;
+      if (frame) cancelAnimationFrame(frame);
+      if (stroke && canvas.hasPointerCapture(stroke.id)) canvas.releasePointerCapture(stroke.id);
+    }
+    function editable() {
+      return current() && !state.busy && !pending && cutout && plate && !repair.disabled;
+    }
+    repair.addEventListener('click', () => {
+      if (!editable()) return;
+      clearGestures(state);
+      if (editing) {
+        cutout.mask.set(editing.before);
+        endRepair();
+      } else {
+        editing = {before:cutout.mask.slice(), history:[], stroke:null, frame:0, value:255};
+      }
+      render();
+    });
+    for (const [button,value] of [[restore,255],[erase,0]]) {
+      button.addEventListener('click', () => {
+        if (!editing || editing.stroke || !editable()) return;
+        editing.value = value;
+        controls();
+      });
+    }
+    undo.addEventListener('click', () => {
+      if (!editing?.history.length || editing.stroke || !editable()) return;
+      cutout.mask.set(editing.history.pop());
+      render();
+    });
+    finish.addEventListener('click', () => {
+      if (!editing || editing.stroke || !editable()) return;
+      try {
+        root.MercariBackgroundEngine.bounds(cutout.mask);
+        compose();
+      } catch (_) {
+        status.textContent = '輪郭を確認できません。取り消すか、キャンセルしてください。';
+        return;
+      }
+      endRepair();
+      // This button explicitly requests a preview. Keep the review warning
+      // and require the separate adopt action even after a successful stroke.
+      useBackground = true;
+      warning = '';
+      render();
+    });
+    function paintStroke(e) {
+      const stroke = editing?.stroke;
+      if (!stroke || stroke.id !== e.pointerId || !editable()) return;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const x = (e.clientX - rect.left) * 320 / rect.width;
+      const y = (e.clientY - rect.top) * 320 / rect.height;
+      if (!(x >= 0 && x < 320 && y >= 0 && y < 320)) {
+        stroke.x = stroke.y = null;
+        return;
+      }
+      e.preventDefault();
+      const dx = x - (stroke.x ?? x), dy = y - (stroke.y ?? y);
+      const steps = Math.max(1,Math.ceil(Math.hypot(dx,dy)/stroke.radius));
+      for (let i=0; i<steps; i++) {
+        root.MercariBackgroundEngine.paintMask(cutout.mask,x-dx*i/steps,y-dy*i/steps,stroke.radius,editing.value);
+      }
+      stroke.x = x;
+      stroke.y = y;
+      const session = editing;
+      if (!session.frame) session.frame = requestAnimationFrame(() => {
+        session.frame = 0;
+        if (editing === session) render();
+      });
+    }
+    canvas.addEventListener('pointerdown', e => {
+      if (!editing || editing.stroke || !editable() || !e.isPrimary || e.button > 0) return;
+      canvas.setPointerCapture(e.pointerId);
+      editing.stroke = {id:e.pointerId, radius:Math.min(16,Math.max(1,Number(size.value)||5))};
+      editing.history.push(cutout.mask.slice());
+      if (editing.history.length > 12) editing.history.shift();
+      controls();
+      paintStroke(e);
+    });
+    canvas.addEventListener('pointermove', paintStroke);
+    for (const event of ['pointerup','pointercancel','lostpointercapture']) {
+      canvas.addEventListener(event, e => {
+        if (!editing?.stroke || editing.stroke.id !== e.pointerId) return;
+        if (event === 'pointerup') paintStroke(e);
+        else cutout.mask.set(editing.history.pop());
+        editing.stroke = null;
+        if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+        if (editing.frame) cancelAnimationFrame(editing.frame);
+        editing.frame = 0;
+        render();
+      });
+    }
 
     async function prepare() {
       status.textContent = '元写真を読み込んでいます…';
@@ -165,20 +322,24 @@
           if (!(backgroundBlob instanceof Blob) || !backgroundBlob.size ||
               !/^image\/(?:png|webp|jpeg)$/i.test(backgroundBlob.type)) throw Error('背景を読み込めませんでした。');
           const url = URL.createObjectURL(backgroundBlob);
-          let plate;
           try { plate = await load(url, abort.signal); }
           finally { URL.revokeObjectURL(url); }
           if (!current()) return false;
-          const mask = await root.MercariBackgroundEngine.cutout(state.image,
-            message => { if (current() && !state.busy) status.textContent = message; }, abort.signal);
-          if (!current()) return false;
           const scene = root.MercariBackgroundScene;
-          const result = document.createElement('canvas');
-          const maxEdge = Math.min(MAX_MERCARI_EDGE, Math.max(state.image.naturalWidth, state.image.naturalHeight));
-          scene.render(result, scene.prepare(state.image, mask), {
-            scene:'generated', plate, size:86, mode:'preview', maxEdge,
-          });
-          background = result;
+          let mask = null;
+          try {
+            mask = await root.MercariBackgroundEngine.cutout(state.image,
+              message => { if (current() && !state.busy) status.textContent = message; }, abort.signal);
+          } catch (error) {
+            if (!guide?.outline || !scene.prepareCover || abort.signal.aborted) throw error;
+          }
+          if (!current()) return false;
+          const prepared = scene.prepareCover ? await scene.prepareCover(state.image, mask, guide)
+            : scene.prepare(state.image, mask);
+          if (!current()) return false;
+          cutout = prepared;
+          compose();
+          if (uncertain) useBackground = useText = false;
         } else {
           background = await load(sourceUrl(photo), abort.signal);
         }
@@ -188,6 +349,7 @@
           status.textContent = '元写真を読み込めませんでした。商品を開き直してください。';
           return false;
         }
+        cutout = plate = null;
         useBackground = false;
         warning = '背景を用意できませんでした。元写真や文字だけで進められます。';
       }
@@ -198,7 +360,7 @@
     }
 
     apply.addEventListener('click', async () => {
-      if (apply.disabled || state.busy || !current() || canvas.hidden) return;
+      if (apply.disabled || editing || state.busy || !current() || canvas.hidden) return;
       state.busy = true;
       clearGestures(state);
       controls();
@@ -238,10 +400,11 @@
       if (abort.signal.aborted) return;
       abort.abort();
       clearGestures(state);
+      endRepair();
       if (panel.parentNode === container) container.replaceChildren();
       canvas.width = 0;
       if (background?.getContext) background.width = 0;
-      background = state.image = null;
+      cutout = plate = background = state.image = null;
       sessions.delete(container);
     }
     const controller = Object.freeze({destroy, ready:prepare()});

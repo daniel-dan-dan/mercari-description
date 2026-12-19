@@ -18,6 +18,18 @@ const result = {brand:'---',brand_en:'---',item:'シャツ',tag_size:'---',color
   mercari_category_key:'men_shirt', title_keywords:['シャツ'],photo_notes:notes};
 const response={...j,ok:true,status:'completed',backgroundStatus:'queued',updatedAt:15,text:JSON.stringify(result)};
 const complete={...j,...p.resultPatch(j,response)};
+const guide={direct:true,match:'matched',source:'a'.repeat(64)};
+const direct={...j,expectedDirect:true};
+const delivered={...response,backgroundStatus:'completed',coverGuide:guide};
+assert.equal(p.resultPatch(direct,delivered).guide,guide);
+assert.equal(p.resultPatch(j,delivered).backgroundStatus,'failed');
+for(const invalid of [null,{...guide,match:'reject'},{...guide,source:''},{...guide,direct:false}]) {
+  const row=p.resultPatch(direct,{...delivered,coverGuide:invalid});
+  assert.equal(row.status,'completed');
+  assert.equal(row.text,response.text);
+  assert.equal(row.backgroundStatus,'failed');
+  assert.equal(row.imageId,'');
+}
 assert.equal(complete.status,'completed');
 assert.equal(p.needsPoll(complete),true);
 assert.equal(p.parseResult(complete.text,30).photo_notes[29],'写真30');

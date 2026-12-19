@@ -20,7 +20,14 @@ class Element {
     this.children = [];
     this.append(...children);
   }
-  addEventListener(type, callback) { this.handlers[type] = callback; }
+  addEventListener(type, callback) {
+    const prev = this.handlers[type];
+    this.handlers[type] = prev ? e=>{ prev(e); return callback(e); } : callback;
+  }
+  getBoundingClientRect() { return {left:8,top:12,width:240,height:320}; }
+  setPointerCapture(id) { this.capture = id; }
+  hasPointerCapture(id) { return this.capture === id; }
+  releasePointerCapture() { this.capture = null; }
   setAttribute(name, value) { this.attrs[name] = value; }
   click() { if (!this.disabled) return this.handlers.click(); }
   getContext() {
@@ -49,7 +56,7 @@ class ImageMock {
 }
 const ctx = {
   console, URL, Blob, AbortController, DOMException, Image:ImageMock, Intl,
-  setTimeout, clearTimeout, __MERCARI_TEST__:true,
+  setTimeout, clearTimeout, requestAnimationFrame:setImmediate, cancelAnimationFrame:clearImmediate, __MERCARI_TEST__:true,
   localStorage:{getItem:()=>null},
   fetch(){ throw Error('No network'); },
   document:{createElement:tag=>new Element(tag),getElementById:()=>null,querySelectorAll:()=>[],querySelector:()=>null},
@@ -82,7 +89,8 @@ function open(options={}) {
   const [background,text,reset] = choices.children;
   return {...controller,canvas,background,text,reset,status,apply};
 }
-(async () => {
+module.exports = {ctx, open, cutout, container, committed, photo, tick};
+if (require.main === module) (async () => {
   assert.equal(label('Maker','AB-123'),'Maker\nAB-123');
   assert.equal(label('Maker', 'ＭＡＫＥＲ'),'Maker');
   assert.equal(label('メーカー不明','---'),'');
