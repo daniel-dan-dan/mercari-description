@@ -892,9 +892,9 @@ function updateTemporarySaveButton_() {
   const hasCategory = !!el('category')?.value;
   const ready = hasPhotos && hasCategory;
   button.disabled = !ready || descriptionGenerationInProgress || photoProcessingInProgress || draftSaveInProgress || temporarySaveInProgress;
-  button.textContent = temporarySaveInProgress ? 'このアプリに保存中…' : 'このアプリに保存';
+  button.textContent = temporarySaveInProgress ? 'このアプリに一時保存中…' : 'このアプリに一時保存';
   if (!hasPhotos && !hasCategory) {
-    note.textContent = '写真を追加し、カテゴリを選ぶとこのアプリに保存できます。';
+    note.textContent = '写真を追加し、カテゴリを選ぶとこのアプリに一時保存できます。';
   } else if (!hasPhotos) {
     note.textContent = '写真を1枚以上追加してください。';
   } else if (!hasCategory) {
@@ -7259,8 +7259,8 @@ async function refreshTemporaryDrafts_({ recoverInterrupted = false } = {}) {
 
 function showTemporaryDraftError_(error) {
   const message = error?.name === 'QuotaExceededError'
-    ? 'このアプリに保存できませんでした。端末の保存容量が不足しています。このアプリに保存した不要な商品を削除してください。現在の写真と採寸は消していません。'
-    : `このアプリに保存できませんでした。${error?.message || '現在の写真と採寸は消していません。'}`;
+    ? 'このアプリに一時保存できませんでした。端末の保存容量が不足しています。このアプリに保存した不要な商品を削除してください。現在の写真と採寸は消していません。'
+    : `このアプリに一時保存できませんでした。${error?.message || '現在の写真と採寸は消していません。'}`;
   showStatus('temporary-draft-status', message, 'error');
 }
 
@@ -7303,11 +7303,11 @@ async function saveCurrentAsTemporaryDraft_({
 } = {}) {
   if (draftSaveInProgress || temporarySaveInProgress || (productSwitchInProgress_ && !duringProductSwitch)) return null;
   if (photoProcessingInProgress) {
-    showStatus('temporary-draft-status', '写真の処理が完了してからこのアプリに保存してください。', 'warn');
+    showStatus('temporary-draft-status', '写真の処理が完了してからこのアプリに一時保存してください。', 'warn');
     return null;
   }
   if (descriptionGenerationInProgress) {
-    showStatus('temporary-draft-status', 'AI生成中は商品を切り替えられません。生成完了後にこのアプリに保存してください。', 'warn');
+    showStatus('temporary-draft-status', 'AI生成中は商品を切り替えられません。生成完了後にこのアプリに一時保存してください。', 'warn');
     return null;
   }
   if (!hasMeaningfulCurrentInput_()) return null;
@@ -7381,7 +7381,7 @@ async function saveCurrentAsTemporaryDraft_({
       const latestState = compactTemporaryDraftState_({ ...collectState(), temporaryDraftId: initialDraftId, temporaryDraftRevision: inputState.temporaryDraftRevision });
       if (!stillCurrent(latestState)) {
         scheduleSave();
-        showStatus('temporary-draft-status', 'このアプリに保存しました。保存中に変更された入力はこの画面に残しています。', 'warn');
+        showStatus('temporary-draft-status', 'このアプリに一時保存しました。保存中に変更された入力はこの画面に残しています。', 'warn');
         return record;
       }
       await clearCurrentProduct_({ clearSession: true, scroll: true, completingTemporarySave: true });
@@ -7395,9 +7395,9 @@ async function saveCurrentAsTemporaryDraft_({
     if (announce) {
       showStatus(
         'temporary-draft-status',
-        conflict ? '別画面で変更されたため、今回の内容を別の商品としてこのアプリに保存しました。' : resetAfter
-          ? 'このアプリに保存しました。'
-          : '現在の入力もこのアプリに保存しました。',
+        conflict ? '別画面で変更されたため、今回の内容を別の商品としてこのアプリに一時保存しました。' : resetAfter
+          ? 'このアプリに一時保存しました。'
+          : '現在の入力もこのアプリに一時保存しました。',
         'success',
       );
     }
