@@ -79,6 +79,9 @@ run('temporaryDrafts=fixtures.slice(0,2)');
 assert.equal(prep.ordered().length,0);
 assert.equal(prep.savedCopies().length,2);
 assert.ok(p.review(saved));
+assert.equal(p.progress({status:'completed'}),'生成完了');
+assert.equal(p.progress({status:'completed',backgroundStatus:'processing'}),'背景作成中');
+assert.equal(p.progress({status:'completed',backgroundStatus:'failed'}),'要確認');
 assert.equal(p.progress(saved),'メルカリに保存済み');
 assert.deepEqual([...p.activitySummary([{status:'processing',backgroundStatus:'processing'}])],['説明文生成中 1件']);
 assert.deepEqual([...p.activitySummary([

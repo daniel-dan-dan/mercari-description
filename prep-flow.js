@@ -123,13 +123,14 @@ globalThis.MercariPrep = (() => {
       } else if (roster.has(row.productId)) jobs.set(row.productId,row);
     }
   }
+  const generatedLabel = '生成完了';
   function progress(j) {
     if (!j) return '';
     if (saved(j)) return 'メルカリに保存済み';
     if (j.draftStatus === 'needs_review' || j.draftStatus === 'unknown') return '保存要確認';
     if (drafting(j)) return 'メルカリに保存中';
     if (review(j)) return '要確認';
-    if (j.status === 'completed') return running(j.backgroundStatus) ? '背景作成中' : '確認できます';
+    if (j.status === 'completed') return running(j.backgroundStatus) ? '背景作成中' : generatedLabel;
     if (j.status === 'sending') return '送信中';
     if (j.status === 'queued') return '受付済み';
     if (j.status === 'processing') return '生成中';
@@ -201,12 +202,13 @@ globalThis.MercariPrep = (() => {
 
     el('prep-progress').hidden=!active.length || !readyRows.some(r=>r.id!==activeTemporaryDraftId);
     el('prep-next').hidden=!readyRows.some(r=>r.id!==activeTemporaryDraftId);
-    el('prep-counts').textContent='確認待ち '+readyRows.length+'件';
+    const generatedCount=generatedLabel+' '+readyRows.length+'件';
+    el('prep-counts').textContent=generatedCount;
     el('temporary-draft-summary').hidden=!active.length;
     if (active.length) el('temporary-draft-summary').textContent=[
       ...activitySummary(active),
       toReview.length?'要確認 '+toReview.length+'件':'',
-    ].filter(Boolean).map(part=>part.replace(' ', '\u00a0')).join('　') || '確認待ち '+readyRows.length+'件';
+    ].filter(Boolean).map(part=>part.replace(' ', '\u00a0')).join('　') || generatedCount;
     for (const card of el('temporary-draft-list').querySelectorAll('[data-temporary-draft-id]')) {
       const id=card.dataset.temporaryDraftId, r=summaries.get(id);
       if (!r) continue;
