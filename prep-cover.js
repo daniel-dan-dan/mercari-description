@@ -96,7 +96,8 @@
     const overlay = text.normalizeOverlay(photo.textOverlay?.text ? photo.textOverlay : {text:autoText, style:'white-gold'});
     const initialText = overlay.text;
     const state = {image:null, pointers:new Map(), overlay, busy:false, layout:null};
-    let composing = false, textError = '';
+    let composing = false, textError = '', expanded = false;
+    const savedOverlay = photo.textOverlay?.text ? {...overlay} : null;
     const hasSavedBackground = !!(photo.prepOriginal && photo.backgroundSource);
     let useText = !!overlay.text && (!photo.prepOriginal || !!photo.textOverlay);
     let useBackground = !!(backgroundBlob || hasSavedBackground);
@@ -110,6 +111,7 @@
     repair.hidden = true;
     header.append(title, repair);
     const canvas = element('canvas', 'preview');
+    const toggle = element('button', 'toggle', '文字・背景を編集');
     const choices = element('div', 'choices');
     const bg = element('button', 'background', '背景');
     const lettering = element('button', 'text', '文字');
@@ -171,14 +173,31 @@
     canvas.setAttribute('role', 'img');
     canvas.hidden = true;
     choices.append(bg, lettering, reset);
-    panel.append(header, canvas, choices, field, feedback, styles, note, status, apply, tools);
+    panel.append(header, canvas, status, toggle, choices, field, feedback, styles, note, apply, tools);
     container.replaceChildren(panel);
 
     function current() {
       return !abort.signal.aborted && !committed && panel.parentNode === container && isCurrent();
     }
+    // Collapsing the controls must not adopt a proposed photo. Keep the
+    // manual action visible when the preview differs from the outgoing JPEG.
+    function needsAdoption() {
+      if (hasTextEdits() || committed || canvas.hidden) return false;
+      if (useBackground !== hasSavedBackground || (useBackground && backgroundBlob)) return true;
+      if (!!savedOverlay !== useText) return true;
+      if (!useText) return false;
+      return ['style','italic','fontSize','x','y'].some(key =>
+        typeof savedOverlay[key] === 'number'
+          ? Math.abs(savedOverlay[key] - state.overlay[key]) > 1e-6
+          : savedOverlay[key] !== state.overlay[key]);
+    }
     function controls() {
       const locked = state.busy || !state.image || !current();
+      toggle.hidden = !!editing;
+      toggle.disabled = locked || composing;
+      toggle.setAttribute('aria-expanded', String(expanded));
+      panel.classList.toggle('compact', !expanded);
+      panel.classList.toggle('has-choice', !expanded && needsAdoption());
       bg.disabled = locked || !!editing || (!background && !pending);
       lettering.disabled = locked || !!editing;
       reset.disabled = locked || !!editing || !(useBackground || useText);
@@ -189,12 +208,14 @@
         || (useText && (composing || !!textError || !state.layout));
       apply.textContent = committed ? '反映しました' : state.busy ? '反映中…'
         : useText || useBackground ? '1枚目に採用' : '元写真を使う';
-      repair.hidden = !cutout || !plate || pending;
+      repair.hidden = !expanded || !cutout || !plate || pending;
       repair.disabled = locked;
       repair.textContent = editing ? 'キャンセル' : '輪郭を直す';
       title.textContent = editing ? '輪郭を直す' : '1枚目の仕上がり';
-      choices.hidden = apply.hidden = !!editing;
-      field.hidden = feedback.hidden = styles.hidden = !!editing || !useText;
+      choices.hidden = !expanded || !!editing;
+      apply.hidden = !!editing || (!expanded && !needsAdoption());
+      field.hidden = styles.hidden = !expanded || !!editing || !useText;
+      feedback.hidden = !!editing || !useText;
       input.disabled = locked || field.hidden;
       input.setAttribute('aria-invalid', String(!!textError));
       for (const {style,button} of swatches) {
@@ -207,8 +228,8 @@
       restore.setAttribute('aria-pressed', String(editing?.value === 255));
       erase.setAttribute('aria-pressed', String(editing?.value === 0));
       canvas.classList.toggle('repairing', !!editing);
-      canvas.title = editing ? '指で輪郭を修正' : useText ? 'ドラッグで移動、ピンチで拡大縮小' : '1枚目のプレビュー';
-      canvas.classList.toggle('with-text', !locked && !!state.layout);
+      canvas.title = editing ? '指で輪郭を修正' : expanded && useText ? 'ドラッグで移動、ピンチで拡大縮小' : '1枚目のプレビュー';
+      canvas.classList.toggle('with-text', expanded && !locked && !!state.layout);
     }
     function paint(target) {
       const ctx = target.getContext('2d');
@@ -245,7 +266,13 @@
       }
       finally { controls(); }
     }
-    const clearGestures = root.MercariPhotoTextEditor.bindGestures(canvas, () => state, () => !editing && current(), render);
+    const clearGestures = root.MercariPhotoTextEditor.bindGestures(canvas, () => state, () => expanded && !editing && current(), render);
+    toggle.addEventListener('click', () => {
+      if (toggle.disabled || editing || !current()) return;
+      clearGestures(state);
+      expanded = !expanded;
+      controls();
+    });
     // Keep the live value and selection in the textarea, including IME conversions
     // and trailing newlines. Only the preview uses the normalized overlay.
     function editText() {
@@ -271,6 +298,8 @@
       if (!current()) return false;
       if (state.busy) return true;
       if (!hasTextEdits()) return false;
+      expanded = true;
+      controls();
       const target = editing ? finish : textError || composing ? input : apply;
       if (!editing && !textError) feedback.textContent = '修正した文字は「1枚目に採用」で反映できます。';
       target.scrollIntoView?.({block:'center'});
@@ -524,6 +553,8 @@
       if (committed || !hasTextEdits()) return true;
       if (!current() || typeof beforeDraft !== 'function') return false;
       if (editing || composing || textError || canvas.hidden || !state.layout) {
+        expanded = true;
+        controls();
         if (composing) feedback.textContent = '文字の変換を確定してください。';
         (editing ? finish : canvas.hidden ? status : input).scrollIntoView?.({block:'center'});
         return false;

@@ -27,30 +27,30 @@ function harness() {
     putTemporaryDraft_ = record => new Promise((resolve, reject) => pending.push({record, resolve, reject}));
     refreshTemporaryDrafts_ = async () => {}; renderTemporaryDrafts_ = () => {};
     stopActiveMultiVoiceInput = () => {}; updateListingWorkflow_ = () => {};
-    updateGenerateButton = () => {}; updateTemporarySaveButton_ = () => {};
+    updateGenerateButton = () => {};
     showStatus = () => {}; scheduleSave = () => {};
     clearCurrentProduct_ = async () => { currentInput = {}; activeTemporaryDraftId = null; clears++; };
   `, ctx);
-  get('m-shoulder'); get('temporary-save-btn'); get('reset-btn'); get('was-disabled').disabled = true;
+  get('m-shoulder'); get('generate-btn'); get('reset-btn'); get('was-disabled').disabled = true;
   return { ctx, get };
 }
 (async () => {
   const {ctx, get} = harness();
-  const select = get('prep-select');
+  const select = get('prep-next');
   select.disabled = true;
   let eligible = false;
   ctx.MercariPrep = {decorate() { select.disabled = !eligible; }, resume() {}};
   ctx.refreshTemporaryDrafts_ = async () => { eligible = true; ctx.MercariPrep.decorate(); };
   const first = ctx.saveCurrentAsTemporaryDraft_();
   assert.equal(get('m-shoulder').disabled, true, 'lock before the first await');
-  assert.equal(get('temporary-save-btn').disabled, true);
+  assert.equal(get('generate-btn').disabled, true);
   assert.equal(await ctx.saveCurrentAsTemporaryDraft_(), null, 'double click cannot queue a second save');
   await assert.rejects(ctx.openTemporaryDraft_('different'), /このアプリへの保存中/);
   await tick(); assert.equal(ctx.pending.length, 1);
   const job = ctx.pending[0]; job.resolve({ saved: true, record: job.record }); await first;
   assert.equal(ctx.clears, 1); assert.equal(get('m-shoulder').disabled, false);
   assert.equal(get('was-disabled').disabled, true);
-  assert.equal(select.disabled, false, 'first local save enables select all without another user action');
+  assert.equal(select.disabled, false, 'recheck saved items after unlocking');
 
   const edited = harness();
   const save = edited.ctx.saveCurrentAsTemporaryDraft_(); await tick();

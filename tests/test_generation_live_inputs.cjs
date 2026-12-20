@@ -20,7 +20,7 @@ function fixture() {
   const fields = ['m-shoulder','m-chest','m-yuki'].map(get);
   const measure = [...fields,get('multi-voice-btn'),get('raglan-toggle')];
   measure.forEach(f => { f.closest = s => s === '#measurement-fields' ? get('measurement-fields') : null; });
-  const locked = ['photo-input','category','reset-btn','temporary-save-btn','title-text','result-text','generate-btn','draft-btn'].map(get);
+  const locked = ['photo-input','category','reset-btn','title-text','result-text','generate-btn','draft-btn'].map(get);
   const price = get('price-input'), slot = get('listing-price-field'), settings = get('mercari-settings');
   slot.parentElement = settings;
   settings.querySelector = () => ({ before(n) { n.parentElement = settings; } });
@@ -46,7 +46,7 @@ function fixture() {
     finalizeTemporaryDraftGeneration_ = async (id,token,entry) => { snapshots.push({id,token,...entry}); return true; };
     callDescriptionAi = () => new Promise((resolve,reject) => submissions.push({resolve,reject}));
     renderFinalSize = renderResultMetadata_ = scheduleSave = updateDraftChecklist = updateGenerateButton =
-      updateListingWorkflow_ = updateTemporarySaveButton_ = updateSizeSuggestion = () => {};
+      updateListingWorkflow_ = updateSizeSuggestion = () => {};
     setSelectedMercariCategoryKey = key => { el('m-category').value = key; };
   `);
   get('category').value = 'tops';

@@ -4,7 +4,7 @@
 // never rewrites an open product's snapshot. Only opening its own result does.
 globalThis.MercariPrep = (() => {
   const prefix = 'prep-v1:', cachePrefix = 'prep-img:';
-  const jobs = new Map(), selected = new Set(), versions = new Map();
+  const jobs = new Map(), versions = new Map();
   const editUrls = new Set();
   const mode = 'edit-v1';
   const activeUploads = new Set();
@@ -32,7 +32,7 @@ globalThis.MercariPrep = (() => {
     return (j?.status === 'completed' || r.status === 'generated') && !j?.conflict &&
       !drafting(j) && !saved(j) && !unresolved(j?.status) && j?.status !== 'failed';
   };
-  const canPick = r => r.canGenerate && r.category !== 'legacyUpper' && !protectedItem(r.id) &&
+  const canGenerateItem = r => r.canGenerate && r.category !== 'legacyUpper' && !protectedItem(r.id) &&
     !ready(r) && r.status !== 'generating' && !saved(jobs.get(r.id));
   let initialized = false, loading = true, uploading = false, onlyReview = false;
   let scheduled = false, applying = false, preparingDraft = false, lastUrl = '', draftCursor = 0;
@@ -102,7 +102,7 @@ globalThis.MercariPrep = (() => {
       store.delete(prefix+id);
       store.delete(cachePrefix+id);
     });
-    jobs.delete(id); selected.delete(id);
+    jobs.delete(id);
   }
   async function loadJobs() {
     const rows = await transaction('readonly',(store,request,done) =>
@@ -164,31 +164,11 @@ globalThis.MercariPrep = (() => {
     if(el('prep-again')) el('prep-again').disabled=!!(busy || locked || uploading || unresolved(j?.backgroundStatus));
     for(const name of ['prep-prompt','prep-remark']) if(el(name))el(name).disabled=busy || !!locked;
   }
-  function updatePick() {
-    const eligible = temporaryDrafts.filter(canPick);
-    const available = new Set(eligible.map(r=>r.id));
-    const picked = eligible.filter(r=>selected.has(r.id));
-    for (const id of selected) if (!available.has(id)) selected.delete(id);
-    const all = el('prep-select'), batch=el('prep-batch');
-    all.hidden=!eligible.length || onlyReview;
-    batch.hidden=!picked.length || onlyReview;
-    for (const node of el('temporary-draft-list').querySelectorAll('[data-temporary-action="generate"]')) {
-      const id=node.closest('[data-temporary-draft-id]').dataset.temporaryDraftId;
-      node.hidden=uploading || !available.has(id) || !!picked.length;
-    }
-    all.disabled=uploading || !eligible.length;
-    all.textContent=eligible.length && picked.length===eligible.length ? '選択を解除' : 'すべて選択';
-    batch.disabled = !picked.length || uploading || loading;
-    batch.textContent = picked.length ? picked.length+'件を生成' : 'まとめて生成';
-
-  }
   const decorated = new WeakMap();
   function decorate() {
     if (!initialized) return;
     const rows=ordered();
     const summaries=new Map(rows.map(row=>[row.id,row]));
-    const tools=el('prep-tools');
-    tools.hidden=!rows.some(canPick) && !rows.some(r=>review(byId(r.id)));
     const toReview=rows.filter(r=>review(byId(r.id)));
     if (!toReview.length) onlyReview=false;
     el('prep-review').setAttribute('aria-pressed',String(onlyReview));
@@ -213,12 +193,12 @@ globalThis.MercariPrep = (() => {
       if (!r) continue;
       const j=byId(id);
       const previous=decorated.get(card);
-      const flags=[uploading,onlyReview,selected.has(id),canPick(r),ready(r),protectedItem(id)].join(':');
+      const flags=[uploading,onlyReview,canGenerateItem(r),ready(r),protectedItem(id)].join(':');
       if(previous && previous.job===j && previous.flags===flags) continue;
       const body=card.querySelector('.temporary-draft-card-body');
       const actions=body.querySelector('.temporary-draft-actions');
       if(previous) {
-        for(const node of body.querySelectorAll('.prep-pick,.prep-check-note,.prep-dynamic-check')) node.remove();
+        for(const node of body.querySelectorAll('.prep-check-note,.prep-dynamic-check')) node.remove();
         body.querySelector('h3').textContent=previous.title;
         const badge=card.querySelector('.temporary-draft-badge');
         badge.textContent=previous.badge;
@@ -231,23 +211,10 @@ globalThis.MercariPrep = (() => {
         open:card.querySelector('[data-temporary-action="open"]').textContent});
       card.hidden=onlyReview&&!review(j);
       const gen=card.querySelector('[data-temporary-action="generate"]');
-      if (gen) gen.hidden=!canPick(r) || selected.size>0;
+      if (gen) gen.hidden=uploading || !canGenerateItem(r);
       const open=card.querySelector('[data-temporary-action="open"]');
       if (ready(r) && !open.disabled) open.textContent='結果を開く';
       card.querySelector('[data-temporary-action="delete"]').disabled=protectedItem(id);
-      if (canPick(r) && !onlyReview) {
-        const label=document.createElement('label'), box=document.createElement('input');
-        label.className='prep-pick';
-        box.type='checkbox'; box.checked=selected.has(id);box.disabled=uploading;
-        box.addEventListener('change',()=>{
-          if(box.checked) selected.add(id);else selected.delete(id);
-          const current=decorated.get(card);
-          if(current) current.flags='';
-          updatePick();
-        });
-        label.append(box,'選択');
-        actions.before(label);
-      } else if (!canPick(r)) selected.delete(id);
       if (!j) continue;
       const badge=card.querySelector('.temporary-draft-badge');
       if(progress(j)) {
@@ -266,7 +233,6 @@ globalThis.MercariPrep = (() => {
         actions.append(check);
       }
     }
-    updatePick();
   }
   function paint() {
     if (!initialized) return;
@@ -353,7 +319,7 @@ globalThis.MercariPrep = (() => {
   const receipt = (id,op,change) => modify(id,j=>j?.operationId===op ? change(j) : null);
   async function service() {
     const url=await descriptionServiceUrl_();
-    if (versions.get(url)!=='1') throw Error('Macが一括生成に未対応です。写真は送信していません。');
+    if (versions.get(url)!=='1') throw Error('Macの出品準備機能に接続できません。写真は送信していません。');
     lastUrl=url;
     return url;
   }
@@ -377,8 +343,7 @@ globalThis.MercariPrep = (() => {
     }
     return false;
   }
-  // One explicit selection starts the batch. Send one frozen snapshot at a
-  // time and stop when every member has an ACK, a rejection or an unknown result.
+  // Each tap sends one saved product. Keep the ordering fields for earlier receipts.
   async function sendOne(url, record, batch, position, total, refresh=false) {
     const {id}=record, prev=byId(id);
     const s=hydrateTemporaryDraftState_(record.snapshot);
@@ -434,55 +399,37 @@ globalThis.MercariPrep = (() => {
       return false;
     } finally { activeUploads.delete(id); }
   }
-  async function begin(ids,{single=false,refresh=false}={}) {
+  async function begin({refresh=false}={}) {
     if (loading || uploading || isProductInputLocked_() || productSwitchInProgress_) return;
     uploading=true;
     const batch=Date.now();
-    let n=0,problem='',justSaved=null;
     try {
-      if (single || ids.includes(activeTemporaryDraftId)) {
-        const previous=activeTemporaryDraftId;
-        const savedRecord=await saveCurrentAsTemporaryDraft_({resetAfter:false,announce:false});
-        if (!savedRecord) return;
-        requireSameItem(previous,savedRecord.id);
-        if (single) {
-          ids=[savedRecord.id];
-          justSaved=savedRecord;
-          // Only an explicit single-item action may enter the old receipt recovery path.
-          if (!refresh && readDescriptionOperations_().length) {
-            const snapshot=savedRecord.snapshot, photos=photosOf(snapshot);
-            if (await legacyPending(photos,resolveRestoredProductGender_(snapshot))) {
-              const now=collectState();
-              if (activeTemporaryDraftId!==savedRecord.id || getWorkflow(now)!==getWorkflow(snapshot) ||
-                  now.productGender!==snapshot.productGender || now.category!==snapshot.category ||
-                  JSON.stringify(photos)!==JSON.stringify(photosOf(now))) throw Error('入力が変わりました。写真を確認してください。');
-              return await generateDescription(RECOVER_PREP_LEGACY);
-            }
-          }
+      const previous=activeTemporaryDraftId;
+      const savedRecord=await saveCurrentAsTemporaryDraft_({resetAfter:false,announce:false});
+      if (!savedRecord) return;
+      requireSameItem(previous,savedRecord.id);
+      if (!refresh && readDescriptionOperations_().length) {
+        const snapshot=savedRecord.snapshot, photos=photosOf(snapshot);
+        if (await legacyPending(photos,resolveRestoredProductGender_(snapshot))) {
+          const now=collectState();
+          if (activeTemporaryDraftId!==savedRecord.id || getWorkflow(now)!==getWorkflow(snapshot) ||
+              now.productGender!==snapshot.productGender || now.category!==snapshot.category ||
+              JSON.stringify(photos)!==JSON.stringify(photosOf(now))) throw Error('入力が変わりました。写真を確認してください。');
+          return await generateDescription(RECOVER_PREP_LEGACY);
         }
       }
-      const plan=ids.map(id=>({id,revision:temporaryDrafts.find(r=>r.id===id)?.updatedAt}));
-      if (!plan.length) return;
-      for (const item of plan) activeUploads.add(item.id);
+      const {id,updatedAt}=savedRecord;
+      if (temporaryDrafts.find(r=>r.id===id)?.updatedAt!==updatedAt) throw Error('変更された商品は送信していません。');
+      activeUploads.add(id);
       paint();
       report('Macに接続中…','loading');
       const url=await service();
-      for (let i=0;i<plan.length;i++) {
-        const {id,revision}=plan[i];
-        report('送信中 '+(i+1)+' / '+plan.length+'　画面を閉じないでください','loading');
-        try {
-          // Single-product generation can use its committed local snapshot.
-          // sendOne rechecks the stored revision before reserving any operation.
-          const row=justSaved?.id===id ? justSaved : await getTemporaryDraft_(id);
-          if(!row || row.updatedAt!==revision) throw Error('変更された商品は送信していません。');
-          if (await sendOne(url,row,batch,i,plan.length,refresh)) { n++;selected.delete(id); }
-        } catch(e) { problem=e.message||'受付に失敗しました。'; }
-        finally { activeUploads.delete(id); }
-        paint();
-        if (navigator.onLine===false) {problem='オフラインのため残りは未送信です。';break;}
+      report('送信中です。画面を閉じないでください。','loading');
+      if (await sendOne(url,savedRecord,batch,0,1,refresh)) {
+        report('受付済み。画面を閉じられます。','success');
+      } else {
+        report(byId(id)?.message || '受付状況を確認してください。');
       }
-      if (n===plan.length) report(n+'件受付済み。画面を閉じられます。','success');
-      else report('受付済み '+n+' / '+plan.length+'件。'+(problem||'残りは「このアプリに保存した商品」で確認してください。'));
     } catch(e) { fail(e); }
     finally {
       activeUploads.clear();uploading=false;
@@ -493,7 +440,7 @@ globalThis.MercariPrep = (() => {
     if (loading || isProductInputLocked_() || productSwitchInProgress_)return;
     if (pending()) return saveCurrentAsTemporaryDraft_({resetAfter:true}).catch(fail);
     if (protectedItem(activeTemporaryDraftId) || saved(displayed())) return checkOne(activeTemporaryDraftId).catch(fail);
-    return begin([],{single:true});
+    return begin();
   }
   function schedulePoll(ms=5000, lane) {
     if (!lane) {
@@ -995,19 +942,12 @@ globalThis.MercariPrep = (() => {
     if(initialized)return;
     initialized=true;
     buttons();
-    el('prep-select').onclick=()=>{
-      const eligible=temporaryDrafts.filter(canPick);
-      if (eligible.every(r=>selected.has(r.id)))selected.clear();
-      else for(const r of eligible)selected.add(r.id);
-      paint();
-    };
     el('prep-review').onclick=()=>{onlyReview=!onlyReview;paint();};
-    el('prep-batch').onclick=handle(()=>begin([...selected].filter(id=>temporaryDrafts.some(r=>r.id===id&&canPick(r)))));
     el('prep-next').onclick=handle(()=>openNext(false));
     el('prep-check').onclick=handle(()=>checkOne(activeTemporaryDraftId));
     el('prep-background').onchange=()=>{
       if(el('prep-prompt'))el('prep-prompt').hidden=!el('prep-background').checked;
-      scheduleSave();updatePick();
+      scheduleSave();
     };
     for(const name of ['prep-prompt','prep-remark']) {
       const field=el(name);
@@ -1021,7 +961,7 @@ globalThis.MercariPrep = (() => {
       if(el('prep-cover')?.querySelector?.('.prep-cover-tools:not([hidden])'))return;
       if (editor?.needsTextReview()) return;
       if (!confirm('背景を作り直しますか？'))return;
-      return begin([],{single:true,refresh:true});
+      return begin({refresh:true});
     });
     const wake=handle(async()=>{
       if(document.hidden) {

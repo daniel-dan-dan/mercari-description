@@ -40,10 +40,14 @@ const item=(n,name,row=n)=>({inventoryUuid:`inv_550e8400-e29b-41d4-a716-${String
  vm.runInContext('handleInventoryCandidateSelection_(choice);',c);
  assert.equal(c.document.getElementById('inventory-uuid-input').value,older.inventoryUuid);
  assert.match(nodes.get('inventory-selected-summary').innerHTML,/BURBERRY LONDON ダウンコート/);
+ assert.equal(nodes.get('inventory-link-caption').textContent,older.productName);
+ assert.equal(nodes.get('inventory-details').open,false);
  vm.runInContext('clearInventorySelection_();',c);assert.equal(c.document.getElementById('inventory-uuid-input').value,'');assert.equal(nodes.get('inventory-candidate-status').textContent,'');
  // Failed lookup stays visible and can be retried; does not select a guess.
  c.mock=async()=>({ok:false,error:'offline'});vm.runInContext('fetchWithTimeout=mock;',c);
  await assert.rejects(h.loadInventorySuggestions_({force:true}));assert.match(nodes.get('inventory-candidate-list').innerHTML,/再試行/);
+ assert.equal(nodes.get('inventory-lookup-error').hidden,false);
+ assert.match(nodes.get('inventory-lookup-error').textContent,/再試行/);
  assert.equal(nodes.get('inventory-suggest-btn').disabled,false);
  assert.equal(nodes.get('inventory-uuid-input').value,'');
  // A late response from product A may cache data, never publish it for B.

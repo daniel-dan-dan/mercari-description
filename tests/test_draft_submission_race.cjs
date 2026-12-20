@@ -22,7 +22,6 @@ function harness() {
     syncDescriptionProductNameFromTitle_ = () => {};
     updateDraftChecklist = () => ({ ok: true, items: [] });
     getInventoryReferenceState_ = () => ({ uuid: el('inventory-uuid-input').value });
-    updateTemporarySaveButton_ = () => {};
     updateGenerateButton = () => {};
     getTemporaryDraft_ = async () => { throw new Error('must not read another product while saving'); };
     attachJobWaitCancel_ = () => ({ signal: undefined, cleanup() {} });

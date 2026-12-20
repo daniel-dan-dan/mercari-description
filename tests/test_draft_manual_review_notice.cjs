@@ -42,7 +42,6 @@ function harness({ route, linked, manualReviewFields = ['brand'], manualCategory
     syncDescriptionProductNameFromTitle_ = () => {};
     updateDraftChecklist = () => ({ ok: true, items: [] });
     getInventoryReferenceState_ = () => ({ uuid: el('inventory-uuid-input').value });
-    updateTemporarySaveButton_ = () => {};
     updateGenerateButton = () => {};
     attachJobWaitCancel_ = () => ({ cleanup() {} });
     getMercariServiceUrl = async () => 'https://fixture.trycloudflare.com';

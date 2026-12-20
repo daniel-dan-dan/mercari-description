@@ -853,15 +853,35 @@ function showScreen(id) {
   updateListingWorkflow_();
 }
 
+const completionTimers_ = new WeakMap();
+function cancelCompletionTimer_(node) {
+  if (!completionTimers_.has(node)) return;
+  clearTimeout(completionTimers_.get(node));
+  completionTimers_.delete(node);
+}
+
 function showStatus(target, msg, kind) {
   const node = el(target);
+  cancelCompletionTimer_(node);
   node.hidden = false;
   node.className = 'status ' + (kind || '');
   node.textContent = msg;
+  // Only transient confirmations expire. Never dismiss warnings or receipts.
+  if (kind === 'success' && ['status', 'temporary-draft-status', 'prep-report'].includes(target)) {
+    const timer = setTimeout(() => {
+      if (completionTimers_.get(node) !== timer) return;
+      completionTimers_.delete(node);
+      if (node.className === 'status success' && node.textContent === msg) node.hidden = true;
+    }, 4000);
+    completionTimers_.set(node, timer);
+    timer?.unref?.();
+  }
 }
 
 function hideStatus(target) {
-  el(target).hidden = true;
+  const node = el(target);
+  cancelCompletionTimer_(node);
+  node.hidden = true;
 }
 
 function updatePhotoSummary() {
@@ -882,28 +902,6 @@ function updatePhotoSummary() {
 
 function hasTemporarySaveMinimum_() {
   return uploadedImages.length > 0 && !!el('category')?.value;
-}
-
-function updateTemporarySaveButton_() {
-  const button = el('temporary-save-btn');
-  const note = el('temporary-save-note');
-  if (!button || !note) return;
-  const hasPhotos = uploadedImages.length > 0;
-  const hasCategory = !!el('category')?.value;
-  const ready = hasPhotos && hasCategory;
-  button.disabled = !ready || descriptionGenerationInProgress || photoProcessingInProgress || draftSaveInProgress || temporarySaveInProgress;
-  button.textContent = temporarySaveInProgress ? 'このアプリに一時保存中…' : 'このアプリに一時保存';
-  if (!hasPhotos && !hasCategory) {
-    note.textContent = '写真を追加し、カテゴリを選ぶとこのアプリに一時保存できます。';
-  } else if (!hasPhotos) {
-    note.textContent = '写真を1枚以上追加してください。';
-  } else if (!hasCategory) {
-    note.textContent = 'カテゴリを選択してください。';
-  } else {
-    note.textContent = '';
-  }
-  note.hidden = ready;
-  note.classList.toggle('ready', ready);
 }
 
 function isProductInputLocked_() {
@@ -985,9 +983,7 @@ function setTemporarySaveLock_(locked) {
   updateListingWorkflow_();
   if (!locked) {
     updateGenerateButton();
-    updateTemporarySaveButton_();
-    // The first saved item can make "select all" available while the form is
-    // locked. Recheck the current list after restoring the old disabled flags.
+    // Refresh saved-item controls after releasing the form lock.
     globalThis.MercariPrep?.decorate?.();
     globalThis.MercariPrep?.resume();
   }
@@ -1030,7 +1026,6 @@ function setDescriptionGenerationLock_(locked) {
   updateListingWorkflow_();
   if (!locked) {
     updateGenerateButton();
-    updateTemporarySaveButton_();
   }
 }
 
@@ -1057,7 +1052,6 @@ function setPhotoProcessingLock_(locked) {
   updateListingWorkflow_();
   if (!locked) {
     updateGenerateButton();
-    updateTemporarySaveButton_();
   }
 }
 
@@ -1086,7 +1080,7 @@ function setDraftSubmissionLock_(locked) {
     }
   });
   el('description-panel')?.classList.toggle('draft-saving', locked);
-  if (!locked) { updateGenerateButton(); updateTemporarySaveButton_(); }
+  if (!locked) updateGenerateButton();
 }
 
 // ----- 出品準備の進行状況と、既存操作への案内 -----
@@ -1270,12 +1264,6 @@ async function init() {
     updateSizeSuggestion();
     scheduleSave();
   });
-  el('temporary-save-btn').addEventListener('click', () => {
-    saveCurrentAsTemporaryDraft_({ resetAfter: true }).catch(error => {
-      console.error('一時保存失敗:', error);
-      showTemporaryDraftError_(error);
-    });
-  });
   el('temporary-draft-list').addEventListener('click', handleTemporaryDraftAction_);
   el('generate-btn').addEventListener('click', generateDescription);
   el('retry-btn').addEventListener('click', retryGeneration);
@@ -1423,7 +1411,6 @@ async function init() {
   if (serviceUrl && authToken) refreshListingStyleStatusFromMac({ silent: true }).catch(() => {});
   // Price changes are managed exclusively in Price Desk.
   updateGenerateButton();
-  updateTemporarySaveButton_();
   inventoryHubReady_ = true;
   globalThis.MercariPrep?.init();
   if (el('inventory-hub-open')) el('inventory-hub-open').disabled = isProductInputLocked_();
@@ -2855,7 +2842,6 @@ function updateGenerateButton() {
     note.hidden = !note.textContent;
   }
   updatePhotoSummary();
-  updateTemporarySaveButton_();
   updateListingWorkflow_();
 }
 
@@ -3486,6 +3472,9 @@ function updateInventoryLinkNote_() {
   const clearButton = el('inventory-clear-btn');
   if (!note) return getInventoryReferenceState_();
   const state = getInventoryReferenceState_();
+  const caption = el('inventory-link-caption');
+  if (caption) caption.textContent = state.empty ? '未選択'
+    : !state.valid ? '要確認' : (state.label || '選択済み');
   const startedNote = el('inventory-started-note');
   if (startedNote) {
     startedNote.hidden = state.empty || !state.valid;
@@ -4384,9 +4373,19 @@ function rankInventoryCandidates_(items, context = {}) {
   return { suggested: suggested.map(row => row.item), reasons: Object.fromEntries(suggested.map(row => [row.item.inventoryUuid, row.reasons])), latest: latest.map(row => row.item).filter(item => !ids.has(item.inventoryUuid)) };
 }
 
+let inventoryListError_ = '';
+function updateInventoryLookupNotice_() {
+  const notice = el('inventory-lookup-error');
+  if (!notice) return;
+  const failed = inventorySuggestionState === 'failed';
+  notice.textContent = inventoryListError_ || (failed ? inventorySuggestionMessage_(inventoryMatchContext_()) : '');
+  notice.hidden = !notice.textContent;
+}
+
 function renderInventoryCandidates_(items) {
   const list = el('inventory-candidate-list');
   if (!list) return;
+  updateInventoryLookupNotice_();
   const context = inventoryMatchContext_();
   const rows = Array.isArray(items) ? items : [];
   const extras = inventorySuggestionContextKey === JSON.stringify(context) ? inventorySuggestionRows : [];
@@ -4536,6 +4535,7 @@ async function fetchInventoryCandidates_(query, { force = false } = {}) {
 async function loadInventoryCandidates_({ force = false } = {}) {
   const panel = el('inventory-candidate-panel');
   const status = el('inventory-candidate-status');
+  inventoryListError_ = '';
   const query = String(el('inventory-search-input')?.value || '').trim();
   const current = () => query === String(el('inventory-search-input')?.value || '').trim();
   if (panel) panel.hidden = false;
@@ -4553,7 +4553,11 @@ async function loadInventoryCandidates_({ force = false } = {}) {
     }
     return items;
   } catch (error) {
-    if (current() && status) status.textContent = inventoryCandidateFailureMessage_(error, !!cached);
+    if (current() && status) {
+      status.textContent = inventoryCandidateFailureMessage_(error, !!cached);
+      inventoryListError_ = status.textContent;
+      updateInventoryLookupNotice_();
+    }
     throw error;
   }
 }
@@ -4576,7 +4580,12 @@ function handleInventoryCandidateSelection_(event) {
     showReference: false,
   });
   const status = el('inventory-candidate-status');
-  if (status) status.textContent = `「${name}」を選択しました`;
+  if (status) status.textContent = '';
+  const details = el('inventory-details');
+  if (details) {
+    details.open = false;
+    details.querySelector?.('summary')?.focus?.({preventScroll:true});
+  }
   el('inventory-candidate-panel').hidden = false;
 }
 
@@ -5818,8 +5827,13 @@ function renderResultMetadata_(data = {}) {
     const actual = uploadedImages.indexOf(analysed[i]);
     return [(actual < 0 ? i + 1 : actual + 1) + '枚目：' + note];
   });
+  const alert = el('photo-review-alert');
+  if (alert) {
+    alert.hidden = !unclear.length;
+    alert.textContent = unclear.length ? '要確認の写真（' + unclear.length + '枚）' : '';
+  }
   if (unclear.length) {
-    node.innerHTML += '<details><summary>要確認の写真（' + unclear.length + '枚）</summary><ul>'
+    node.innerHTML += '<details id="result-photo-warnings"><summary>要確認の写真（' + unclear.length + '枚）</summary><ul>'
       + unclear.map(note => '<li>' + escapeHtml(note) + '</li>').join('') + '</ul></details>';
   }
 }
@@ -7253,7 +7267,6 @@ async function refreshTemporaryDrafts_({ recoverInterrupted = false } = {}) {
   }
   renderTemporaryDrafts_();
   globalThis.MercariPrep?.resume();
-  updateTemporarySaveButton_();
   return rows;
 }
 
@@ -7303,11 +7316,11 @@ async function saveCurrentAsTemporaryDraft_({
 } = {}) {
   if (draftSaveInProgress || temporarySaveInProgress || (productSwitchInProgress_ && !duringProductSwitch)) return null;
   if (photoProcessingInProgress) {
-    showStatus('temporary-draft-status', '写真の処理が完了してからこのアプリに一時保存してください。', 'warn');
+    showStatus('temporary-draft-status', '写真の処理が完了してからもう一度お試しください。', 'warn');
     return null;
   }
   if (descriptionGenerationInProgress) {
-    showStatus('temporary-draft-status', 'AI生成中は商品を切り替えられません。生成完了後にこのアプリに一時保存してください。', 'warn');
+    showStatus('temporary-draft-status', 'AI生成中は商品を切り替えられません。生成完了後にもう一度お試しください。', 'warn');
     return null;
   }
   if (!hasMeaningfulCurrentInput_()) return null;
@@ -7727,6 +7740,15 @@ async function clearCurrentProduct_({ clearSession = true, scroll = false, compl
   if (draftSaveInProgress) throw new Error('メルカリへの保存中は入力を消去できません');
   if (temporarySaveInProgress && !completingTemporarySave) throw new Error('このアプリへの保存中は入力を消去できません');
   lastTrayCommit_ = null;
+  for (const id of ['save-details', 'inventory-details']) {
+    const fold = el(id);
+    if (fold) fold.open = false;
+  }
+  inventoryListError_ = '';
+  for (const id of ['photo-review-alert','inventory-lookup-error']) {
+    const notice = el(id);
+    if (notice) notice.hidden = true;
+  }
   photoProcessingOperationId += 1;
   if (_saveTimer) {
     clearTimeout(_saveTimer);
@@ -7780,7 +7802,6 @@ async function clearCurrentProduct_({ clearSession = true, scroll = false, compl
   updateDraftChecklist();
   updateSizeSuggestion();
   updatePhotoSummary();
-  updateTemporarySaveButton_();
   renderTemporaryDrafts_();
   if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
 }

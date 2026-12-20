@@ -3644,45 +3644,6 @@ select {
   margin: 10px 14px 14px;
 }
 
-.temporary-save-action {
-  margin: 0 14px 14px;
-  padding: 13px;
-  border: 1px solid #c7e7d6;
-  border-radius: 14px;
-  background:
-    linear-gradient(135deg, rgba(233, 249, 241, .96) 0%, rgba(248, 253, 250, .98) 100%);
-}
-
-.btn.temporary-save-btn {
-  border: 0;
-  background: linear-gradient(180deg, #199460 0%, #11794f 100%);
-  color: #fff;
-  box-shadow: 0 10px 20px -14px rgba(15, 118, 80, .9);
-}
-
-.btn.temporary-save-btn:hover {
-  background: linear-gradient(180deg, #168756 0%, #0f7048 100%);
-}
-
-.btn.temporary-save-btn:disabled {
-  border: 1px solid #d8dfdb;
-  background: #e9ecea;
-  color: #8b958f;
-  box-shadow: none;
-}
-
-.temporary-save-action .note {
-  margin: 8px 2px 0;
-  color: #61756c;
-  line-height: 1.45;
-  text-align: center;
-}
-
-.temporary-save-action .note.ready {
-  color: #176b49;
-  font-weight: 750;
-}
-
 @media (max-width: 480px) {
   .temporary-draft-stage > summary {
     grid-template-columns: 34px minmax(0, 1fr) auto;
@@ -3713,10 +3674,6 @@ select {
     max-width: 220px;
   }
 
-  .temporary-save-action {
-    margin-right: 10px;
-    margin-left: 10px;
-  }
 }
 /* Safety review: long receipt IDs must not widen mobile layouts. */
 .safety-review-card { border-top: 1px solid var(--border, #ddd); padding: 12px 0; overflow-wrap: anywhere; }
@@ -3829,6 +3786,34 @@ button.draft-check-item { display: grid; grid-template-columns: 24px minmax(0, 1
 .draft-check-edit { font-size: 12px; font-weight: 700; align-self: center; }
 .draft-check-completed .draft-check-item { margin: 5px 0; background: #f7faf8; border-color: #e1e8e3; }
 #draft-check-card { margin-bottom: 16px; }
+.listing-fold > summary {
+  min-height: 44px;
+  padding: 11px 0;
+  cursor: pointer;
+  list-style: none;
+  color: #5a4851;
+  font-weight: 700;
+  font-size: 14px;
+}
+.listing-fold > summary::-webkit-details-marker { display: none; }
+#save-details { margin: 0 0 10px; }
+#inventory-details { padding-top: 4px; }
+#inventory-details > summary { display: flex; align-items: center; }
+#inventory-link-caption {
+  flex: 1;
+  text-align: right;
+  overflow-wrap: anywhere;
+  margin-left: 12px;
+  font-size: 13px;
+  color: #70616a;
+  font-weight: 500;
+}
+#inventory-details[open] #inventory-link-caption,
+#inventory-details[open] ~ #inventory-lookup-error,
+#m-brand:not(:focus) + #brand-hint,
+#photo-review-alert:has(~ #save-details[open]),
+#photo-review-alert:has(~ #save-details #result-meta[hidden]) { display:none; }
+#result-section { scroll-margin-top: 78px; }
 #result-text { font-size: 16px; }
 .photo-count-pill { white-space: nowrap; }
 .photo-step-heading {

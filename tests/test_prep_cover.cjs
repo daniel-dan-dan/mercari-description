@@ -92,7 +92,12 @@ function open(options={}) {
   const [background,text,reset] = choices.children;
   const field = part('field'), input = field.children[0], feedback = part('feedback');
   const type = value => { input.value = value; input.handlers.input(); };
-  return {...controller,canvas,background,text,reset,status,apply,styles,swatches,field,input,feedback,type};
+  const toggle = part('toggle');
+  const ready = controller.ready.then(ok=>{
+    if (ok && !options.collapsed && toggle.attrs['aria-expanded']==='false') toggle.click();
+    return ok;
+  });
+  return {...controller,ready,toggle,canvas,background,text,reset,status,apply,styles,swatches,field,input,feedback,type};
 }
 module.exports = {ctx, open, cutout, container, committed, photo, tick};
 if (require.main === module) (async () => {
@@ -104,6 +109,17 @@ if (require.main === module) (async () => {
   assert.equal(label(null,'AB-123'),'AB-123');
   assert.equal(original(photo),photo);
 
+  const folded = open({collapsed:true,backgroundBlob:null});
+  await folded.ready;
+  assert.equal(folded.toggle.attrs['aria-expanded'],'false');
+  assert.ok(folded.field.hidden && folded.styles.hidden && !folded.canvas.hidden);
+  assert.ok(!folded.apply.hidden,'unaccepted preview still has a manual action');
+  folded.toggle.click();
+  folded.type('修正した型番');
+  folded.toggle.click();
+  assert.ok(folded.field.hidden && folded.apply.hidden && folded.needsTextReview());
+  assert.equal(folded.input.value,'修正した型番');
+  assert.equal(folded.toggle.attrs['aria-expanded'],'true');
   const session = open();
   assert.equal(session.apply.disabled,true);
   await session.ready;
@@ -129,6 +145,11 @@ if (require.main === module) (async () => {
   assert.equal(original(chosen),photo);
   assert.equal(JSON.stringify(photo),originalCopy);
   const restored = hydrate(compact(chosen));
+  const accepted = open({collapsed:true,photo:restored,backgroundBlob:null});
+  await accepted.ready;
+  assert.ok(accepted.apply.hidden && accepted.field.hidden);
+  accepted.toggle.click();
+  assert.equal(accepted.input.value,chosen.textOverlay.text);
   assert.equal(original(restored).originalBase64HQ,photo.originalBase64HQ);
   assert.equal(original(restored).base64HQ,photo.base64HQ);
   assert.equal(restored.textOverlay.text,chosen.textOverlay.text);
@@ -261,6 +282,8 @@ if (require.main === module) (async () => {
     assert.equal(await auto.applyForDraft(()=>true),true);
     assert.equal(applied.length,0);
     auto.type('日本製\nAB-456');
+    auto.toggle.click();
+    assert.equal(auto.field.hidden,true);
     assert.equal(await auto.applyForDraft(()=>false),false,'input changed during rendering');
     assert.equal(applied.length,0);
     const first=auto.applyForDraft(()=>true);
@@ -314,6 +337,7 @@ if (require.main === module) (async () => {
   const delayed = open();
   for (let i=0; i<10 && !resolving; i++) await tick();
   assert.ok(resolving);
+  delayed.toggle.click();
   delayed.type('修正中');
   const delayedSave=delayed.applyForDraft(()=>true);
   resolving();

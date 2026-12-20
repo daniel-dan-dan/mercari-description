@@ -1,24 +1,22 @@
 .prep-scene input.prep-place { flex:1 1 156px; min-width:0; width:100%; padding:9px 10px; min-height:42px; border-radius:12px; font-size:16px; }
 .prep-scene #prep-again { width:auto; flex:1 0 auto; min-height:42px; }
 #prep-preview:has(.prep-cover-preview.repairing) .prep-scene { display:none; }
-.prep-row, .prep-option, .prep-pick {
+.prep-row, .prep-option {
   display:flex; align-items:center; gap:8px; flex-wrap:wrap;
 }
-#prep-tools, #prep-preview, #prep-photo-choice {
+#prep-preview, #prep-photo-choice {
   padding:12px; border:1px solid #e6dadd; border-radius:14px; margin:10px 0;
   background:#fff; min-width:0;
 }
 #prep-progress { background:#fff; border:1px solid #e0dedf; padding:8px 12px; border-radius:12px; margin-bottom:10px; }
 #prep-counts { font-size:13px; line-height:1.65; flex:1 1 150px; }
 #prep-review[aria-pressed="true"], #prep-next { color:#08634b; background:#eefff6; border-color:#90ceaf; }
-#prep-batch { width:100%; min-height:44px; }
+#prep-review { margin: 0 0 8px; }
 #prep-cover-note { margin:8px 0; font-size:13px; }
 #prep-current { margin:0 0 7px; font-size:13px; color:#166349; font-weight:600; line-height:1.55; }
 #prep-current[data-warn="true"], .prep-check-note { color:#8a4110; }
-.prep-option, .prep-pick { margin:6px 0; font-size:14px; font-weight:600; min-height:40px; }
-.prep-option input, .prep-pick input, #prep-photo-choice input { width:20px; height:20px; accent-color:#118654; flex-shrink:0; margin:0; }
-.temporary-draft-card .prep-pick { font-size:13px; min-height:36px; margin:0; }
-.temporary-draft-card:has(.prep-pick input:checked) { border-color:#159261; background:#f3fcf7; }
+.prep-option { margin:6px 0; font-size:14px; font-weight:600; min-height:40px; }
+.prep-option input, #prep-photo-choice input { width:20px; height:20px; accent-color:#118654; flex-shrink:0; margin:0; }
 .temporary-draft-actions { flex-wrap:wrap; }
 .temporary-draft-actions .btn.small { min-height:38px; }
 #prep-photo-choice div { display:grid; grid-template-columns:repeat(auto-fit,minmax(60px,1fr)); gap:10px; }

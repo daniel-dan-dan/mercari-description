@@ -22,6 +22,27 @@ ctx.window = ctx; ctx.globalThis = ctx; ctx.matchMedia = () => ({ matches: false
 vm.createContext(ctx);
 vm.runInContext(['catalog-data.js', 'app.js'].map(f => fs.readFileSync(f, 'utf8')).join('\n'), ctx);
 const hooks = ctx.MercariAppTestHooks;
+// An older completion timer must not hide a subsequent error or confirmation.
+const notice = node('temporary-draft-status');
+const timers = [];
+const nativeTimeout = ctx.setTimeout;
+ctx.setTimeout = (fn,ms)=>{timers.push({fn,ms});return timers.length;};
+ctx.showStatus(notice.id,'保存完了','success');
+assert.equal(timers[0].ms,4000);
+ctx.showStatus(notice.id,'入力を確認してください','warn');
+timers[0].fn();
+assert.equal(notice.hidden,false);
+ctx.showStatus(notice.id,'保存完了','success');
+timers[1].fn();
+assert.equal(notice.hidden,true);
+ctx.showStatus(notice.id,'失敗','error');
+assert.equal(notice.hidden,false);
+assert.equal(timers.length,2);
+ctx.setTimeout=nativeTimeout;
+const folds=fs.readFileSync('index.html','utf8');
+assert.match(folds,/id="save-details"[^>]*>\s*<summary>保存前の確認・詳細<\/summary>[\s\S]*?id="draft-checklist"[\s\S]*?id="result-meta"/);
+assert.match(folds,/id="inventory-details"[^>]*>\s*<summary>在庫連携[\s\S]*?id="inventory-search-input"/);
+assert.ok(folds.indexOf('id="official-draft-advice"') < folds.indexOf('id="save-details"'));
 const missing = [{ ok: false, label: '価格を入力', shortLabel: '価格', target: 'price-input' },
   { ok: false, label: 'サイズを確認', shortLabel: 'サイズ', target: 'm-size' },
   { ok: true, label: '写真1枚' }, { ok: true, kind: 'neutral', label: '在庫選択は任意' }];
