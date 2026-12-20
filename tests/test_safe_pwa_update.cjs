@@ -41,12 +41,12 @@ const tick=()=>new Promise(setImmediate);
  for(const version of [null,'v20260920m','v20260920l','unknown']) {
   const h=fixture(version);await tick();assert.equal(h.note,undefined,`no false update for ${version}`);assert.equal(h.updates,1);
  }
- const h=fixture('v20260920r');await tick();assert.match(h.note.children[0].textContent,/v20260920r/);assert.equal(h.inserted,1);
+ const h=fixture('v20260920r');await tick();assert.equal(h.note.dataset.version,'v20260920r');assert.equal(h.note.children[0].textContent,'アプリを更新できます。');assert.equal(h.inserted,1);
  h.windowEvents.pageshow();await tick();assert.equal(h.inserted,1);
  h.registration.waiting=null;h.events.controllerchange();await tick();assert.equal(h.note,undefined,'notice clears after activation');
  h.registration.installing=h.worker('v20260921a');h.registration.installing.state='installing';h.registrationEvents.updatefound();
  h.registration.waiting=h.registration.installing;h.registration.waiting.state='installed';h.registration.waiting.listeners.statechange();
- await tick();assert.match(h.note.children[0].textContent,/v20260921a/);
+ await tick();assert.equal(h.note.dataset.version,'v20260921a');assert.equal(h.note.children[0].textContent,'アプリを更新できます。');
  const [hint,button]=h.note.children;
  h.setPublishedVersion('v20260920m');
  await button.click();
@@ -68,7 +68,7 @@ const tick=()=>new Promise(setImmediate);
  active.control.controller=active.worker('v20260921a');
  active.control.controller.state='activated';
  active.events.controllerchange();await tick();
- assert.match(active.note.children[0].textContent,/v20260921a/);
+ assert.equal(active.note.dataset.version,'v20260921a');assert.equal(active.note.children[0].textContent,'アプリを更新できます。');
  const listeners={};vm.runInNewContext(sw,{self:{addEventListener:(name,fn)=>listeners[name]=fn}});
  let reply;listeners.message({data:{type:'GET_APP_VERSION'},ports:[{postMessage:data=>reply=data}]});assert.equal(reply.version,fs.readFileSync('public-config.js','utf8').match(/version: '([^']+)'/)[1]);
  console.log('PASS update notice: fixed URL, release handshake, same/older/new release, activation, redundant worker and stale response; no forced reload');

@@ -3,7 +3,7 @@
 (() => {
   if (window.lucide) window.lucide.createIcons();
   if (!('serviceWorker' in navigator)) return;
-  const version = globalThis.MercariPublicConfig?.version || 'v20261220j';
+  const version = globalThis.MercariPublicConfig?.version || 'v20261221a';
   function releaseNumber(value) {
     const match = /^v(\d{8})([a-z]+)$/.exec(String(value || ''));
     return match ? [Number(match[1]), [...match[2]].reduce((n, c) => n * 26 + c.charCodeAt(0) - 96, 0)] : null;
@@ -48,7 +48,7 @@
     note.dataset.version = target;
     const hint = document.createElement('span');
     hint.setAttribute('role', 'status');
-    hint.textContent = `新しい版（${target}）を利用できます。`;
+    hint.textContent = 'アプリを更新できます。';
     const button = document.createElement('button');
     button.className = 'btn small';
     button.type = 'button';

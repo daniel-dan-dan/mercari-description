@@ -166,7 +166,7 @@ globalThis.MercariPrep = (() => {
     check.textContent = j?.conflict ? '編集内容を残す' : j?.draftStatus==='needs_review' ? '下書きを確認' : '受付状況を確認';
     if (pending()) {
       g.hidden=false;d.hidden=true;
-      g.textContent = '生成中・次の商品へ';
+      g.textContent = '次の商品を準備する';
       g.disabled=busy;
       el('generate-note').hidden=true;
     }
@@ -203,7 +203,8 @@ globalThis.MercariPrep = (() => {
     el('prep-progress').hidden=!active.length || !readyRows.some(r=>r.id!==activeTemporaryDraftId);
     el('prep-next').hidden=!readyRows.some(r=>r.id!==activeTemporaryDraftId);
     const generatedCount=generatedLabel+' '+readyRows.length+'件';
-    el('prep-counts').textContent=generatedCount;
+    const counts=el('prep-counts');
+    if (counts.textContent!==generatedCount) counts.textContent=generatedCount;
     el('temporary-draft-summary').hidden=!active.length;
     if (active.length) el('temporary-draft-summary').textContent=[
       ...activitySummary(active),
@@ -234,7 +235,7 @@ globalThis.MercariPrep = (() => {
       const gen=card.querySelector('[data-temporary-action="generate"]');
       if (gen) gen.hidden=uploading || !canGenerateItem(r);
       const open=card.querySelector('[data-temporary-action="open"]');
-      if (ready(r) && !open.disabled) open.textContent='結果を開く';
+      if (ready(r) && !open.disabled) open.textContent='商品を開く';
       card.querySelector('[data-temporary-action="delete"]').disabled=protectedItem(id);
       if (!j) continue;
       const badge=card.querySelector('.temporary-draft-badge');
@@ -447,7 +448,7 @@ globalThis.MercariPrep = (() => {
       const url=await service();
       report('送信中です。画面を閉じないでください。','loading');
       if (await sendOne(url,savedRecord,batch,0,1,refresh)) {
-        report('受付済み。画面を閉じられます。','success');
+        report('画面を閉じても生成は続きます','success');
       } else {
         report(byId(id)?.message || '受付状況を確認してください。');
       }
@@ -459,7 +460,7 @@ globalThis.MercariPrep = (() => {
   }
   async function generate() {
     if (loading || isProductInputLocked_() || productSwitchInProgress_)return;
-    if (pending()) return saveCurrentAsTemporaryDraft_({resetAfter:true}).catch(fail);
+    if (pending()) return saveCurrentAsTemporaryDraft_({resetAfter:true,quietSuccess:true}).catch(fail);
     if (protectedItem(activeTemporaryDraftId) || saved(displayed())) return checkOne(activeTemporaryDraftId).catch(fail);
     return begin();
   }

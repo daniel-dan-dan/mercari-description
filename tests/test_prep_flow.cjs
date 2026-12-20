@@ -104,6 +104,12 @@ assert.equal(photos[0].base64,'original');
 assert.equal(p.copyOf(state),p.copyOf({...state,price:4000}));
 assert.notEqual(p.copyOf(state),p.copyOf({...state,result:'手入力'}));
 const design=['index.html','app.js','prep-flow.js','prep-cover.js','prep-voice.js'].map(file=>fs.readFileSync(file,'utf8')).join('\n');
+const prepSource=fs.readFileSync('prep-flow.js','utf8');
+assert.match(prepSource,/次の商品を準備する/);
+assert.match(prepSource,/商品を開く/);
+assert.match(prepSource,/画面を閉じても生成は続きます/);
+assert.doesNotMatch(prepSource,/生成中・次の商品へ|結果を開く|受付済み。画面を閉じられます/);
+assert.match(prepSource,/saveCurrentAsTemporaryDraft_\(\{\s*resetAfter:\s*true,\s*quietSuccess:\s*true/);
 assert.doesNotMatch(design,/有料|概算額|概算料金|推定料金|API料金|prep-estimate|約\s*[\d.]+円/);
 assert.match(design,/1枚目にAI背景<\/label>/);
 (async()=>{

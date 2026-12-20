@@ -9,7 +9,7 @@
   background:#fff; min-width:0;
 }
 #prep-progress { background:#fff; border:1px solid #e0dedf; padding:8px 12px; border-radius:12px; margin-bottom:10px; }
-#prep-counts { font-size:13px; line-height:1.65; flex:1 1 150px; }
+#prep-next { width:100%; }
 #prep-review[aria-pressed="true"], #prep-next { color:#08634b; background:#eefff6; border-color:#90ceaf; }
 #prep-review { margin: 0 0 8px; }
 #prep-cover-note { margin:8px 0; font-size:13px; }

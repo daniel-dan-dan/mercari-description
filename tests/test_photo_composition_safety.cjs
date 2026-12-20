@@ -58,7 +58,7 @@ function harness(count = 3) {
   const setupGrid = async (mode = 2) => {
     ctx.openGridCompose(mode); run(`gridComposeState.selected=Array.from({length:${mode}},(_,i)=>i);`);
     ctx.renderGridPreviewStep(); await tick();
-    return get('compose-actions').children.find(node => node.textContent === '➕ アプリに追加');
+    return get('compose-actions').children.find(node => node.textContent === '商品写真に追加');
   };
   const unchanged = () => {
     const actual = run('uploadedImages'); assert.equal(actual.length, photos.length);
@@ -144,9 +144,9 @@ function harness(count = 3) {
     await apply.handlers.click(); assert.equal(h.pending.length, 1); h.ctx.closeImageCompose(); h.pending[0].resolve(image('cancelled'));
     await first; h.unchanged(); cases++; }
   { const h = harness(3); h.ctx.MercariPublicConfig = { version: 'v-test-current' };
-    h.ctx.openImageCompose(); assert.match(h.get('compose-title').html, /v-test-current/);
-    h.ctx.closeImageCompose(); assert.match(h.get('compose-title').html, /v-test-current/);
-    h.ctx.openGridCompose(2); assert.match(h.get('compose-title').html, /v-test-current/); cases++; }
+    h.ctx.openImageCompose(); assert.equal(h.get('compose-title').textContent, '✂️ 切り抜き合成');
+    h.ctx.closeImageCompose(); assert.equal(h.get('compose-title').textContent, '✂️ 画像合成');
+    h.ctx.openGridCompose(2); assert.equal(h.get('compose-title').textContent, '📐 2枚合成'); cases++; }
   { const h = harness(3), listeners = new Set();
     h.ctx.addEventListener = (type, fn) => { if (type === 'mouseup') listeners.add(fn); };
     h.ctx.removeEventListener = (type, fn) => { if (type === 'mouseup') listeners.delete(fn); };

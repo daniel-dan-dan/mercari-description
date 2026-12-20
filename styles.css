@@ -477,6 +477,8 @@ textarea.streaming {
   margin-top: 14px;
 }
 .button-row .btn { flex: 1; }
+#compose-actions { flex-wrap: wrap; }
+#compose-actions .btn { flex: 1 0 auto; padding-inline: 10px; }
 
 .result-actions {
   display: flex;
@@ -2782,15 +2784,6 @@ a:hover { color: #ff4757; border-bottom-color: #ff6b7e; }
   white-space: nowrap;
 }
 
-.ver-tag {
-  display: inline-block;
-  margin-left: 6px;
-  font-size: 10px;
-  color: #999;
-  font-weight: 400;
-  vertical-align: middle;
-}
-
 /* 形状セレクター */
 .shape-row {
   display: flex;
@@ -3456,6 +3449,7 @@ select {
   text-align: center;
 }
 
+.temporary-draft-stage[open] #temporary-draft-summary { display: none; }
 .temporary-draft-stage[open] .temporary-draft-count {
   background: #0f7650;
   color: #fff;
@@ -3717,7 +3711,7 @@ select {
 /* v20260906c: 出品準備と価格確認を、片手で読み進める画面へ */
 #main-screen { backdrop-filter: none; -webkit-backdrop-filter: none; }
 .app-heading { min-width: 0; }
-.app-version { display: block; color: #6f6568; font-size: 12px; }
+.settings-version .app-version { color: #6f6568; font-size: 12px; }
 .note.small { color: #6f6568; font-size: 13px; }
 .btn.small, .icon-btn { min-width: 44px; min-height: 44px; }
 button:focus-visible, summary:focus-visible, a:focus-visible {
@@ -3848,16 +3842,9 @@ button.draft-check-item { display: grid; grid-template-columns: 24px minmax(0, 1
 #photo-review-alert:has(~ #save-details #result-meta[hidden]) { display:none; }
 #result-section { scroll-margin-top: 78px; }
 #result-text { font-size: 16px; }
-.photo-count-pill { white-space: nowrap; }
-.photo-step-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-.photo-step-heading h2 { margin: 0; min-width: 0; }
-.photo-step-heading .photo-count-pill { flex-shrink: 0; font-size: 12px; }
+.photo-count-pill { white-space: nowrap; flex-shrink: 0; font-size: 12px; }
+.photo-step .file-label { padding-inline: 8px; flex-wrap: wrap; }
+.photo-step .preview-grid:empty { display: none; }
 #photo-limit-note { margin: 0 0 12px; font-size: 13px; color: var(--brand-dark); }
 
 .markdown-recommendation-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; border: 0; overflow: visible; }
@@ -3943,7 +3930,6 @@ button.draft-check-item { display: grid; grid-template-columns: 24px minmax(0, 1
   #main-screen { padding-top: 10px; }
   #main-screen > header { margin-bottom: 4px; padding-block: 6px; }
   .app-heading { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 7px; }
-  .app-version { font-size: 11px; }
   .app-tabs { margin-bottom: 8px; }
   .temporary-draft-stage { margin-bottom: 8px; }
   .temporary-draft-stage > summary { min-height: 52px; padding-block: 6px; }
@@ -3951,7 +3937,6 @@ button.draft-check-item { display: grid; grid-template-columns: 24px minmax(0, 1
   .listing-progress button { min-height: 44px; }
   .workflow-stage > summary { min-height: 44px; padding-block: 9px; }
   .photo-step { padding: 12px; }
-  .photo-step h2 { margin-bottom: 6px; }
   .photo-step > .note { margin-block: 4px 8px; }
   .photo-step .file-label { min-height: 64px; }
 }
@@ -4072,7 +4057,6 @@ button.draft-check-item { display: grid; grid-template-columns: 24px minmax(0, 1
 @media (max-width: 480px) {
   #main-screen > header .app-heading { display: block; }
   #main-screen > header h1 { font-size: clamp(16px, 4.8vw, 20px); white-space: nowrap; }
-  #main-screen > header .app-version { font-size: 10px; }
   #inventory-hub-screen { padding-inline: 14px; }
 }
 @media (max-width: 350px) {

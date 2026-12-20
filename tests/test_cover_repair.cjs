@@ -52,7 +52,9 @@ function controls(options) {
   assert.equal(ui.background.attrs['aria-pressed'],'false');
   assert.equal(ui.text.attrs['aria-pressed'],'false');
   assert.match(ui.status.textContent,/元写真/);
+  assert.equal(ui.title.textContent,'1枚目の写真');
   ui.background.click();
+  assert.equal(ui.title.textContent,'1枚目の候補');
   assert.equal(ui.canvas.text,'composite-1');
   assert.match(ui.status.textContent,/確認/);
   ui.reset.click();
@@ -63,6 +65,7 @@ function controls(options) {
 
   const mask=source.mask, at=(x,y)=>mask[y*320+x], first=mask.slice();
   ui.repair.click();
+  assert.equal(ui.title.textContent,'輪郭を直す');
   assert.equal(ui.apply.hidden,true);
   assert.equal(ui.styles.hidden,true);
   assert.ok(ui.apply.disabled && ui.undo.disabled && !ui.tools.hidden);
@@ -92,6 +95,7 @@ function controls(options) {
   ui.pointer('pointerup',65,101);
   assert.equal(at(62,101),255);
   ui.finish.click();
+  assert.equal(ui.title.textContent,'1枚目の候補');
   assert.equal(ui.canvas.text,'composite-2MakerAB-123');
   assert.ok(!ui.apply.disabled && ui.tools.hidden);
   assert.equal(ui.styles.hidden,false);
@@ -100,6 +104,7 @@ function controls(options) {
   assert.equal(ui.canvas.text,'composite-2MakerAB-123');
   assert.deepEqual([segments,preparations,renders,previews],[1,1,2,0]);
   await ui.apply.click();
+  assert.equal(ui.title.textContent,'1枚目の写真');
   assert.equal(committed.length,1);
   const chosen=committed.at(-1);
   assert.equal(chosen.textOverlay.text,'Maker\nAB-123');

@@ -108,13 +108,13 @@ const indexHtml = fs.readFileSync('index.html', 'utf8');
 });
 const prep = fs.readFileSync('prep-flow.js','utf8');
 assert.doesNotMatch(indexHtml + prep + source, /temporary-save-btn|temporary-save-note|prep-select|prep-batch|prep-pick|まとめて生成/);
-assert.match(prep, /生成中・次の商品へ/);
-assert.match(prep, /if \(pending\(\)\) return saveCurrentAsTemporaryDraft_\(\{resetAfter:true\}\)/);
+assert.match(prep, /次の商品を準備する/);
+assert.match(prep, /if \(pending\(\)\) return saveCurrentAsTemporaryDraft_\(\{resetAfter:true,\s*quietSuccess:true\}\)/);
 assert.match(source, /data-temporary-action="generate"/);
 assert.match(indexHtml, /id="draft-btn"[^>]*>メルカリに保存</);
 assert.match(indexHtml, /<strong>保存BOX<\/strong>/);
-assert.match(indexHtml, /styles\.css\?v=20261220j/);
-assert.match(indexHtml, /app\.js\?v=20261220j/);
+assert.match(indexHtml, /styles\.css\?v=20261221a/);
+assert.match(indexHtml, /app\.js\?v=20261221a/);
 
 assert.match(source, /const DB_VERSION = 2;/);
 assert.match(source, /const DB_TEMPORARY_DRAFT_STORE = 'inputDrafts';/);
@@ -145,7 +145,7 @@ assert.match(styles, /\.temporary-draft-card/);
 assert.doesNotMatch(styles, /temporary-save-action|temporary-save-btn/);
 
 const serviceWorker = fs.readFileSync('sw.js', 'utf8');
-assert.match(serviceWorker, /mercari-description-v20261220j/);
+assert.match(serviceWorker, /mercari-description-v20261221a/);
 
 console.log(JSON.stringify({
   ok: true,
@@ -154,5 +154,5 @@ console.log(JSON.stringify({
   compactPhotoFields: Object.keys(compactPhoto),
   measurementCount: hooks.temporaryDraftMeasurementCount_(compactState),
   statuses: ['incomplete', 'saved', 'failed', 'generated'],
-  version: 'v20261220j',
+  version: 'v20261221a',
 }));

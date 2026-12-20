@@ -300,7 +300,7 @@ function invalidateGeneratedResultAfterInputChange_(changedFieldLabel) {
       }
     }
     lastAiData.generation_input_fingerprint = '';
-    showStatus('status', changedFieldLabel + 'を変更しました。手直しした文章を残しています。内容を確認するか、やり直すから再生成してください。', 'warn');
+    showStatus('status', changedFieldLabel + 'を変更しました。手直しした文章を残しています。内容を確認するか、「商品名・説明文を再生成」を押してください。', 'warn');
     updateDraftChecklist();
     return true;
   }
@@ -707,7 +707,7 @@ function updateMercariCategoryPath(pendingPath = null) {
   const path = el('m-category-path');
   if (!path) return;
   if (isNonApparelProductAudience()) {
-    path.textContent = '工具などは下書き後にメルカリで詳細カテゴリを選択';
+    path.textContent = 'メルカリでカテゴリを選択';
     path.classList.add('unknown');
     return;
   }
@@ -887,6 +887,7 @@ function hideStatus(target) {
 function updatePhotoSummary() {
   const pill = el('photo-count-pill');
   if (!pill) return;
+  pill.hidden = !uploadedImages.length;
   pill.textContent = `${uploadedImages.length}枚`;
   const analysisCount = descriptionPhotos_().length;
   const limitNote = el('photo-limit-note');
@@ -1091,6 +1092,10 @@ function draftMissingSummary_(items) {
     : '保存準備ができました';
 }
 
+function onlyPriceMissing_(missing) {
+  return missing.length === 1 && missing[0].target === 'price-input';
+}
+
 function renderDraftChecklist_(items, detailsOpen = false) {
   const missing = items.filter(item => !item.ok);
   const completed = items.filter(item => item.ok);
@@ -1100,7 +1105,8 @@ function renderDraftChecklist_(items, detailsOpen = false) {
   const completedHtml = completed.map(item =>
     `<div class="draft-check-item ${item.kind || 'ok'}"><span class="draft-check-mark" aria-hidden="true">${item.kind === 'neutral' ? '—' : '✓'}</span><span>${escapeHtml(item.label)}</span></div>`
   ).join('');
-  return `<p class="draft-check-summary" role="status" aria-live="polite">${escapeHtml(draftMissingSummary_(items))}</p>${missingHtml}`
+  const summary = onlyPriceMissing_(missing) ? '' : `<p class="draft-check-summary" role="status" aria-live="polite">${escapeHtml(draftMissingSummary_(items))}</p>`;
+  return summary + missingHtml
     + (completed.length ? `<details class="draft-check-completed" ${detailsOpen ? 'open' : ''}><summary>入力済み・任意項目（${completed.length}件）</summary>${completedHtml}</details>` : '');
 }
 
@@ -1145,7 +1151,8 @@ function updateListingWorkflow_() {
   const missing = generated ? listingValidation.items.filter(item => !item.ok) : [];
   const missingLink = el('listing-missing-link');
   missingLink.hidden = !missing.length || busy;
-  missingLink.textContent = draftMissingSummary_(missing);
+  missingLink.textContent = onlyPriceMissing_(missing)
+    ? '販売価格を入力する →' : draftMissingSummary_(missing);
   missingLink.dataset.listingTarget = missing[0]?.target || 'draft-checklist';
   const hint = el('listing-action-hint');
   const hasDraftStatus = generated && !!el('draft-status') && !el('draft-status').hidden;
@@ -4650,7 +4657,7 @@ function listingStyleAgeText_(updatedAt, now = Date.now()) {
   const stamp = Date.parse(updatedAt || '');
   if (!Number.isFinite(stamp) || stamp > now) return '取得日時を確認できません。必要に応じて文体を更新してください。';
   const days = Math.floor((now - stamp) / 86400000);
-  return `${days}日前に取得した文体です。${days >= 30 ? '最近の書き方を反映したい場合は「メルカリ全件更新」を押してください。' : '相場の最新取得日時ではありません。'}`;
+  return `${days}日前に取得した文体です。${days >= 30 ? '最近の書き方を反映したい場合は「過去の出品文を再取得」を押してください。' : '相場の最新取得日時ではありません。'}`;
 }
 
 async function fetchListingStyleFromMac(tunnelUrl, { silent = false, statusCallback } = {}) {
@@ -7162,7 +7169,7 @@ function renderTemporaryDrafts_() {
           <p>${photoCount}枚・採寸${measurementCount}項目・${escapeHtml(formatTemporaryDraftDate_(record.updatedAt))}</p>
           ${errorMarkup}
           <div class="temporary-draft-actions">
-            <button class="btn small" type="button" data-temporary-action="open" ${active ? 'disabled' : ''}>${active ? '編集中' : (generated ? '結果を開く' : '編集')}</button>
+            <button class="btn small" type="button" data-temporary-action="open" ${active ? 'disabled' : ''}>${active ? '編集中' : (generated ? '商品を開く' : '編集')}</button>
             ${generated ? '' : `<button class="btn small temporary-generate-btn" type="button" data-temporary-action="generate" ${canGenerate ? '' : 'disabled'}>AI生成</button>`}
             <button class="btn small temporary-delete-btn" type="button" data-temporary-action="delete" aria-label="${escapeHtml(temporaryDraftDisplayName_(record))}を削除">削除</button>
           </div>
@@ -7265,6 +7272,7 @@ async function saveCurrentAsTemporaryDraft_({
   resetAfter = true,
   allowIncomplete = false,
   announce = true,
+  quietSuccess = false,
   duringProductSwitch = false,
 } = {}) {
   if (draftSaveInProgress || temporarySaveInProgress || (productSwitchInProgress_ && !duringProductSwitch)) return null;
@@ -7358,7 +7366,7 @@ async function saveCurrentAsTemporaryDraft_({
       scheduleSave();
     }
 
-    if (announce) {
+    if (announce && (!quietSuccess || conflict)) {
       showStatus(
         'temporary-draft-status',
         conflict ? '別画面で変更されたため、今回の内容を別の商品としてこのアプリに一時保存しました。' : resetAfter
@@ -8819,7 +8827,7 @@ function openImageCompose() {
   composeState.shape = 'rect';
   composeState.replaceBase = false;
   composeState._drawSelection = null;
-  el('compose-title').innerHTML = `✂️ 切り抜き合成 <span class="ver-tag">${escapeHtml(globalThis.MercariPublicConfig?.version || '')}</span>`;
+  el('compose-title').textContent = `✂️ 切り抜き合成`;
   el('compose-modal').hidden = false;
   document.body.style.overflow = 'hidden';
   renderComposeStep();
@@ -8837,7 +8845,7 @@ function closeImageCompose() {
   el('compose-modal').hidden = true;
   document.body.style.overflow = '';
   // タイトルを既定に戻す（グリッド合成から閉じた場合も対応）
-  el('compose-title').innerHTML = `✂️ 画像合成 <span class="ver-tag">${escapeHtml(globalThis.MercariPublicConfig?.version || '')}</span>`;
+  el('compose-title').textContent = `✂️ 画像合成`;
 }
 
 function renderComposeStep() {
@@ -9016,7 +9024,7 @@ function renderComposeStep() {
 
     const saveDevBtn = document.createElement('button');
     saveDevBtn.className = 'btn';
-    saveDevBtn.textContent = '📥 保存のみ';
+    saveDevBtn.textContent = 'スマホに保存';
     saveDevBtn.addEventListener('click', async () => {
       if (!isImageComposeSessionCurrent_(session) || isProductInputLocked_()) return;
       const cv = el('compose-preview-canvas');
@@ -9030,7 +9038,7 @@ function renderComposeStep() {
 
     const applyBtn = document.createElement('button');
     applyBtn.className = 'btn primary';
-    applyBtn.textContent = '➕ アプリに追加';
+    applyBtn.textContent = '商品写真に追加';
     applyBtn.addEventListener('click', applyCompose);
     actions.appendChild(applyBtn);
   }
@@ -9546,7 +9554,7 @@ function openGridCompose(mode) {
   gridComposeState.mode = mode;
   gridComposeState.selected = [];
   // モーダルを合成モード用タイトルにして開く
-  el('compose-title').innerHTML = `📐 ${mode}枚合成 <span class="ver-tag">${escapeHtml(globalThis.MercariPublicConfig?.version || '')}</span>`;
+  el('compose-title').textContent = `📐 ${mode}枚合成`;
   el('compose-modal').hidden = false;
   document.body.style.overflow = 'hidden';
   renderGridSelectStep();
@@ -9666,7 +9674,7 @@ function renderGridPreviewStep() {
 
   const saveDevBtn2 = document.createElement('button');
   saveDevBtn2.className = 'btn';
-  saveDevBtn2.textContent = '📥 保存のみ';
+  saveDevBtn2.textContent = 'スマホに保存';
   saveDevBtn2.disabled = true;
   saveDevBtn2.addEventListener('click', async () => {
     if (saveDevBtn2.disabled || !isCurrent() || isProductInputLocked_()) return;
@@ -9679,7 +9687,7 @@ function renderGridPreviewStep() {
 
   const applyBtn = document.createElement('button');
   applyBtn.className = 'btn primary';
-  applyBtn.textContent = '➕ アプリに追加';
+  applyBtn.textContent = '商品写真に追加';
   applyBtn.disabled = true;
   applyBtn.addEventListener('click', async () => {
     if (applyBtn.disabled || !isCurrent() || isProductInputLocked_()) return;

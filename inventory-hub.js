@@ -609,7 +609,7 @@
         article.append(inspect);
       }
       if (item.canList && (!delivery || totalsCurrent(controller.state.data))) {
-        const start = button(item.listingState === 'review' ? '候補にない商品を出品する' : 'この商品を出品する', 'btn inventory-hub-start', () => select(item)); start.disabled = disabled() || locked(); article.append(start);
+        const start = button(item.listingState === 'review' ? '候補にない商品を出品する' : '出品準備を始める', 'btn inventory-hub-start', () => select(item)); start.disabled = disabled() || locked(); article.append(start);
       }
       if (item.canFindListing) appendListingSearch(article, item);
       return article;

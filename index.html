@@ -11,10 +11,10 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=20261220j">
-  <link rel="stylesheet" href="prep.css?v=20261220j">
-  <link rel="stylesheet" href="prep-cover.css?v=20261220j">
-  <script src="public-config.js?v=20261220j"></script>
+  <link rel="stylesheet" href="styles.css?v=20261221a">
+  <link rel="stylesheet" href="prep.css?v=20261221a">
+  <link rel="stylesheet" href="prep-cover.css?v=20261221a">
+  <script src="public-config.js?v=20261221a"></script>
   <script src="vendor/lucide/lucide.min.js?v=1.24.0"></script>
 </head>
 <body>
@@ -57,11 +57,11 @@
         <details class="listing-style-box">
           <summary>過去出品の文体</summary>
           <div class="listing-style-head">
-            <button id="listing-style-refresh-btn" class="btn small" type="button">メルカリ全件更新</button>
+            <button id="listing-style-refresh-btn" class="btn small" type="button">過去の出品文を再取得</button>
           </div>
           <p id="listing-style-status" class="note small unknown">まだ過去出品の文体を取得していません。</p>
         </details>
-      <p class="settings-version" id="settings-version">v20261220j / UI改善・セキュリティ強化</p>
+      <p class="settings-version" id="settings-version">バージョン <span class="app-version">v20261221a</span></p>
     </section>
 
     <!-- メイン画面 -->
@@ -98,7 +98,7 @@
 
     <section id="main-screen" class="screen" hidden>
       <header>
-        <div class="app-heading"><h1>メルカリAI出品</h1><small class="app-version">v20261220j</small></div>
+        <div class="app-heading"><h1>メルカリAI出品</h1></div>
         <div class="header-actions">
           <button id="reset-btn" class="icon-btn" title="入力内容をリセット" aria-label="入力内容をリセット"><i data-lucide="trash-2" aria-hidden="true"></i></button>
           <button id="inventory-hub-open" class="icon-btn" type="button" title="在庫" aria-label="在庫" disabled><i data-lucide="package" aria-hidden="true"></i><span id="inventory-hub-badge" aria-hidden="true" hidden></span></button>
@@ -137,8 +137,8 @@
         </div>
       </details>
       <div id="prep-progress" class="prep-row" hidden>
-        <span id="prep-counts" role="status" aria-live="polite"></span>
-        <button class="btn small" id="prep-next" type="button">次を確認</button>
+        <span id="prep-counts" class="sr-only" role="status" aria-live="polite"></span>
+        <button class="btn small" id="prep-next" type="button">次の商品を開く</button>
       </div>
       <p id="prep-report" class="status" role="status" hidden></p>
       <p id="temporary-draft-status" class="status temporary-draft-status" role="status" aria-live="polite" hidden></p>
@@ -147,7 +147,7 @@
         <ul id="saved-draft-note-list"></ul>
       </details>
       <details id="saved-draft-stage" class="saved-drafts" hidden>
-        <summary>メルカリ保存済みの控え（30日間）</summary>
+        <summary>保存履歴（30日間）</summary>
         <ul id="saved-draft-list"></ul>
       </details>
 
@@ -157,13 +157,10 @@
 
       <!-- Step 1: 写真アップロード -->
       <div class="step photo-step">
-        <div class="photo-step-heading">
-          <h2>① 写真をアップロード</h2>
-          <span id="photo-count-pill" class="photo-count-pill" aria-live="polite">0枚</span>
-        </div>
         <p id="photo-limit-note" hidden></p>
         <label class="file-label" for="photo-input">
           <i data-lucide="camera" aria-hidden="true"></i> 写真を選ぶ / 撮影する
+          <span id="photo-count-pill" class="photo-count-pill" aria-live="polite" hidden>0枚</span>
         </label>
         <input type="file" id="photo-input" class="sr-only" accept="image/*" multiple>
         <div id="photo-preview" class="preview-grid"></div>
@@ -185,9 +182,7 @@
 
       <!-- Step 2: カテゴリと採寸 -->
       <div class="step measure-step">
-        <h2>② カテゴリと採寸を入力</h2>
         <div class="product-gender-field">
-          <div class="field-label">対象</div>
           <div class="segmented-control gender-segmented" role="radiogroup" aria-label="対象">
             <label>
               <input type="radio" name="product-gender" value="men" checked>
@@ -244,7 +239,7 @@
         <p id="official-draft-advice" class="status warn" role="status" hidden></p>
         <button id="photo-review-alert" type="button" class="listing-missing-link" data-listing-target="result-photo-warnings" hidden></button>
         <details id="save-details" class="listing-fold">
-          <summary>保存前の確認・詳細</summary>
+          <summary>詳細設定</summary>
           <div id="draft-check-card" class="draft-card draft-check-card">
             <div id="draft-checklist" class="draft-checklist" hidden></div>
             <button type="button" class="btn" id="phone-review-open" aria-haspopup="dialog">写真・商品名・カテゴリを点検</button>
@@ -266,7 +261,7 @@
         <label for="result-text">説明文</label>
         <textarea id="result-text" rows="18" spellcheck="false"></textarea>
         <div class="result-actions">
-          <button id="retry-btn" class="btn">やり直す</button>
+          <button id="retry-btn" class="btn">商品名・説明文を再生成</button>
         </div>
         <div class="draft-save-area">
           <div id="mercari-settings" class="draft-card mercari-settings-card" hidden>
@@ -447,9 +442,9 @@
         <div id="background-choices">
           <div class="scene-samples" role="group" aria-label="背景の種類">
             <button type="button" data-scene="auto"><span class="scene-auto" aria-hidden="true"><i data-lucide="sparkles"></i></span>おまかせ</button>
-            <button type="button" data-scene="terrace"><img src="assets/scenes/terrace.jpg?v=20261220j" alt="">玄関テラス</button>
-            <button type="button" data-scene="kids"><img src="assets/scenes/kids.jpg?v=20261220j" alt="">子供部屋</button>
-            <button type="button" data-scene="room"><img src="assets/scenes/room.jpg?v=20261220j" alt="">明るい室内</button>
+            <button type="button" data-scene="terrace"><img src="assets/scenes/terrace.jpg?v=20261221a" alt="">玄関テラス</button>
+            <button type="button" data-scene="kids"><img src="assets/scenes/kids.jpg?v=20261221a" alt="">子供部屋</button>
+            <button type="button" data-scene="room"><img src="assets/scenes/room.jpg?v=20261221a" alt="">明るい室内</button>
             <button type="button" data-scene="white"><span class="scene-white"></span>白</button>
             <button type="button" data-scene="gray"><span class="scene-gray"></span>グレー</button>
           </div>
@@ -554,7 +549,7 @@
     <section id="compose-modal" class="modal" hidden>
       <div class="modal-content compose">
         <header class="modal-header">
-          <h2 id="compose-title">✂️ 画像合成 <span class="ver-tag">v20261220j</span></h2>
+          <h2 id="compose-title">✂️ 画像合成</h2>
           <button id="compose-close" class="icon-btn" title="閉じる" aria-label="画像編集を閉じる"><i data-lucide="x" aria-hidden="true"></i></button>
         </header>
         <p id="compose-step-label" class="compose-step-label"></p>
@@ -577,22 +572,22 @@
       <div id="phone-panel"></div>
     </div>
   </dialog>
-  <script src="catalog-data.js?v=20261220j"></script>
-  <script src="photo-adjust.js?v=20261220j"></script>
-  <script src="photo-text.js?v=20261220j"></script>
-  <script src="photo-text-editor.js?v=20261220j"></script>
-  <script src="background-engine.js?v=20261220j"></script>
-  <script src="background-scene.js?v=20261220j"></script>
-  <script src="background-editor.js?v=20261220j"></script>
-  <script src="prep-voice.js?v=20261220j"></script>
-  <script src="photo-match.js?v=20261220j"></script>
-  <script src="prep-cover.js?v=20261220j"></script>
-  <script src="prep-flow.js?v=20261220j"></script>
-  <script src="app.js?v=20261220j"></script>
-  <script src="inventory-hub.js?v=20261220j"></script>
-  <script src="review.js?v=20261220j"></script>
-  <script src="phone-photos.js?v=20261220j"></script>
-  <script src="phone-assist.js?v=20261220j"></script>
-  <script src="bootstrap.js?v=20261220j"></script>
+  <script src="catalog-data.js?v=20261221a"></script>
+  <script src="photo-adjust.js?v=20261221a"></script>
+  <script src="photo-text.js?v=20261221a"></script>
+  <script src="photo-text-editor.js?v=20261221a"></script>
+  <script src="background-engine.js?v=20261221a"></script>
+  <script src="background-scene.js?v=20261221a"></script>
+  <script src="background-editor.js?v=20261221a"></script>
+  <script src="prep-voice.js?v=20261221a"></script>
+  <script src="photo-match.js?v=20261221a"></script>
+  <script src="prep-cover.js?v=20261221a"></script>
+  <script src="prep-flow.js?v=20261221a"></script>
+  <script src="app.js?v=20261221a"></script>
+  <script src="inventory-hub.js?v=20261221a"></script>
+  <script src="review.js?v=20261221a"></script>
+  <script src="phone-photos.js?v=20261221a"></script>
+  <script src="phone-assist.js?v=20261221a"></script>
+  <script src="bootstrap.js?v=20261221a"></script>
 </body>
 </html>

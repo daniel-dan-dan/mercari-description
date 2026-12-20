@@ -40,13 +40,25 @@ assert.equal(notice.hidden,false);
 assert.equal(timers.length,2);
 ctx.setTimeout=nativeTimeout;
 const folds=fs.readFileSync('index.html','utf8');
-assert.match(folds,/id="save-details"[^>]*>\s*<summary>保存前の確認・詳細<\/summary>[\s\S]*?id="draft-checklist"[\s\S]*?id="result-meta"/);
+assert.match(folds,/id="save-details"[^>]*>\s*<summary>詳細設定<\/summary>[\s\S]*?id="draft-checklist"[\s\S]*?id="result-meta"/);
 assert.match(folds,/id="inventory-details"[^>]*>\s*<summary>在庫連携[\s\S]*?id="inventory-search-input"/);
 assert.ok(folds.indexOf('id="official-draft-advice"') < folds.indexOf('id="save-details"'));
+assert.equal((folds.match(/class="app-version"/g)||[]).length,1);
+assert.match(folds,/id="settings-version">[^<]*<span class="app-version">/);
+assert.doesNotMatch(folds,/ver-tag|① 写真をアップロード|② カテゴリと採寸を入力|>対象</);
+assert.match(folds,/aria-label="対象"/);
+assert.match(folds,/id="prep-next"[^>]*>次の商品を開く</);
+assert.match(folds,/id="retry-btn"[^>]*>商品名・説明文を再生成</);
+assert.match(folds,/過去の出品文を再取得/);
+assert.match(folds,/保存履歴（30日間）/);
+assert.match(fs.readFileSync('styles.css','utf8'),/\.temporary-draft-stage\[open\] #temporary-draft-summary\s*\{\s*display:\s*none/);
 const missing = [{ ok: false, label: '価格を入力', shortLabel: '価格', target: 'price-input' },
   { ok: false, label: 'サイズを確認', shortLabel: 'サイズ', target: 'm-size' },
   { ok: true, label: '写真1枚' }, { ok: true, kind: 'neutral', label: '在庫選択は任意' }];
 assert.equal(hooks.draftMissingSummary_(missing), 'あと2項目：価格・サイズ');
+const priceChecklist = hooks.renderDraftChecklist_(missing.slice(0,1));
+assert.doesNotMatch(priceChecklist,/あと1項目：価格/);
+assert.match(priceChecklist,/data-listing-target="price-input"/);
 const markup = hooks.renderDraftChecklist_(missing);
 assert.match(markup, /data-listing-target="price-input"/);
 assert.match(markup, /data-listing-target="m-size"/);
@@ -67,6 +79,10 @@ assert.equal(nodes.get('generate-btn').hidden, true); assert.equal(nodes.get('dr
 assert.equal(nodes.get('draft-btn').textContent,'メルカリに保存');
 assert.equal(nodes.get('listing-missing-link').dataset.listingTarget, 'price-input');
 assert.equal(progress[1].attrs['aria-current'], 'step');
+assert.equal(nodes.get('listing-missing-link').textContent,'あと2項目：価格・サイズ');
+vm.runInContext('listingValidation.items = [testItems[0]]; updateListingWorkflow_()', ctx);
+assert.equal(nodes.get('listing-missing-link').textContent,'販売価格を入力する →');
+assert.equal(nodes.get('listing-missing-link').dataset.listingTarget,'price-input');
 vm.runInContext('listingValidation = { ok: true, items: [] }; updateListingWorkflow_()', ctx);
 assert.equal(progress[2].attrs['aria-current'], 'step');
 assert.doesNotMatch(nodes.get('listing-action-hint').textContent, /保存済み|保存が完了/);

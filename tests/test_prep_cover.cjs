@@ -92,12 +92,12 @@ function open(options={}) {
   const [background,text,reset] = choices.children;
   const field = part('field'), input = field.children[0], feedback = part('feedback');
   const type = value => { input.value = value; input.handlers.input(); };
-  const toggle = part('toggle');
+  const toggle = part('toggle'), title = part('header').children[0];
   const ready = controller.ready.then(ok=>{
     if (ok && !options.collapsed && toggle.attrs['aria-expanded']==='false') toggle.click();
     return ok;
   });
-  return {...controller,ready,toggle,canvas,background,text,reset,status,apply,styles,swatches,field,input,feedback,type};
+  return {...controller,ready,title,toggle,canvas,background,text,reset,status,apply,styles,swatches,field,input,feedback,type};
 }
 module.exports = {ctx, open, cutout, container, committed, photo, tick};
 if (require.main === module) (async () => {
@@ -114,6 +114,8 @@ if (require.main === module) (async () => {
   assert.equal(folded.toggle.attrs['aria-expanded'],'false');
   assert.ok(folded.field.hidden && folded.styles.hidden && !folded.canvas.hidden);
   assert.ok(!folded.apply.hidden,'unaccepted preview still has a manual action');
+  assert.equal(folded.title.textContent,'1枚目の候補');
+  assert.equal(folded.apply.textContent,'この画像を使う');
   folded.toggle.click();
   folded.type('修正した型番');
   folded.toggle.click();
@@ -135,6 +137,7 @@ if (require.main === module) (async () => {
   assert.deepEqual([backgroundCanvas.width,backgroundCanvas.height],[750,1000]);
   assert.deepEqual(backgroundCanvas.draws[0].args,[-125,0,1000,1000],'plate keeps its aspect ratio');
   await Promise.all([session.apply.click(),session.apply.click()]);
+  assert.equal(session.title.textContent,'1枚目の写真');
   assert.equal(committed.length,1);
   const chosen = committed[0];
   assert.equal(chosen.textOverlay.text,'Maker\nAB-123');
@@ -148,8 +151,13 @@ if (require.main === module) (async () => {
   const accepted = open({collapsed:true,photo:restored,backgroundBlob:null});
   await accepted.ready;
   assert.ok(accepted.apply.hidden && accepted.field.hidden);
+  assert.equal(accepted.title.textContent,'1枚目の写真');
   accepted.toggle.click();
   assert.equal(accepted.input.value,chosen.textOverlay.text);
+  accepted.type('手直し');
+  assert.equal(accepted.title.textContent,'1枚目の候補');
+  accepted.type(chosen.textOverlay.text);
+  assert.equal(accepted.title.textContent,'1枚目の写真');
   assert.equal(original(restored).originalBase64HQ,photo.originalBase64HQ);
   assert.equal(original(restored).base64HQ,photo.base64HQ);
   assert.equal(restored.textOverlay.text,chosen.textOverlay.text);
@@ -169,9 +177,12 @@ if (require.main === module) (async () => {
   const plain = open({photo:restored,backgroundBlob:null});
   await plain.ready;
   plain.reset.click();
+  assert.equal(plain.title.textContent,'1枚目の候補');
+  assert.equal(plain.apply.textContent,'元写真を使う');
   assert.equal(plain.canvas.text || '','');
   assert.equal(committed.length,1);
   await plain.apply.click();
+  assert.equal(plain.title.textContent,'1枚目の写真');
   assert.equal(committed.at(-1).base64HQ,photo.base64HQ);
   assert.equal(committed.at(-1).prepOriginal,undefined);
   assert.equal(committed.at(-1).listingBase64HQ,'');
@@ -200,6 +211,7 @@ if (require.main === module) (async () => {
   assert.deepEqual(Object.keys(edit.swatches).sort(),Object.keys(ctx.MercariPhotoText.STYLES).sort());
   for (const name of ['white-gold','white-black','red-white']) {
     edit.swatches[name].click();
+    assert.equal(edit.title.textContent,'1枚目の候補');
     assert.equal(edit.swatches[name].attrs['aria-pressed'],'true');
     assert.equal(Object.values(edit.swatches).filter(b=>b.attrs['aria-pressed']==='true').length,1);
     assert.equal(edit.canvas.ink,ctx.MercariPhotoText.STYLES[name].fill);
@@ -234,7 +246,7 @@ if (require.main === module) (async () => {
   correction.input.handlers.compositionend();
   assert.equal(correction.canvas.text,'日本製AB-456');
   assert.ok(correction.needsTextReview());
-  assert.match(correction.feedback.textContent,/1枚目に採用/);
+  assert.match(correction.feedback.textContent,/「この画像を使う」/);
   for (const invalid of ['  ', '1\n2\n3\n4\n5', '品'.repeat(101)]) {
     correction.type(invalid);
     assert.equal(correction.input.value,invalid);
@@ -285,10 +297,12 @@ if (require.main === module) (async () => {
     auto.toggle.click();
     assert.equal(auto.field.hidden,true);
     assert.equal(await auto.applyForDraft(()=>false),false,'input changed during rendering');
+    assert.equal(auto.title.textContent,'1枚目の候補');
     assert.equal(applied.length,0);
     const first=auto.applyForDraft(()=>true);
     assert.equal(await auto.applyForDraft(()=>true),false,'busy editor');
     assert.equal(await first,true);
+    assert.equal(auto.title.textContent,'1枚目の写真');
     assert.equal(applied.length,1);
     assert.equal(applied[0].textOverlay.text,'日本製\nAB-456');
     assert.equal(!!applied[0].backgroundSource,!!plate);
@@ -321,6 +335,7 @@ if (require.main === module) (async () => {
   await latest.ready;
   assert.equal(latest.background.disabled,true);
   assert.equal(latest.text.attrs['aria-pressed'],'false');
+  assert.equal(latest.title.textContent,'1枚目の写真');
   assert.equal(latest.styles.hidden,true);
   latest.text.click();
   assert.equal(latest.input.value,'');

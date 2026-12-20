@@ -126,7 +126,7 @@ class Element {
   assert.equal(posts[0].inventoryUuid, uid(2));
   filters[2].click(); field('options').find('売上記録あり 1').click();
   assert.equal(field('list').children.length, 1);
-  assert.equal(field('list').find('この商品を出品する'), undefined);
+  assert.equal(field('list').find('出品準備を始める'), undefined);
   field('options').find('すべて 4').click();
   await field('list').find('検品済みとして納品を完了する').click();
   assert.equal(posts[1].itemId, listing.itemId);
@@ -152,7 +152,7 @@ class Element {
   data = finder(); await field('refresh').click(); filters[0].click();
   const list = field('list');
   assert.equal(list.findTag('img'), undefined, 'manual search does not fetch all photos when closed');
-  assert.ok(list.find('この商品を出品する'));
+  assert.ok(list.find('出品準備を始める'));
   list.find('出品済みの商品を探す').click();
   assert.equal(list.findTag('img').src, manual.imageUrl);
   const query = list.findTag('input');

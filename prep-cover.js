@@ -106,7 +106,7 @@
 
     const panel = element('section', 'panel');
     const header = element('div', 'header');
-    const title = element('h3', 'title', '1枚目の仕上がり');
+    const title = element('h3', 'title');
     const repair = element('button', 'repair', '輪郭を直す');
     repair.hidden = true;
     header.append(title, repair);
@@ -148,7 +148,8 @@
       return {style,button};
     });
     const note = element('p', 'note');
-    const apply = element('button', 'apply', '1枚目に採用');
+    const useImageLabel = 'この画像を使う';
+    const apply = element('button', 'apply');
     const status = element('p', 'status');
     const tools = element('div', 'tools');
     const brush = element('div', 'choices');
@@ -179,10 +180,9 @@
     function current() {
       return !abort.signal.aborted && !committed && panel.parentNode === container && isCurrent();
     }
-    // Collapsing the controls must not adopt a proposed photo. Keep the
-    // manual action visible when the preview differs from the outgoing JPEG.
-    function needsAdoption() {
-      if (hasTextEdits() || committed || canvas.hidden) return false;
+    function isCandidate() {
+      if (committed) return false;
+      if (hasTextEdits()) return true;
       if (useBackground !== hasSavedBackground || (useBackground && backgroundBlob)) return true;
       if (!!savedOverlay !== useText) return true;
       if (!useText) return false;
@@ -193,11 +193,14 @@
     }
     function controls() {
       const locked = state.busy || !state.image || !current();
+      const candidate = isCandidate();
+      // Edited text is applied on save. Other changes still require manual adoption.
+      const manualChoice = candidate && !hasTextEdits() && !canvas.hidden;
       toggle.hidden = !!editing;
       toggle.disabled = locked || composing;
       toggle.setAttribute('aria-expanded', String(expanded));
       panel.classList.toggle('compact', !expanded);
-      panel.classList.toggle('has-choice', !expanded && needsAdoption());
+      panel.classList.toggle('has-choice', !expanded && manualChoice);
       bg.disabled = locked || !!editing || (!background && !pending);
       lettering.disabled = locked || !!editing;
       reset.disabled = locked || !!editing || !(useBackground || useText);
@@ -207,13 +210,13 @@
       apply.disabled = locked || !!editing || canvas.hidden || (useBackground && !background)
         || (useText && (composing || !!textError || !state.layout));
       apply.textContent = committed ? '反映しました' : state.busy ? '反映中…'
-        : useText || useBackground ? '1枚目に採用' : '元写真を使う';
+        : useText || useBackground ? useImageLabel : '元写真を使う';
       repair.hidden = !expanded || !cutout || !plate || pending;
       repair.disabled = locked;
       repair.textContent = editing ? 'キャンセル' : '輪郭を直す';
-      title.textContent = editing ? '輪郭を直す' : '1枚目の仕上がり';
+      title.textContent = editing ? '輪郭を直す' : candidate ? '1枚目の候補' : '1枚目の写真';
       choices.hidden = !expanded || !!editing;
-      apply.hidden = !!editing || (!expanded && !needsAdoption());
+      apply.hidden = !!editing || (!expanded && !manualChoice);
       field.hidden = styles.hidden = !expanded || !!editing || !useText;
       feedback.hidden = !!editing || !useText;
       input.disabled = locked || field.hidden;
@@ -301,7 +304,7 @@
       expanded = true;
       controls();
       const target = editing ? finish : textError || composing ? input : apply;
-      if (!editing && !textError) feedback.textContent = '修正した文字は「1枚目に採用」で反映できます。';
+      if (!editing && !textError) feedback.textContent = `修正した文字は「${useImageLabel}」で反映できます。`;
       target.scrollIntoView?.({block:'center'});
       return true;
     }
