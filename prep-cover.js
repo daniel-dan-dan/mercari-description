@@ -473,8 +473,10 @@
       return true;
     }
 
-    apply.addEventListener('click', async () => {
-      if (apply.disabled || editing || state.busy || !current() || canvas.hidden) return;
+    // Keep manual adoption and draft submission on the same full-resolution
+    // export path. A failed export must never fall through to the old JPEG.
+    async function applyPhoto(beforeDraft) {
+      if (apply.disabled || editing || state.busy || !current() || canvas.hidden) return false;
       state.busy = true;
       clearGestures(state);
       controls();
@@ -498,17 +500,46 @@
         if (useText || useBackground) replacement.prepOriginal = source;
         if (photo.skipDraft) replacement.skipDraft = true;
         else delete replacement.skipDraft;
-        if (!current()) return;
-        if (await onApply(replacement, current) === false) throw Error('写真を反映できませんでした。');
+        if (!current()) return false;
+        if (beforeDraft && !beforeDraft()) throw Error('入力が変わりました。内容を確認してもう一度保存してください。');
+        if (await onApply(replacement, current, !!beforeDraft) === false) throw Error('写真を反映できませんでした。');
         committed = true;
         if (!abort.signal.aborted) status.textContent = '出品写真の1枚目に反映しました。';
+        return true;
       } catch (error) {
-        if (current()) status.textContent = error.message || '写真を反映できませんでした。';
+        if (current()) {
+          status.textContent = error.message || '写真を反映できませんでした。';
+          status.scrollIntoView?.({block:'center'});
+        }
+        return false;
       } finally {
         state.busy = false;
         if (!abort.signal.aborted) controls();
       }
-    });
+    }
+    apply.addEventListener('click', () => applyPhoto());
+
+    function applyForDraft(beforeDraft) {
+      if (state.busy) return false;
+      if (committed || !hasTextEdits()) return true;
+      if (!current() || typeof beforeDraft !== 'function') return false;
+      if (editing || composing || textError || canvas.hidden || !state.layout) {
+        if (composing) feedback.textContent = '文字の変換を確定してください。';
+        (editing ? finish : canvas.hidden ? status : input).scrollIntoView?.({block:'center'});
+        return false;
+      }
+      if (pending && useBackground) {
+        const requested = state.overlay.text;
+        return ready.then(() => {
+          if (!current() || !useBackground || !useText || state.overlay.text !== requested) {
+            if (current()) status.scrollIntoView?.({block:'center'});
+            return false;
+          }
+          return applyPhoto(beforeDraft);
+        });
+      }
+      return applyPhoto(beforeDraft);
+    }
 
     function destroy() {
       if (abort.signal.aborted) return;
@@ -521,7 +552,8 @@
       cutout = plate = background = state.image = null;
       sessions.delete(container);
     }
-    const controller = Object.freeze({destroy, ready:prepare(), needsTextReview});
+    const ready = prepare();
+    const controller = Object.freeze({destroy, ready, needsTextReview, applyForDraft});
     sessions.set(container, controller);
     return controller;
   }

@@ -207,6 +207,7 @@ if (require.main === module) (async () => {
   correction.input.handlers.compositionstart();
   correction.type('にほ');
   assert.ok(correction.apply.disabled && correction.needsTextReview());
+  assert.equal(await correction.applyForDraft(()=>true),false);
   assert.equal(correction.canvas.text,'MakerAB-123');
   correction.input.value='日本製\nAB-456';
   correction.input.handlers.compositionend();
@@ -220,6 +221,7 @@ if (require.main === module) (async () => {
     assert.ok(correction.apply.disabled && correction.needsTextReview());
     assert.ok(!correction.canvas.text);
     assert.equal(correction.input.attrs['aria-invalid'],'true');
+    assert.equal(await correction.applyForDraft(()=>true),false);
   }
   correction.type('日本製\nAB-456\n');
   assert.equal(correction.input.value,'日本製\nAB-456\n');
@@ -246,6 +248,41 @@ if (require.main === module) (async () => {
   assert.equal(committed.at(-1).textOverlay.text,'新型\nXY-5');
   assert.equal(committed.at(-1).textOverlay.style,'red-white');
   assert.equal(JSON.stringify(photo),originalCopy);
+
+  // Saving without edits must not adopt an untouched suggestion. After a
+  // correction, both background modes export the same text as manual adoption.
+  for (const plate of [null,backgroundBlob]) {
+    const applied=[];
+    const auto=open({backgroundBlob:plate,onApply:(p,current,draft)=>{
+      assert.ok(current() && draft);
+      applied.push(p);
+    }});
+    await auto.ready;
+    assert.equal(await auto.applyForDraft(()=>true),true);
+    assert.equal(applied.length,0);
+    auto.type('日本製\nAB-456');
+    assert.equal(await auto.applyForDraft(()=>false),false,'input changed during rendering');
+    assert.equal(applied.length,0);
+    const first=auto.applyForDraft(()=>true);
+    assert.equal(await auto.applyForDraft(()=>true),false,'busy editor');
+    assert.equal(await first,true);
+    assert.equal(applied.length,1);
+    assert.equal(applied[0].textOverlay.text,'日本製\nAB-456');
+    assert.equal(!!applied[0].backgroundSource,!!plate);
+    assert.equal(original(applied[0]).base64HQ,photo.base64HQ);
+    assert.equal(payload({photos:applied}).photos[0].base64,bytes('750,1000,日本製AB-456'));
+  }
+  const broken=open({backgroundBlob:null,onApply:()=>false});
+  await broken.ready;
+  broken.type('未反映');
+  assert.equal(await broken.applyForDraft(()=>true),false);
+  assert.ok(broken.needsTextReview());
+  const stale=open({backgroundBlob:null});
+  await stale.ready;
+  stale.type('別商品');
+  const staleWrite=stale.applyForDraft(()=>true);
+  stale.destroy();
+  assert.equal(await staleWrite,false);
 
   const count = committed.length;
   const inactive = open({backgroundBlob:null});
@@ -278,8 +315,10 @@ if (require.main === module) (async () => {
   for (let i=0; i<10 && !resolving; i++) await tick();
   assert.ok(resolving);
   delayed.type('修正中');
+  const delayedSave=delayed.applyForDraft(()=>true);
   resolving();
   await delayed.ready;
+  assert.equal(await delayedSave,false,'uncertain background requires review');
   scene.prepareCover = prepareCover;
   assert.equal(delayed.background.attrs['aria-pressed'],'false');
   assert.equal(delayed.field.hidden,false);

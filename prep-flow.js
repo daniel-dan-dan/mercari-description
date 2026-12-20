@@ -35,7 +35,7 @@ globalThis.MercariPrep = (() => {
   const canPick = r => r.canGenerate && r.category !== 'legacyUpper' && !protectedItem(r.id) &&
     !ready(r) && r.status !== 'generating' && !saved(jobs.get(r.id));
   let initialized = false, loading = true, uploading = false, onlyReview = false;
-  let scheduled = false, applying = false, lastUrl = '', draftCursor = 0;
+  let scheduled = false, applying = false, preparingDraft = false, lastUrl = '', draftCursor = 0;
   const resultPoll = {}, draftPoll = {};
   let editor, coverKey = '', mountedOn, mountedPhoto, mountedSource, renderingKey = '', coverEpoch = 0;
   const report = (msg, kind = 'warn') => showStatus('prep-report', msg, kind);
@@ -145,8 +145,8 @@ globalThis.MercariPrep = (() => {
     if (locked || busy || uploading) g.disabled=true;
     else g.disabled = !(uploadedImages.length && el('category').value && el('category').value !== 'legacyUpper');
     if (retry) retry.disabled = !!(busy || uploading || locked || unresolved(j?.backgroundStatus));
-    d.disabled = !!(busy || locked || j?.conflict);
-    d.textContent = draftSaveInProgress ? 'メルカリに保存中…' : saved(j) ? 'メルカリに保存済み' :
+    d.disabled = !!(preparingDraft || busy || locked || j?.conflict);
+    d.textContent = preparingDraft || draftSaveInProgress ? 'メルカリに保存中…' : saved(j) ? 'メルカリに保存済み' :
       drafting(j) ? progress(j) : 'メルカリに保存';
     note.textContent = detail(j);
     note.dataset.warn = String(!!review(j));
@@ -790,12 +790,14 @@ globalThis.MercariPrep = (() => {
     coverKey=key;renderingKey='';
     editor=MercariPrepCover.mount(el('prep-cover'),{
       photo,productId:id,manufacturer,model,backgroundBlob:blob,guide:j.guide,isCurrent:valid,
-      onApply:async(replacement,current)=>{
+      onApply:async(replacement,current,forDraft)=>{
         if(!current()||!valid()||isProductInputLocked_()||productSwitchInProgress_)return false;
         if (replacement.prepOriginal && replacement.backgroundSource) replacement.prepCoverId=j.imageId;
         uploadedImages[0]=replacement;
         lastAiData.images=uploadedImages;
         renderPreviews();updateDraftChecklist();scheduleSave();
+        // submitDraft persists this exact photo with the form in one write.
+        if(forDraft)return true;
         try {
           const stored=await saveCurrentAsTemporaryDraft_({resetAfter:false,announce:false});
           if (!stored) throw Error('写真の変更を保存できませんでした。');
@@ -911,11 +913,29 @@ globalThis.MercariPrep = (() => {
     } finally {setProductSwitchLock_(false);paint();resume();}
   }
   async function submitDraft() {
-    if(loading||isProductInputLocked_()||productSwitchInProgress_)return;
+    if(preparingDraft||loading||isProductInputLocked_()||productSwitchInProgress_)return;
     if (drafting(displayed())||saved(displayed())||pending()||displayed()?.conflict) return;
-    if (editor?.needsTextReview()) return;
     let row,op,accepted=false,created=false,started=false;
-    const signature=draftFormSignature_(), workflow=getCurrentProductWorkflowId_(), previous=activeTemporaryDraftId;
+    const workflow=getCurrentProductWorkflowId_(), previous=activeTemporaryDraftId;
+    let signature=draftFormSignature_();
+    if (editor) {
+      const unchanged=()=>previous===activeTemporaryDraftId && workflow===getCurrentProductWorkflowId_() &&
+        !productSwitchInProgress_ && !isProductInputLocked_() && !pending() && signature===draftFormSignature_();
+      const result=editor.applyForDraft(unchanged);
+      if (result===false) return;
+      if (result!==true) {
+        preparingDraft=true;
+        buttons();
+        try {
+          if (!await result || previous!==activeTemporaryDraftId || workflow!==getCurrentProductWorkflowId_() ||
+              productSwitchInProgress_ || isProductInputLocked_() || pending()) return;
+          // The edited overlay is now part of the signature used for every
+          // subsequent check, including the automatic move to the next item.
+          signature=draftFormSignature_();
+        } catch(e) {fail(e);return;}
+        finally {preparingDraft=false;buttons();}
+      }
+    }
     try {
       row=await saveCurrentAsTemporaryDraft_({resetAfter:false,announce:false});
       if(!row) return;
