@@ -173,6 +173,19 @@ globalThis.MercariPrep = (() => {
     if(el('prep-again')) el('prep-again').disabled=!!(busy || locked || uploading || unresolved(j?.backgroundStatus));
     for(const name of ['prep-prompt','prep-remark']) if(el(name))el(name).disabled=busy || !!locked;
   }
+  function activitySummary(jobs) {
+    let descriptions=0, backgrounds=0, saves=0;
+    for (const j of jobs) {
+      if (drafting(j) && !review(j)) saves++;
+      else if (running(j.status)) descriptions++;
+      else if (running(j.backgroundStatus)) backgrounds++;
+    }
+    return [
+      descriptions?'説明文生成中 '+descriptions+'件':'',
+      backgrounds?'背景作成中 '+backgrounds+'件':'',
+      saves?'メルカリに保存中 '+saves+'件':'',
+    ].filter(Boolean);
+  }
   const decorated = new WeakMap();
   function decorate() {
     if (!initialized) return;
@@ -185,14 +198,13 @@ globalThis.MercariPrep = (() => {
     el('prep-review').hidden=!toReview.length;
     const readyRows=rows.filter(ready);
     const active=rows.map(r=>byId(r.id)).filter(Boolean);
-    const processing=active.filter(j=>running(j.status)||running(j.backgroundStatus)||drafting(j)&&!review(j)).length;
 
     el('prep-progress').hidden=!active.length || !readyRows.some(r=>r.id!==activeTemporaryDraftId);
     el('prep-next').hidden=!readyRows.some(r=>r.id!==activeTemporaryDraftId);
     el('prep-counts').textContent='確認待ち '+readyRows.length+'件';
     el('temporary-draft-summary').hidden=!active.length;
     if (active.length) el('temporary-draft-summary').textContent=[
-      processing?'処理中 '+processing+'件':'',
+      ...activitySummary(active),
       toReview.length?'要確認 '+toReview.length+'件':'',
     ].filter(Boolean).map(part=>part.replace(' ', '\u00a0')).join('　') || '確認待ち '+readyRows.length+'件';
     for (const card of el('temporary-draft-list').querySelectorAll('[data-temporary-draft-id]')) {
@@ -995,5 +1007,5 @@ globalThis.MercariPrep = (() => {
       if (coverMode===mode) editUrls.add(url);
       else editUrls.delete(url);
     },
-    ...(globalThis.__MERCARI_TEST__?{test:{resultPatch,parseResult,jobs,progress,sourceOf,copyOf,review,ready,photosOf,draftPatch,requireSameItem,needsPoll,queryJobs,poll,prepareNext,imageFor}}:{})};
+    ...(globalThis.__MERCARI_TEST__?{test:{resultPatch,parseResult,jobs,progress,activitySummary,sourceOf,copyOf,review,ready,photosOf,draftPatch,requireSameItem,needsPoll,queryJobs,poll,prepareNext,imageFor}}:{})};
 })();

@@ -80,6 +80,11 @@ assert.equal(prep.ordered().length,0);
 assert.equal(prep.savedCopies().length,2);
 assert.ok(p.review(saved));
 assert.equal(p.progress(saved),'メルカリに保存済み');
+assert.deepEqual([...p.activitySummary([{status:'processing',backgroundStatus:'processing'}])],['説明文生成中 1件']);
+assert.deepEqual([...p.activitySummary([
+  {status:'processing'},{status:'queued'},{status:'completed',backgroundStatus:'processing'},
+  {draftStatus:'pending',backgroundStatus:'processing'},{draftStatus:'unknown'},{draftStatus:'needs_review'},
+])],['説明文生成中 2件','背景作成中 1件','メルカリに保存中 1件']);
 for (const draftStatus of ['pending','running','sending']) {
   assert.equal(p.progress({...finished,draftStatus}),'メルカリに保存中');
 }
