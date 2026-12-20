@@ -4349,12 +4349,9 @@ button.draft-check-item { display: grid; grid-template-columns: 24px minmax(0, 1
 #inventory-suggest-btn { grid-column: 1 / -1; }
 /* Sourced non-apparel facts and the actual used-item checks. */
 .other-review-panel { margin: 16px 0; overflow-wrap: anywhere; }
-.other-review-panel a { color: #a92b42; text-decoration: underline; }
 .other-review-panel label { display: block; margin-top: 12px; }
 .other-review-panel textarea { width: 100%; box-sizing: border-box; }
 .other-review-panel textarea { min-height: 96px; font-size: 16px; line-height: 1.6; }
-.other-facts { padding-left: 1.3em; }
-.other-facts li { margin-bottom: 8px; }
 
 .file-label:has(+ input:focus-visible) { outline: 3px solid currentColor; }
 

@@ -16,7 +16,7 @@ run(['catalog-data.js','prep-voice.js','app.js'].map(f=>fs.readFileSync(f,'utf8'
 run("let testGender='other'; getSelectedProductGender=()=>testGender; setSelectedProductGender=v=>{testGender=v;};"+
     "renderMeasurements=updateSizeSuggestion=renderPreviews=renderFinalSize=renderResultMetadata_=scheduleSave=updateGenerateButton="+
     "updatePhotoSummary=renderTemporaryDrafts_=positionListingPrice_=setInventoryReference_=updateMercariSizeNote=()=>{}; "+
-    "setSelectedMercariCategoryKey=v=>{el('m-category').value=v;}; updateDraftChecklist=()=>renderOtherReview_();");
+    "setSelectedMercariCategoryKey=v=>{el('m-category').value=v;}; updateDraftChecklist=()=>{};");
 const v=ctx.MercariPrepVoice,dict=ctx.getMeasurementDict('other');
 const text=get('result-text'),title=get('title-text'),state=get('m-condition');
 const url='https://example.invalid/fan';
@@ -93,8 +93,8 @@ assert.match(text.value,/通電のみ/);
 assert.equal(title.value,'自分で編集したタイトル');
 generate(sample,'other',{accessories:'リモコンなし'});
 run('lastAiData.other_review.manualAccessories=true');
-const panel=get('other-review-panel');
-panel.oninput({target:{dataset:{otherField:'operation'},value:'音量ボタンの反応が悪いです。'}});
+// Editing the description directly takes precedence over later voice notes.
+text.value=text.value.replace('動作未確認です。','音量ボタンの反応が悪いです。');
 assert.equal(update({operation:'動作確認済み',condition:'右側に傷あり',accessories:'リモコンあり'}),true);
 assert.match(text.value,/音量ボタンの反応が悪いです/);
 assert.match(text.value,/欠品：リモコン/);

@@ -5428,53 +5428,16 @@ function otherSectionMatches_(description, label, value) {
   return sections.length === 2 && (sections[1] === value || sections[1].startsWith(value + '\n\n'));
 }
 
-let otherReviewRenderedFor_ = null;
-function renderOtherReview_() {
-  const panel = el('other-review-panel');
-  if (!panel) return;
-  const data = lastAiData;
-  const visible = isNonApparelProductAudience() && data?.other_template_version === 1 && !el('result-section')?.hidden;
-  panel.hidden = !visible;
-  if (!visible) { otherReviewRenderedFor_ = null; return; }
-  if (otherReviewRenderedFor_ === data) return;
-  otherReviewRenderedFor_ = data;
+// Older drafts may contain accessory choices and operation notes entered
+// in the former review panel. Restore them without replacing edited copy.
+function restoreOtherReview_(data) {
+  if (data.other_template_version !== 1) return;
   const research = normalizeOtherResearch_(data.research);
   const saved = data.other_review || {};
-  const review = data.other_review = { ...initialOtherReview_(data.research), ...saved,
+  data.other_review = { ...initialOtherReview_(data.research), ...saved,
     extras: typeof saved.extras === 'string' ? saved.extras.slice(0, 1500) : '',
     operation: typeof saved.operation === 'string' ? saved.operation.slice(0, 1500) : '動作未確認です。',
     choices: research.standard_accessories.map((x, i) => ['included','missing'].includes(saved.choices?.[i]) ? saved.choices[i] : 'unknown') };
-  const source = url => `<a href="${escapeHtml(otherSourceUrl_(url))}" target="_blank" rel="noopener noreferrer">出典</a>`;
-  panel.innerHTML = `<h3>商品調査・動作確認</h3>
-    <p class="note">調べた商品：${escapeHtml([research.manufacturer, research.model].filter(Boolean).join(' ') || '型番未確認')}</p>
-    <p class="note small">${escapeHtml(research.note)}</p>
-    ${research.features.length ? `<ul class="other-facts">${research.features.map(x => `<li>${escapeHtml(x.text)} ${source(x.source_url)}</li>`).join('')}</ul>` : ''}
-    <label for="other-operation">動作確認</label>
-    <textarea id="other-operation" data-other-field="operation" rows="3" maxlength="1500" placeholder="実際に確認した内容と結果。未確認の部分も記載してください。">${escapeHtml(review.operation || '動作未確認です。')}</textarea>
-    <p class="note small" data-other-status role="status"></p>`;
-  // Accessories are edited in the description itself. Keep saved choices
-  // and voice notes intact, including those created with the older UI.
-  panel.oninput = event => {
-    const target = event.target;
-    if (lastAiData !== data || isProductInputLocked_() || target.dataset.otherField !== 'operation') return;
-    const oldText = String(review.operation || '').trim() || '動作未確認です。';
-    review.operation = target.value;
-    review.manualOperation = true;
-    const newText = String(review.operation || '').trim() || '動作未確認です。';
-    const textarea = el('result-text');
-    if (oldText !== newText) {
-      const status = panel.querySelector('[data-other-status]');
-      status.textContent = '';
-      if (otherSectionMatches_(textarea.value, '動作確認', oldText)) {
-        const prefix = '【動作確認】\n';
-        textarea.value = textarea.value.replace(prefix + oldText, () => prefix + newText);
-      } else if (!otherSectionMatches_(textarea.value, '動作確認', newText)) {
-        status.textContent = '【動作確認】は説明文で直接編集されています。下書きには説明文の内容を使います。';
-      }
-    }
-    data.description = textarea.value;
-    scheduleSave(); updateDraftChecklist();
-  };
 }
 
 function apparelSizeBlock_(tagSize, measurementText) {
@@ -5594,7 +5557,6 @@ function syncInspectionNotes_() {
   if (review) {
     data.other_review=next.other_review;
     data.visual_intro=next.visual_intro || '';
-    otherReviewRenderedFor_=null;
   }
   data.item=next.item;
   data.title_keywords=getAiTitleKeywordList(next);
@@ -5764,7 +5726,6 @@ function checkEditedModel_() {
     Object.assign(data.copyBasis.fields,{item:title.value,visual_intro:'',title_keywords:[]});
   }
   data.description=desc.value=value;
-  otherReviewRenderedFor_=null;
   scheduleSave();
   updateDraftChecklist();
 }
@@ -7688,6 +7649,7 @@ function restoreState(s) {
       measurements: s.lastAiData?.measurements || s.measurements || {},
       images: uploadedImages,
     };
+    if (isNonApparelProductAudience(restoredProductGender)) restoreOtherReview_(lastAiData);
     renderResultMetadata_(lastAiData);
   }
   // メルカリ設定の復元
@@ -9816,7 +9778,6 @@ async function renderGridCanvas(canvas, mode, selectedIndices, photos = uploaded
 
 // ----- 下書きチェックリスト -----
 function updateDraftChecklist() {
-  renderOtherReview_();
   updateTitleFieldDisplay_();
   refreshInventorySuggestions_();
   const checklist = el('draft-checklist');
@@ -10575,7 +10536,7 @@ globalThis.MercariAppTestHooks = {
   restoreState,
   deriveMercariSize,
   buildDescriptionProductName,
-  normalizeOtherResearch_, initialOtherReview_, otherAccessoryText_, buildOtherDescription_, renderOtherReview_,
+  normalizeOtherResearch_, initialOtherReview_, otherAccessoryText_, buildOtherDescription_, restoreOtherReview_,
   buildMercariTitle,
   cleanMercariTitleMarketingWords,
   isExcludedMercariTitleMarketingText,

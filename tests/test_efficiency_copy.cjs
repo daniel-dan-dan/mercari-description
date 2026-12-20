@@ -1,10 +1,9 @@
 'use strict';
 // Generated fields are corrected. A seller's edits and real defects must survive.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const nodes=new Map(), status={textContent:''};
-const panel={hidden:true,innerHTML:'',querySelector:()=>status,querySelectorAll:()=>[]};
+const nodes=new Map();
 const title={value:''}, text={value:''};
-nodes.set('other-review-panel',panel);nodes.set('result-section',{hidden:false});
+nodes.set('result-section',{hidden:false});
 nodes.set('title-text',title);nodes.set('result-text',text);
 const ctx={__MERCARI_TEST__:true,console,URL,localStorage:{getItem:()=>null},document:{getElementById:id=>nodes.get(id)||null}};
 ctx.window=ctx;vm.createContext(ctx);
@@ -40,11 +39,15 @@ function show(info) {
   info.description=text.value;
   ctx.fixture=info;
   run('lastAiData=fixture');
-  h.renderOtherReview_();
+  h.restoreOtherReview_(info);
 }
 // Reopen a previously checked item with its old accessory selections.
 const change=(i,value)=>{ctx.fixture.other_review.choices[i]=value;show(ctx.fixture)};
-const editOperation=()=>panel.oninput({target:{dataset:{otherField:'operation'},value:'通電のみ確認しました。'}});
+const roundTripDraft=()=>{
+  const payload=h.buildDraftPayload_({title:title.value,description:text.value,photos:[]});
+  assert.equal(payload.description,text.value);
+  return payload.description;
+};
 show(ai);
 change(0,'missing');
 assert.doesNotMatch(text.value+title.value,/リモコンで|リモコン付き/);
@@ -56,7 +59,7 @@ assert.match(text.value,/欠品：リモコン、組立部品 120035/);
 show(v.apply(data,{},'other'));
 title.value='私が編集した商品名';
 text.value=text.value.replace('青いボディです。','私が入力した紹介です。').replace(/【商品名】\n[^\n]+/,'【商品名】\n本人の記録');
-editOperation();
+text.value=roundTripDraft();
 assert.match(text.value,/私が入力した紹介です。/);
 assert.match(text.value,/【商品名】\n本人の記録/);
 assert.equal(title.value,'私が編集した商品名');
@@ -115,7 +118,7 @@ assert.match(text.value,/【付属品】\n・持ち運び用ケース/);
 setExtras('');
 assert.match(text.value,/【付属品】\n付属品の有無は掲載写真をご確認ください。/);
 text.value=text.value.replace('付属品の有無は掲載写真をご確認ください。','純正のケースが1点付属します。');
-editOperation();
+text.value=roundTripDraft();
 assert.match(text.value,/純正のケースが1点付属します。/);
 for (const partial of [{photo_count:3},{photo_notes:['正面',' ']},{photo_notes:[]},{photo_notes:null}]) {
   assert.match(render(v.apply({...noList,...partial},{},'other')),/付属品は確認中です。/);

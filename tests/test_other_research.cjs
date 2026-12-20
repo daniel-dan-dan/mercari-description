@@ -32,5 +32,5 @@ for (const audience of ['men', 'women']) {
   assert.match(description, /【購入元】\n大手リユースストア/);
   assert.doesNotMatch(description, /大手リサイクルショップ/);
 }
-const html=fs.readFileSync('index.html','utf8'); assert.match(html,/id="other-review-panel"/);
+const html=fs.readFileSync('index.html','utf8'); assert.doesNotMatch(html,/id="other-review-panel"|商品調査・動作確認/);
 console.log('PASS sourced other template, accessories states, optional edits, edited/rehydrated state, unsafe sources, apparel preservation');
