@@ -94,7 +94,9 @@
     const text = root.MercariPhotoText;
     const autoText = label(manufacturer, model);
     const overlay = text.normalizeOverlay(photo.textOverlay?.text ? photo.textOverlay : {text:autoText, style:'white-gold'});
+    const initialText = overlay.text;
     const state = {image:null, pointers:new Map(), overlay, busy:false, layout:null};
+    let composing = false, textError = '';
     const hasSavedBackground = !!(photo.prepOriginal && photo.backgroundSource);
     let useText = !!overlay.text && (!photo.prepOriginal || !!photo.textOverlay);
     let useBackground = !!(backgroundBlob || hasSavedBackground);
@@ -112,6 +114,18 @@
     const bg = element('button', 'background', '背景');
     const lettering = element('button', 'text', '文字');
     const reset = element('button', 'reset', '元写真');
+    const field = element('label', 'field', '文字を編集');
+    const input = element('textarea', 'input');
+    input.value = initialText;
+    input.rows = 2;
+    input.placeholder = 'メーカー名\n型番・商品名';
+    input.spellcheck = false;
+    input.setAttribute('autocorrect', 'off');
+    input.setAttribute('autocapitalize', 'off');
+    input.setAttribute('autocomplete', 'off');
+    field.append(input);
+    const feedback = element('p', 'feedback');
+    feedback.setAttribute('role', 'status');
     const styles = element('div', 'styles');
     styles.setAttribute('role', 'group');
     styles.setAttribute('aria-label', '文字色');
@@ -157,7 +171,7 @@
     canvas.setAttribute('role', 'img');
     canvas.hidden = true;
     choices.append(bg, lettering, reset);
-    panel.append(header, canvas, choices, styles, note, status, apply, tools);
+    panel.append(header, canvas, choices, field, feedback, styles, note, status, apply, tools);
     container.replaceChildren(panel);
 
     function current() {
@@ -166,12 +180,13 @@
     function controls() {
       const locked = state.busy || !state.image || !current();
       bg.disabled = locked || !!editing || (!background && !pending);
-      lettering.disabled = locked || !!editing || !overlay.text;
+      lettering.disabled = locked || !!editing;
       reset.disabled = locked || !!editing || !(useBackground || useText);
       bg.setAttribute('aria-pressed', String(useBackground));
       lettering.setAttribute('aria-pressed', String(useText));
       reset.setAttribute('aria-pressed', String(!useBackground && !useText));
-      apply.disabled = locked || !!editing || canvas.hidden || (useBackground && !background) || (useText && !state.layout);
+      apply.disabled = locked || !!editing || canvas.hidden || (useBackground && !background)
+        || (useText && (composing || !!textError || !state.layout));
       apply.textContent = committed ? '反映しました' : state.busy ? '反映中…'
         : useText || useBackground ? '1枚目に採用' : '元写真を使う';
       repair.hidden = !cutout || !plate || pending;
@@ -179,7 +194,9 @@
       repair.textContent = editing ? 'キャンセル' : '輪郭を直す';
       title.textContent = editing ? '輪郭を直す' : '1枚目の仕上がり';
       choices.hidden = apply.hidden = !!editing;
-      styles.hidden = !!editing || !useText || !state.overlay.text;
+      field.hidden = feedback.hidden = styles.hidden = !!editing || !useText;
+      input.disabled = locked || field.hidden;
+      input.setAttribute('aria-invalid', String(!!textError));
       for (const {style,button} of swatches) {
         button.disabled = locked || styles.hidden;
         button.setAttribute('aria-pressed', String(state.overlay.style === style));
@@ -215,7 +232,7 @@
         if (state.layout) {
           state.overlay.x = state.layout.x / canvas.width;
           state.overlay.y = state.layout.y / canvas.height;
-        } else if (useText) throw Error('文字を表示できませんでした。文字をオフにできます。');
+        } else if (useText && state.overlay.text) throw Error('文字を表示できませんでした。文字をオフにできます。');
         canvas.hidden = false;
         canvas.setAttribute('aria-label', (useBackground && background ? '背景つきの1枚目' : '元の1枚目')
           + (useText ? '　' + state.overlay.text : ''));
@@ -229,6 +246,36 @@
       finally { controls(); }
     }
     const clearGestures = root.MercariPhotoTextEditor.bindGestures(canvas, () => state, () => !editing && current(), render);
+    // Keep the live value and selection in the textarea, including IME conversions
+    // and trailing newlines. Only the preview uses the normalized overlay.
+    function editText() {
+      if (composing || input.disabled || !current() || !useText || editing || state.busy) return;
+      clearGestures(state);
+      const value = input.value.replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(/\t/g, ' ').trim();
+      const next = text.normalizeOverlay({...state.overlay, text:value});
+      textError = !value ? '文字を入力するか、「文字」をオフにしてください。'
+        : next.text !== value ? `文字は${text.MAX_TEXT_LENGTH}文字・${text.MAX_LINES}行以内で入力してください。` : '';
+      feedback.textContent = textError;
+      // Never preview or export a silently shortened model number.
+      if (textError) next.text = '';
+      state.overlay = next;
+      render();
+    }
+    input.addEventListener('compositionstart', () => { composing = true; controls(); });
+    input.addEventListener('compositionend', () => { composing = false; editText(); });
+    input.addEventListener('input', editText);
+    function hasTextEdits() {
+      return useText && (composing || !!textError || state.overlay.text !== initialText);
+    }
+    function needsTextReview() {
+      if (!current()) return false;
+      if (state.busy) return true;
+      if (!hasTextEdits()) return false;
+      const target = editing ? finish : textError || composing ? input : apply;
+      if (!editing && !textError) feedback.textContent = '修正した文字は「1枚目に採用」で反映できます。';
+      target.scrollIntoView?.({block:'center'});
+      return true;
+    }
     function choose(withBackground, withText) {
       if (state.busy || !current() || editing) return;
       clearGestures(state);
@@ -402,7 +449,11 @@
           if (!current()) return false;
           cutout = prepared;
           compose();
-          if (uncertain) useBackground = useText = false;
+          if (uncertain) {
+            useBackground = false;
+            // The user may already be correcting the label while the mask loads.
+            if (!hasTextEdits()) useText = false;
+          }
         } else {
           background = await load(sourceUrl(photo), abort.signal);
         }
@@ -470,7 +521,7 @@
       cutout = plate = background = state.image = null;
       sessions.delete(container);
     }
-    const controller = Object.freeze({destroy, ready:prepare()});
+    const controller = Object.freeze({destroy, ready:prepare(), needsTextReview});
     sessions.set(container, controller);
     return controller;
   }

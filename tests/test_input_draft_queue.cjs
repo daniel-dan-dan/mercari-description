@@ -119,8 +119,8 @@ for (const busy of [false, true, false]) {
 assert.match(indexHtml, /id="draft-btn"[^>]*>メルカリに保存</);
 assert.match(indexHtml, /<strong>このアプリに保存した商品<\/strong>/);
 assert.match(indexHtml, /この端末内に一時保存します/);
-assert.match(indexHtml, /styles\.css\?v=20261220c/);
-assert.match(indexHtml, /app\.js\?v=20261220c/);
+assert.match(indexHtml, /styles\.css\?v=20261220d/);
+assert.match(indexHtml, /app\.js\?v=20261220d/);
 
 assert.match(source, /const DB_VERSION = 2;/);
 assert.match(source, /const DB_TEMPORARY_DRAFT_STORE = 'inputDrafts';/);
@@ -151,7 +151,7 @@ assert.match(styles, /\.temporary-draft-card/);
 assert.match(styles, /\.btn\.temporary-save-btn/);
 
 const serviceWorker = fs.readFileSync('sw.js', 'utf8');
-assert.match(serviceWorker, /mercari-description-v20261220c/);
+assert.match(serviceWorker, /mercari-description-v20261220d/);
 
 console.log(JSON.stringify({
   ok: true,
@@ -160,5 +160,5 @@ console.log(JSON.stringify({
   compactPhotoFields: Object.keys(compactPhoto),
   measurementCount: hooks.temporaryDraftMeasurementCount_(compactState),
   statuses: ['incomplete', 'saved', 'failed', 'generated'],
-  version: 'v20261220c',
+  version: 'v20261220d',
 }));

@@ -90,7 +90,9 @@ function open(options={}) {
   const [canvas,choices,styles,status,apply] = ['preview','choices','styles','status','apply'].map(part);
   const swatches = Object.fromEntries(styles.children.filter(x=>x.tag==='button').map(x=>[x.attrs['data-cover-style'],x]));
   const [background,text,reset] = choices.children;
-  return {...controller,canvas,background,text,reset,status,apply,styles,swatches};
+  const field = part('field'), input = field.children[0], feedback = part('feedback');
+  const type = value => { input.value = value; input.handlers.input(); };
+  return {...controller,canvas,background,text,reset,status,apply,styles,swatches,field,input,feedback,type};
 }
 module.exports = {ctx, open, cutout, container, committed, photo, tick};
 if (require.main === module) (async () => {
@@ -108,6 +110,9 @@ if (require.main === module) (async () => {
   assert.equal(committed.length,0,'preview never commits');
   assert.equal(masks,1);
   assert.equal(session.canvas.text,'MakerAB-123');
+  assert.equal(session.input.value,'Maker\nAB-123');
+  assert.equal(session.field.hidden,false);
+  assert.equal(session.needsTextReview(),false);
   assert.equal(session.swatches['white-gold'].attrs['aria-pressed'],'true');
   assert.deepEqual([session.canvas.ink,session.canvas.inkEdge],['#ffffff','#a87927']);
   const backgroundCanvas = session.canvas.draws[0].image;
@@ -196,6 +201,52 @@ if (require.main === module) (async () => {
   assert.equal(remake.canvas.text,'My label');
   assert.equal(ctx.MercariPhotoText.normalizeOverlay({text:'manual'}).style,'white-black');
 
+  // A seller can correct the first preview, clear it, and re-edit after adoption.
+  const correction = open();
+  await correction.ready;
+  correction.input.handlers.compositionstart();
+  correction.type('にほ');
+  assert.ok(correction.apply.disabled && correction.needsTextReview());
+  assert.equal(correction.canvas.text,'MakerAB-123');
+  correction.input.value='日本製\nAB-456';
+  correction.input.handlers.compositionend();
+  assert.equal(correction.canvas.text,'日本製AB-456');
+  assert.ok(correction.needsTextReview());
+  assert.match(correction.feedback.textContent,/1枚目に採用/);
+  for (const invalid of ['  ', '1\n2\n3\n4\n5', '品'.repeat(101)]) {
+    correction.type(invalid);
+    assert.equal(correction.input.value,invalid);
+    assert.ok(!correction.canvas.hidden && !correction.input.disabled && !correction.field.hidden);
+    assert.ok(correction.apply.disabled && correction.needsTextReview());
+    assert.ok(!correction.canvas.text);
+    assert.equal(correction.input.attrs['aria-invalid'],'true');
+  }
+  correction.type('日本製\nAB-456\n');
+  assert.equal(correction.input.value,'日本製\nAB-456\n');
+  assert.equal(correction.input.attrs['aria-invalid'],'false');
+  correction.text.click();
+  assert.ok(correction.field.hidden && !correction.needsTextReview());
+  correction.text.click();
+  assert.equal(correction.canvas.text,'日本製AB-456');
+  await correction.apply.click();
+  const revised = hydrate(compact(committed.at(-1)));
+  assert.equal(revised.textOverlay.text,'日本製\nAB-456');
+  assert.equal(revised.textOverlay.style,'white-gold');
+  assert.equal(revised.base64HQ,chosen.base64HQ);
+  assert.equal(payload({photos:[revised]}).photos[0].base64,bytes('750,1000,日本製AB-456'));
+  assert.equal(original(revised).base64HQ,photo.base64HQ);
+  const again = open({photo:revised,backgroundBlob:null});
+  await again.ready;
+  assert.equal(again.input.value,'日本製\nAB-456');
+  assert.equal(again.needsTextReview(),false);
+  again.swatches['red-white'].click();
+  again.type('新型\nXY-5');
+  await again.apply.click();
+  assert.equal(revised.textOverlay.text,'日本製\nAB-456');
+  assert.equal(committed.at(-1).textOverlay.text,'新型\nXY-5');
+  assert.equal(committed.at(-1).textOverlay.style,'red-white');
+  assert.equal(JSON.stringify(photo),originalCopy);
+
   const count = committed.length;
   const inactive = open({backgroundBlob:null});
   await inactive.ready;
@@ -209,9 +260,31 @@ if (require.main === module) (async () => {
   assert.equal(await obsolete.ready,false);
   await latest.ready;
   assert.equal(latest.background.disabled,true);
-  assert.equal(latest.text.disabled,true);
+  assert.equal(latest.text.attrs['aria-pressed'],'false');
   assert.equal(latest.styles.hidden,true);
+  latest.text.click();
+  assert.equal(latest.input.value,'');
+  latest.type('手入力');
+  assert.equal(latest.canvas.text,'手入力');
+  obsolete.type('別の商品');
+  assert.equal(latest.canvas.text,'手入力');
   assert.equal(committed.length,count);
+  const scene = ctx.MercariBackgroundScene, prepareCover = scene.prepareCover;
+  let resolving;
+  scene.prepareCover = (image,mask) => new Promise(resolve=>{
+    resolving = () => resolve({...scene.prepare(image,mask),uncertain:true});
+  });
+  const delayed = open();
+  for (let i=0; i<10 && !resolving; i++) await tick();
+  assert.ok(resolving);
+  delayed.type('修正中');
+  resolving();
+  await delayed.ready;
+  scene.prepareCover = prepareCover;
+  assert.equal(delayed.background.attrs['aria-pressed'],'false');
+  assert.equal(delayed.field.hidden,false);
+  assert.equal(delayed.canvas.text,'修正中');
+  assert.ok(delayed.needsTextReview());
   ctx.MercariBackgroundEngine.cutout = async()=>{throw Error('mask failed');};
   const failed = open();
   await failed.ready;

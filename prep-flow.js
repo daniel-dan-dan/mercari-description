@@ -913,6 +913,7 @@ globalThis.MercariPrep = (() => {
   async function submitDraft() {
     if(loading||isProductInputLocked_()||productSwitchInProgress_)return;
     if (drafting(displayed())||saved(displayed())||pending()||displayed()?.conflict) return;
+    if (editor?.needsTextReview()) return;
     let row,op,accepted=false,created=false,started=false;
     const signature=draftFormSignature_(), workflow=getCurrentProductWorkflowId_(), previous=activeTemporaryDraftId;
     try {
@@ -998,6 +999,7 @@ globalThis.MercariPrep = (() => {
     }
     el('prep-again').onclick=handle(()=>{
       if(el('prep-cover')?.querySelector?.('.prep-cover-tools:not([hidden])'))return;
+      if (editor?.needsTextReview()) return;
       if (!confirm('背景を作り直しますか？'))return;
       return begin([],{single:true,refresh:true});
     });
