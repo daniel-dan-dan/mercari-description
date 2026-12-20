@@ -48,9 +48,18 @@ globalThis.MercariPrep = (() => {
     if(previous && previous!==current) throw Error('別画面の更新があるため、入力を別に保存しました。送信前に商品を確認してください。');
   }
   function ordered() {
-    return [...temporaryDrafts].sort((a,b) =>
+    return temporaryDrafts.filter(r=>!saved(byId(r.id))).sort((a,b) =>
       (byId(b.id)?.batch || 0) - (byId(a.id)?.batch || 0) ||
       (byId(a.id)?.position || 0) - (byId(b.id)?.position || 0));
+  }
+  // Keep the photo records and receipts intact. Only confirmed Mercari saves
+  // leave the work queue, including saves restored from a previous version.
+  function savedCopies() {
+    return temporaryDrafts.filter(r=>saved(byId(r.id))).map(record=>{
+      const j=byId(record.id);
+      return {record,at:j.finishedAt || record.updatedAt,
+        note:j.attention ? (j.draftNote || '').replace(/^メルカリに保存済み。/,'') : ''};
+    }).sort((a,b)=>b.at-a.at);
   }
   // The session store has a single "current" key in older versions. A bounded
   // range avoids reading either those photos or the separate cover blobs.
@@ -177,7 +186,6 @@ globalThis.MercariPrep = (() => {
     const readyRows=rows.filter(ready);
     const active=rows.map(r=>byId(r.id)).filter(Boolean);
     const processing=active.filter(j=>running(j.status)||running(j.backgroundStatus)||drafting(j)&&!review(j)).length;
-    const done=active.filter(saved).length;
 
     el('prep-progress').hidden=!active.length || !readyRows.some(r=>r.id!==activeTemporaryDraftId);
     el('prep-next').hidden=!readyRows.some(r=>r.id!==activeTemporaryDraftId);
@@ -186,7 +194,6 @@ globalThis.MercariPrep = (() => {
     if (active.length) el('temporary-draft-summary').textContent=[
       processing?'処理中 '+processing+'件':'',
       toReview.length?'要確認 '+toReview.length+'件':'',
-      done?'メルカリに保存済み '+done+'件':'',
     ].filter(Boolean).map(part=>part.replace(' ', '\u00a0')).join('　') || '確認待ち '+readyRows.length+'件';
     for (const card of el('temporary-draft-list').querySelectorAll('[data-temporary-draft-id]')) {
       const id=card.dataset.temporaryDraftId, r=summaries.get(id);
@@ -982,7 +989,7 @@ globalThis.MercariPrep = (() => {
     } catch(e) {fail(e);}
   }
   return {init,generate,submitDraft,decorate,ordered,resume,protectedItem,forget,buttons,photoSelection,pending,resolved,
-    restorePrompt,
+    restorePrompt,savedCopies,receiptKey:id=>prefix+id,
     ping:(url,version,coverMode)=>{
       versions.set(url,version);
       if (coverMode===mode) editUrls.add(url);

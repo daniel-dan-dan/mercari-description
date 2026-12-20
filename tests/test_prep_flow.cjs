@@ -62,6 +62,22 @@ for (const [patch,ready] of [[{},true],[{conflict:'編集'},false],[{draftStatus
 }
 const saved=p.draftPatch({inventoryLink:{status:'needs_review'}},finished);
 assert.ok(saved.attention);
+const states=['pending','running','sending','unknown','needs_review','error','failed'];
+context.fixtures=[row,{id:'plain'},{id:'unfinished'},...states.map(id=>({id}))];
+run('temporaryDrafts=fixtures');
+p.jobs.set(row.id,{...finished,...saved});
+p.jobs.set('plain',p.draftPatch({},{}));
+for (const id of states) p.jobs.set(id,{draftStatus:id});
+const prep=context.MercariPrep;
+assert.deepEqual(Array.from(prep.ordered(),r=>r.id),['unfinished',...states]);
+assert.equal(prep.savedCopies().length,2);
+assert.equal(prep.savedCopies().find(c=>c.record.id==='plain').note,'');
+assert.match(prep.savedCopies().find(c=>c.record.id===row.id).note,/在庫/);
+p.jobs.set(row.id,p.draftPatch({manualReviewFields:['brand']},{manualCategory:true}));
+assert.match(prep.savedCopies().find(c=>c.record.id===row.id).note,/カテゴリ.*ブランド/);
+run('temporaryDrafts=fixtures.slice(0,2)');
+assert.equal(prep.ordered().length,0);
+assert.equal(prep.savedCopies().length,2);
 assert.ok(p.review(saved));
 assert.equal(p.progress(saved),'メルカリに保存済み');
 for (const draftStatus of ['pending','running','sending']) {

@@ -1265,6 +1265,7 @@ async function init() {
     scheduleSave();
   });
   el('temporary-draft-list').addEventListener('click', handleTemporaryDraftAction_);
+  el('saved-draft-list').addEventListener('click', handleTemporaryDraftAction_);
   el('generate-btn').addEventListener('click', generateDescription);
   el('retry-btn').addEventListener('click', retryGeneration);
   const listingStyleRefreshBtn = el('listing-style-refresh-btn');
@@ -5330,8 +5331,7 @@ function otherAccessoryText_(research, review) {
   research.standard_accessories.forEach((item, index) => {
     const choice = review.choices?.[index];
     // Parts-list IDs for the built-in hardware of an assembled item aren't
-    // loose accessories. Keep every entry in the private review, and always
-    // report it if the seller explicitly marks it included or missing.
+    // loose accessories. Preserve explicit declarations from notes and older drafts.
     if (choice!=='included' && choice!=='missing' &&
         /^組[立み]+て?部品\s*[0-9０-９]{5,}(?:[（(].*[）)])?$/.test(item.name)) return;
     (choice === 'included' ? included : choice === 'missing' ? missing : unknown).push(item.name);
@@ -5347,7 +5347,7 @@ function otherAccessoryText_(research, review) {
   const present = unique([...included, ...added]);
   const lines = present.map(x => '・' + x);
   if (absent.length) lines.push('欠品：' + absent.join('、'));
-  // Spoken contents describe this item. Unknown standard accessories stay in the review UI.
+  // Spoken contents describe this item. Do not add unconfirmed items to a seller's own list.
   const pending = unique(unknown);
   if (pending.length && !review.sellerAccessories) {
     const names = pending.join('、');
@@ -5445,81 +5445,36 @@ function renderOtherReview_() {
     operation: typeof saved.operation === 'string' ? saved.operation.slice(0, 1500) : '動作未確認です。',
     choices: research.standard_accessories.map((x, i) => ['included','missing'].includes(saved.choices?.[i]) ? saved.choices[i] : 'unknown') };
   const source = url => `<a href="${escapeHtml(otherSourceUrl_(url))}" target="_blank" rel="noopener noreferrer">出典</a>`;
-  panel.innerHTML = `<h3>商品調査・付属品・動作確認</h3>
+  panel.innerHTML = `<h3>商品調査・動作確認</h3>
     <p class="note">調べた商品：${escapeHtml([research.manufacturer, research.model].filter(Boolean).join(' ') || '型番未確認')}</p>
     <p class="note small">${escapeHtml(research.note)}</p>
     ${research.features.length ? `<ul class="other-facts">${research.features.map(x => `<li>${escapeHtml(x.text)} ${source(x.source_url)}</li>`).join('')}</ul>` : ''}
-    ${research.standard_accessories.length ? '<p class="note small">実際の付属・欠品を確認してください。</p>' : ''}
-    ${research.standard_accessories.length ? '<div class="button-row"><button class="btn small" type="button" data-other-bulk="included">すべて付属</button><button class="btn small" type="button" data-other-bulk="missing">すべて欠品</button></div>' : ''}
-    <div class="other-accessories">${research.standard_accessories.map((x, i) => `<label>${escapeHtml(x.name)} ${source(x.source_url)}
-      <select data-other-choice="${i}" aria-label="${escapeHtml(x.name)}の有無">
-      <option value="unknown" ${!['included','missing'].includes(review.choices?.[i]) ? 'selected' : ''}>要確認</option>
-      <option value="included" ${review.choices?.[i] === 'included' ? 'selected' : ''}>付属しています${x.observation === 'pictured' ? '（写真の候補）' : ''}</option>
-      <option value="missing" ${review.choices?.[i] === 'missing' ? 'selected' : ''}>欠品しています</option></select></label>`).join('')}</div>
-    ${research.pictured_accessories.length ? `<p class="note small">写真に見える候補：${escapeHtml(research.pictured_accessories.join('、'))}</p>` : ''}
-    <label for="other-extras">${research.standard_accessories.length ? 'その他の付属品' : '付属品'}</label>
-    <textarea id="other-extras" data-other-field="extras" rows="2" maxlength="1500" placeholder="実際に付属するものを1行ずつ。付属品がない場合は「なし」。">${escapeHtml(review.extras || '')}</textarea>
     <label for="other-operation">動作確認</label>
     <textarea id="other-operation" data-other-field="operation" rows="3" maxlength="1500" placeholder="実際に確認した内容と結果。未確認の部分も記載してください。">${escapeHtml(review.operation || '動作未確認です。')}</textarea>
     <p class="note small" data-other-status role="status"></p>`;
-  const change = event => {
-    if (lastAiData !== data || isProductInputLocked_()) return;
+  // Accessories are edited in the description itself. Keep saved choices
+  // and voice notes intact, including those created with the older UI.
+  panel.oninput = event => {
     const target = event.target;
-    const changingContents = !!target.dataset.otherBulk || target.dataset.otherChoice !== undefined || target.dataset.otherField==='extras';
-    const oldOpening = changingContents ? otherOpening_(data,research,review) : '';
-    const oldAccessories = otherAccessoryText_(research, review);
-    const oldOperation = String(review.operation || '').trim() || '動作未確認です。';
-    if (target.dataset.otherBulk) {
-      if (!['included','missing'].includes(target.dataset.otherBulk)) return;
-      review.choices = research.standard_accessories.map(() => target.dataset.otherBulk);
-      panel.querySelectorAll('[data-other-choice]').forEach(select => { select.value = target.dataset.otherBulk; });
-    }
-    else if (target.dataset.otherChoice !== undefined) review.choices[Number(target.dataset.otherChoice)] = target.value;
-    else if (['extras','operation'].includes(target.dataset.otherField)) review[target.dataset.otherField] = target.value;
-    else return;
-    // Update only exact machine-written text. Never overwrite a seller edit.
-    if (changingContents) review.manualAccessories = true;
-    else review.manualOperation = true;
+    if (lastAiData !== data || isProductInputLocked_() || target.dataset.otherField !== 'operation') return;
+    const oldText = String(review.operation || '').trim() || '動作未確認です。';
+    review.operation = target.value;
+    review.manualOperation = true;
+    const newText = String(review.operation || '').trim() || '動作未確認です。';
     const textarea = el('result-text');
-    const newOpening = changingContents ? otherOpening_(data,research,review) : '';
-    if (oldOpening !== newOpening && textarea.value.startsWith(oldOpening+'\n\n【商品名】')) {
-      textarea.value = newOpening + textarea.value.slice(oldOpening.length);
-    }
-    // When a seller removes an accessory, an untouched auto-title must not
-    // still advertise it. Never regenerate a manually edited title or name.
-    const titleInput = el('title-text');
-    if (changingContents && !mercariTitleCompositionActive_ && data.generatedTitle &&
-        titleInput?.value === data.generatedTitle && data.generatedName &&
-        otherSectionMatches_(textarea.value, '商品名', data.generatedName)) {
-      const nextTitle = normalizeMercariTitle(confirmedItemName_({...data, item:data.generatedTitle}));
-      const nextName = confirmedItemName_({...data, item:data.generatedName});
-      if (nextTitle && nextName && (nextTitle !== data.generatedTitle || nextName !== data.generatedName)) {
-        textarea.value = textarea.value.replace('【商品名】\n' + data.generatedName, ()=>'【商品名】\n' + nextName);
-        titleInput.value = data.title = data.generatedTitle = nextTitle;
-        data.generatedName = nextName;
-        updateTitleFieldDisplay_();
-      }
-    }
-    for (const [label, oldText, newText] of [
-      ['付属品', oldAccessories, otherAccessoryText_(research, review)],
-      ['動作確認', oldOperation, String(review.operation || '').trim() || '動作未確認です。'],
-    ]) {
-      const prefix = '【' + label + '】\n';
-      if (newText === oldText) continue;
+    if (oldText !== newText) {
       const status = panel.querySelector('[data-other-status]');
       status.textContent = '';
-      if (otherSectionMatches_(textarea.value, label, newText)) continue;
-      if (otherSectionMatches_(textarea.value, label, oldText)) textarea.value = textarea.value.replace(prefix + oldText, () => prefix + newText);
-      else {
-        status.textContent = '【' + label + '】は説明文で直接編集されています。下書きには説明文の内容を使います。';
+      if (otherSectionMatches_(textarea.value, '動作確認', oldText)) {
+        const prefix = '【動作確認】\n';
+        textarea.value = textarea.value.replace(prefix + oldText, () => prefix + newText);
+      } else if (!otherSectionMatches_(textarea.value, '動作確認', newText)) {
+        status.textContent = '【動作確認】は説明文で直接編集されています。下書きには説明文の内容を使います。';
       }
     }
     data.description = textarea.value;
     scheduleSave(); updateDraftChecklist();
   };
-  panel.onchange = change;
-  panel.oninput = event => { if (event.target.dataset.otherField) change(event); };
-  panel.onclick = event => { if (event.target.dataset.otherBulk) change(event); };
 }
 
 function apparelSizeBlock_(tagSize, measurementText) {
@@ -7017,7 +6972,7 @@ async function pruneExpiredTemporaryDrafts_() {
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(
-      [DB_TEMPORARY_DRAFT_STORE, DB_TEMPORARY_DRAFT_SUMMARY_STORE],
+      [DB_TEMPORARY_DRAFT_STORE, DB_TEMPORARY_DRAFT_SUMMARY_STORE, DB_STORE],
       'readwrite'
     );
     const draftStore = tx.objectStore(DB_TEMPORARY_DRAFT_STORE);
@@ -7028,9 +6983,18 @@ async function pruneExpiredTemporaryDrafts_() {
       const rows = Array.isArray(request.result) ? request.result : [];
       rows.forEach(row => {
         if (!row?.id || !isStoredPhotoRecordExpired_(row.updatedAt || row.createdAt)) return;
-        draftStore.delete(row.id);
-        summaryStore.delete(row.id);
-        deleted += 1;
+        // A Mac receipt may arrive after the last edit. Check it in the
+        // same transaction, even on startup before jobs have been loaded.
+        const key = globalThis.MercariPrep?.receiptKey?.(row.id);
+        if (!key) return;
+        const receipt = tx.objectStore(DB_STORE).get(key);
+        receipt.onsuccess = () => {
+          const job = receipt.result;
+          if (job?.draftStatus === 'done' && !isStoredPhotoRecordExpired_(job.finishedAt || job.touched || row.updatedAt)) return;
+          draftStore.delete(row.id);
+          summaryStore.delete(row.id);
+          deleted += 1;
+        };
       });
     };
     request.onerror = (e) => reject(e.target.error);
@@ -7162,25 +7126,53 @@ function formatTemporaryDraftDate_(value) {
   }).format(date);
 }
 
+let savedCopyMarkup_ = '';
+function renderSavedCopies_() {
+  const stage = el('saved-draft-stage'), notes = el('saved-draft-notes');
+  if (!stage || !notes) return;
+  const copies = globalThis.MercariPrep?.savedCopies?.() || [];
+  const alerts = copies.filter(copy => copy.note);
+  stage.hidden = !copies.length;
+  notes.hidden = !alerts.length;
+  const key = JSON.stringify(copies.map(({record,at,note}) =>
+    [record.id,temporaryDraftDisplayName_(record),at,note,record.id === activeTemporaryDraftId]));
+  if (savedCopyMarkup_ === key) return;
+  const name = record => escapeHtml(temporaryDraftDisplayName_(record));
+  el('saved-note-count').textContent = alerts.length + '件';
+  el('saved-draft-note-list').innerHTML = alerts.map(({record,note}) =>
+    `<li><strong>${name(record)}</strong>${escapeHtml(note)}</li>`).join('');
+  el('saved-draft-list').innerHTML = copies.map(({record,at}) => {
+    const active = record.id === activeTemporaryDraftId;
+    return `<li data-temporary-draft-id="${escapeHtml(record.id)}">
+      <span><strong>${name(record)}</strong>${escapeHtml(formatTemporaryDraftDate_(at))}</span>
+      <button type="button" class="btn small" data-temporary-action="open" ${active ? 'disabled' : ''}>${active ? '表示中' : '開く'}</button>
+      <button type="button" class="btn small temporary-delete-btn" data-temporary-action="delete" aria-label="${name(record)}の控えを削除">削除</button>
+    </li>`;
+  }).join('');
+  savedCopyMarkup_ = key;
+}
+
 const temporaryCardCache_ = new WeakMap();
 function renderTemporaryDrafts_() {
+  const rows = globalThis.MercariPrep?.ordered() || temporaryDrafts;
+  renderSavedCopies_();
   const tray = el('temporary-draft-stage');
-  if (tray) tray.hidden = temporaryDrafts.length === 0;
+  if (tray) tray.hidden = rows.length === 0;
   const list = el('temporary-draft-list');
   const count = el('temporary-draft-count');
   const summary = el('temporary-draft-summary');
   if (!list || !count || !summary) return;
-  count.textContent = `${temporaryDrafts.length}件`;
+  count.textContent = `${rows.length}件`;
   summary.textContent = '';
   summary.hidden = true;
 
-  if (!temporaryDrafts.length) {
+  if (!rows.length) {
     temporaryCardCache_.delete(list);
     list.innerHTML = '<div class="temporary-draft-empty">このアプリに保存した商品はまだありません</div>';
+    globalThis.MercariPrep?.decorate();
     return;
   }
 
-  const rows = globalThis.MercariPrep?.ordered() || temporaryDrafts;
   function markup(record) {
     const photoBase64 = safeTemporaryThumbnailBase64_(record.thumbnailBase64);
     const mediaType = ['image/jpeg', 'image/png', 'image/webp'].includes(record.thumbnailMediaType)
@@ -7452,6 +7444,7 @@ async function openTemporaryDraft_(id) {
   renderTemporaryDrafts_();
   const tray = el('temporary-draft-stage');
   if (tray) tray.open = false;
+  if (el('saved-draft-stage')) el('saved-draft-stage').open = false;
   window.scrollTo({ top: 0, behavior: 'smooth' });
   globalThis.MercariPrep?.resume();
   return record;

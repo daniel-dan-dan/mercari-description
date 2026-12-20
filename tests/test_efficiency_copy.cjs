@@ -42,7 +42,9 @@ function show(info) {
   run('lastAiData=fixture');
   h.renderOtherReview_();
 }
-const change=(i,value)=>panel.onchange({target:{dataset:{otherChoice:String(i)},value}});
+// Reopen a previously checked item with its old accessory selections.
+const change=(i,value)=>{ctx.fixture.other_review.choices[i]=value;show(ctx.fixture)};
+const editOperation=()=>panel.oninput({target:{dataset:{otherField:'operation'},value:'通電のみ確認しました。'}});
 show(ai);
 change(0,'missing');
 assert.doesNotMatch(text.value+title.value,/リモコンで|リモコン付き/);
@@ -54,7 +56,7 @@ assert.match(text.value,/欠品：リモコン、組立部品 120035/);
 show(v.apply(data,{},'other'));
 title.value='私が編集した商品名';
 text.value=text.value.replace('青いボディです。','私が入力した紹介です。').replace(/【商品名】\n[^\n]+/,'【商品名】\n本人の記録');
-change(0,'missing');
+editOperation();
 assert.match(text.value,/私が入力した紹介です。/);
 assert.match(text.value,/【商品名】\n本人の記録/);
 assert.equal(title.value,'私が編集した商品名');
@@ -95,7 +97,7 @@ assert.match(text.value,/JA×かわいいブランド ロングネーム/);
 assert.equal(text.value.match(/JA/g).length,1);
 assert.equal(ctx.missingTitleWordsInDescription_().length,0);
 const noList={...data,item:'スキーブーツ',title_keywords:[],research:{},photo_notes:['全体','側面'],photo_count:2};
-const setExtras=value=>panel.onchange({target:{dataset:{otherField:'extras'},value}});
+const setExtras=value=>{ctx.fixture.other_review.extras=value;show(ctx.fixture)};
 show(v.apply({...data,photo_notes:['全体','付属品']},{},'other'));
 assert.match(text.value,/※取扱説明書、ローラーの有無は未確認です。/);
 assert.doesNotMatch(text.value,/要確認|欠品：|組立部品/);
@@ -113,7 +115,7 @@ assert.match(text.value,/【付属品】\n・持ち運び用ケース/);
 setExtras('');
 assert.match(text.value,/【付属品】\n付属品の有無は掲載写真をご確認ください。/);
 text.value=text.value.replace('付属品の有無は掲載写真をご確認ください。','純正のケースが1点付属します。');
-setExtras('予備のケース');
+editOperation();
 assert.match(text.value,/純正のケースが1点付属します。/);
 for (const partial of [{photo_count:3},{photo_notes:['正面',' ']},{photo_notes:[]},{photo_notes:null}]) {
   assert.match(render(v.apply({...noList,...partial},{},'other')),/付属品は確認中です。/);

@@ -3475,6 +3475,39 @@ select {
   line-height: 1.5;
 }
 
+.saved-drafts {
+  margin: 0 0 8px;
+  color: #555;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.saved-drafts > summary {
+  padding: 12px 8px;
+  font-weight: 700;
+  cursor: pointer;
+}
+#saved-draft-notes > summary {
+  color: #83490b;
+  background: #fff6df;
+  border-radius: 10px;
+}
+.saved-drafts ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px;
+  max-height: 46vh;
+  overflow: auto;
+}
+.saved-drafts li {
+  padding: 10px 0;
+  border-bottom: 1px solid #eee;
+  line-height: 1.55;
+}
+.saved-drafts strong { display: block; }
+#saved-draft-list li { display: flex; align-items: center; gap: 8px; }
+#saved-draft-list li > span { flex: 1; min-width: 0; }
+#saved-draft-list button { flex: none; }
+
 .temporary-draft-list {
   display: grid;
   gap: 8px;
@@ -4318,7 +4351,7 @@ button.draft-check-item { display: grid; grid-template-columns: 24px minmax(0, 1
 .other-review-panel { margin: 16px 0; overflow-wrap: anywhere; }
 .other-review-panel a { color: #a92b42; text-decoration: underline; }
 .other-review-panel label { display: block; margin-top: 12px; }
-.other-review-panel textarea, .other-review-panel select { width: 100%; box-sizing: border-box; }
+.other-review-panel textarea { width: 100%; box-sizing: border-box; }
 .other-review-panel textarea { min-height: 96px; font-size: 16px; line-height: 1.6; }
 .other-facts { padding-left: 1.3em; }
 .other-facts li { margin-bottom: 8px; }
