@@ -4401,12 +4401,12 @@ body:has(#phone-assist[open]) { overflow: hidden; }
 body:has(#main-screen:not([hidden])) { background: #fff; }
 #main-screen { box-shadow: none; }
 #description-panel {
-  --photo-surface: #faf5f4;
-  --photo-line: #ebdad9;
-  --text-surface: #f3f6fa;
-  --text-line: #d2deeb;
-  --details-surface: #f2f7f2;
-  --details-line: #ccdfd0;
+  --photo-surface: #f7f1e7;
+  --photo-line: #e6d7bf;
+  --text-surface: #f0f2e6;
+  --text-line: #d5dbbc;
+  --details-surface: #f2ede8;
+  --details-line: #decec2;
 }
 .listing-progress { border-bottom-color: #d9dee5; }
 #product-input-stage .workflow-stage-body { padding-top: 0; }
@@ -4423,7 +4423,7 @@ body:has(#main-screen:not([hidden])) { background: #fff; }
 #product-input-stage[open] > summary,
 #result-section:has(> #prep-preview:not([hidden])) > h2 {
   border-radius: 15px 15px 0 0;
-  border-bottom-color: #ede1df;
+  border-bottom-color: var(--photo-line);
 }
 #product-input-stage .photo-step, #result-section #prep-preview {
   margin-top: 0;
@@ -4458,17 +4458,17 @@ body:has(#main-screen:not([hidden])) { background: #fff; }
   background: var(--text-surface);
   border-color: var(--text-line);
 }
-.listing-copy textarea:not(:focus), .listing-copy .btn { border-color: #c4d1de; }
+.listing-copy textarea:not(:focus), .listing-copy .btn { border-color: var(--text-line); }
 #measurement-fields .measurement-section, #mercari-settings {
   background: var(--details-surface);
   border-color: var(--details-line);
 }
 .measurement-row input:not(:focus),
 #mercari-settings :is(input, select):not(:focus):not([aria-invalid="true"]):not(.invalid) {
-  border-color: #bed2c4;
+  border-color: var(--details-line);
 }
 #mercari-settings .mercari-category-label { margin-top: 12px; }
-#inventory-details { border-color: #c9dccd; }
+#inventory-details { border-color: var(--details-line); }
 #listing-action-bar {
   border-color: transparent;
   box-shadow: none;
