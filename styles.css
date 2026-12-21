@@ -3766,7 +3766,9 @@ button:focus-visible, summary:focus-visible, a:focus-visible {
 #inventory-details[open] ~ #inventory-lookup-error,
 #m-brand:not(:focus) + #brand-hint { display:none; }
 #result-section { scroll-margin-top: 78px; }
-#result-text { font-size: 16px; }
+/* Keep the editable title and description at the same size before and during
+   focus so iOS does not zoom into the field when the keyboard opens. */
+#title-text, #result-text { font-size: 16px; }
 .photo-count-pill { white-space: nowrap; flex-shrink: 0; font-size: 12px; }
 .photo-step .file-label { padding-inline: 8px; flex-wrap: wrap; }
 .photo-step .preview-grid:empty { display: none; }

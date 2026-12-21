@@ -15,7 +15,7 @@ function fixture(waitingVersion) {
     postMessage(data,ports){assert.equal(data.type,'GET_APP_VERSION');if(version==='deferred')deferred.push(ports[0]);else ports[0].postMessage({type:'APP_VERSION',version});}});
   const registration={waiting: waitingVersion ? worker(waitingVersion) : null,installing:null,
     addEventListener(name,fn){registrationEvents[name]=fn;},update:async()=>{updates++;}};
-  const ctx={console,WeakSet,setTimeout,clearTimeout,URL,
+  const ctx={console,WeakSet,setTimeout,clearTimeout,URL,AbortController,
     DOMParser:class {parseFromString(version){return {querySelector:()=>({textContent:version})};}},
     location:{href:'https://test.invalid/app/',replace:url=>operations.push(url)},
     fetch:async()=>({ok:true,text:async()=>publishedVersion}),
@@ -32,6 +32,7 @@ function fixture(waitingVersion) {
       register:async(url,options)=>{assert.equal(url,'sw.js');assert.equal(options.updateViaCache,'none');return registration;}}}};
   ctx.window=ctx;ctx.globalThis=ctx;vm.createContext(ctx);vm.runInContext(bootstrap,ctx);
   return {registration,worker,events,registrationEvents,windowEvents,deferred,operations,
+    ctx,
     control:ctx.navigator.serviceWorker,
     setSaveError:value=>{saveError=value;},setPublishedVersion:value=>{publishedVersion=value;},
     get note(){return note;},get inserted(){return inserted;},get updates(){return updates;}};
@@ -42,6 +43,28 @@ const tick=()=>new Promise(setImmediate);
   const h=fixture(version);await tick();assert.equal(h.note,undefined,`no false update for ${version}`);assert.equal(h.updates,1);
  }
  const h=fixture('v20260920r');await tick();assert.equal(h.note.dataset.version,'v20260920r');assert.equal(h.note.children[0].textContent,'アプリを更新できます。');assert.equal(h.inserted,1);
+ for(const stalled of ['headers','body']) {
+  const f=fixture('v20260921a');await tick();
+  const [hint,retry]=f.note.children, normalFetch=f.ctx.fetch;
+  let timeout;
+  f.ctx.setTimeout=fn=>{timeout=fn;return 1;};
+  f.ctx.fetch=async(url,{signal})=>{
+    const hang=()=>new Promise((_,reject)=>signal?.addEventListener('abort',()=>reject(new Error('aborted'))));
+    return stalled==='headers' ? hang() : {ok:true,text:hang};
+  };
+  const first=retry.click();
+  await tick();
+  assert.ok(retry.disabled);
+  assert.equal(typeof timeout,'function','a stalled update must have a deadline');
+  timeout();await tick();
+  assert.equal(retry.disabled,false);
+  await first;
+  assert.match(hint.textContent,/最新版に接続できません/);
+  assert.deepEqual(f.operations,[]);
+  f.ctx.fetch=normalFetch;f.ctx.setTimeout=setTimeout;
+  await retry.click();
+  assert.deepEqual(f.operations,['save','https://test.invalid/app/?appVersion=v20260921a']);
+ }
  h.windowEvents.pageshow();await tick();assert.equal(h.inserted,1);
  h.registration.waiting=null;h.events.controllerchange();await tick();assert.equal(h.note,undefined,'notice clears after activation');
  h.registration.installing=h.worker('v20260921a');h.registration.installing.state='installing';h.registrationEvents.updatefound();

@@ -69,6 +69,8 @@ function controls(options) {
   assert.equal(ui.apply.hidden,true);
   assert.equal(ui.styles.hidden,true);
   assert.ok(ui.apply.disabled && ui.undo.disabled && !ui.tools.hidden);
+  assert.equal(await ui.applyForDraft(()=>true),false,'do not send an old photo while repairing');
+  assert.match(ui.status.textContent,/輪郭の修正/);
   ui.pointer('pointerdown',30,100);
   ui.pointer('pointermove',62,100);
   ui.pointer('pointerdown',250,160,2);
@@ -138,8 +140,14 @@ function controls(options) {
   await legacy.ready;
   assert.equal(legacy.background.attrs['aria-pressed'],'true');
   legacy.repair.click();
+  legacy.pointer('pointerdown',60,100);
+  assert.equal(await legacy.applyForDraft(()=>true),false);
+  legacy.pointer('pointerup',62,100);
   legacy.finish.click();
   assert.equal(previews,2,'room previews still support manual edits');
+  assert.equal(await legacy.applyForDraft(()=>true),true);
+  assert.equal(committed.length,2,'a finished repair is an explicit change');
+  assert.ok(committed.at(-1).backgroundSource);
   const valid = await cutout(source.image);
   engine.cutout = async()=>{throw Error('worker off');};
   const withOutline={outline:'stub'};

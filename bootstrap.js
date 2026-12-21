@@ -3,7 +3,7 @@
 (() => {
   if (window.lucide) window.lucide.createIcons();
   if (!('serviceWorker' in navigator)) return;
-  const version = globalThis.MercariPublicConfig?.version || 'v20261221h';
+  const version = globalThis.MercariPublicConfig?.version || 'v20261221i';
   function releaseNumber(value) {
     const match = /^v(\d{8})([a-z]+)$/.exec(String(value || ''));
     return match ? [Number(match[1]), [...match[2]].reduce((n, c) => n * 26 + c.charCodeAt(0) - 96, 0)] : null;
@@ -16,6 +16,22 @@
     document.getElementById('app-update-note')?.remove();
   }
   let updateInProgress = false;
+  async function readPublishedVersion(destination) {
+    // The response can stall after the headers. Keep the deadline through
+    // body reading, but never cancel the subsequent local save.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    try {
+      const response = await fetch(destination, { cache: 'no-store', redirect: 'error', signal: controller.signal });
+      if (!response.ok) return null;
+      const html = new DOMParser().parseFromString(await response.text(), 'text/html');
+      return controller.signal.aborted ? null : html.querySelector('.app-version')?.textContent.trim();
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   async function openNewVersion(target, button, hint) {
     if (updateInProgress) return;
     updateInProgress = button.disabled = true;
@@ -24,9 +40,7 @@
     try {
       const destination = new URL('./', location.href);
       destination.searchParams.set('appVersion', target);
-      const response = await fetch(destination, { cache: 'no-store', redirect: 'error' }).catch(() => null);
-      const html = response?.ok && new DOMParser().parseFromString(await response.text(), 'text/html');
-      const nextVersion = html && html.querySelector('.app-version')?.textContent.trim();
+      const nextVersion = await readPublishedVersion(destination);
       if (!isNewer(nextVersion)) throw new Error('最新版に接続できません。通信を確認してからお試しください。');
       unlock = await saveBeforeAppUpdate_();
       location.replace(destination.href);

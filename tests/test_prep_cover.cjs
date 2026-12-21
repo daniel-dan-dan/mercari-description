@@ -203,6 +203,79 @@ if (require.main === module) (async () => {
   assert.equal(committed.at(-1).listingBase64HQ,chosen.listingBase64HQ);
   assert.equal(committed.at(-1).backgroundSource,undefined);
 
+  // The same background is available for re-selection after an explicit
+  // rejection. Remounting or correcting a model must not switch it back on.
+  const coverId = 'prep-choice-1';
+  const adopted = open({coverId});
+  await adopted.ready;
+  adopted.background.click();
+  await adopted.apply.click();
+  const textOnly = hydrate(compact(committed.at(-1)));
+  assert.equal(textOnly.prepCoverId,coverId);
+  assert.ok(!textOnly.backgroundSource);
+  const legacy = open({photo:{...textOnly,prepCoverId:undefined},coverId});
+  await legacy.ready;
+  assert.equal(legacy.background.attrs['aria-pressed'],'false');
+  async function saveChoice(input,change,options={}) {
+    const writes=[];
+    const ui = open({photo:input,coverId,...options,onApply:(output,isCurrent,forDraft)=>{
+      assert.ok(isCurrent() && forDraft);
+      writes.push(output);
+    }});
+    await ui.ready;
+    assert.equal(await ui.applyForDraft(()=>true),true);
+    assert.equal(writes.length,0,'opening the editor does not adopt a suggestion');
+    change(ui);
+    ui.toggle.click();
+    assert.equal(await ui.applyForDraft(()=>true),true);
+    assert.equal(writes.length,1);
+    const result=hydrate(compact(writes[0]));
+    assert.equal(result.prepCoverId,coverId);
+    return result;
+  }
+  const corrected = await saveChoice(textOnly,ui=>{
+    assert.equal(ui.title.textContent,'1枚目の写真');
+    assert.equal(ui.background.attrs['aria-pressed'],'false');
+    assert.equal(ui.background.disabled,false);
+    ui.type('型番を訂正');
+  });
+  assert.ok(!corrected.backgroundSource);
+  assert.equal(corrected.textOverlay.text,'型番を訂正');
+  assert.equal(payload({photos:[corrected]}).photos[0].base64,bytes('750,1000,型番を訂正'));
+  const colour = await saveChoice(corrected,ui=>ui.swatches['red-white'].click());
+  assert.equal(colour.textOverlay.style,'red-white');
+  assert.ok(!colour.backgroundSource);
+  const positioned = await saveChoice(colour,ui=>{
+    for (const [type,x] of [['pointerdown',24],['pointermove',58],['pointerup',58]]) {
+      ui.canvas.handlers[type]({type,clientX:x,clientY:30,pointerId:1,button:0,preventDefault(){}});
+    }
+  });
+  assert.ok(positioned.textOverlay.x>colour.textOverlay.x);
+  const withBackground = await saveChoice(positioned,ui=>ui.background.click());
+  assert.ok(withBackground.backgroundSource);
+  assert.equal(withBackground.textOverlay.style,'red-white');
+  const withoutBackground = await saveChoice(withBackground,ui=>ui.background.click(),{backgroundBlob:null});
+  assert.ok(!withoutBackground.backgroundSource);
+  assert.equal(withoutBackground.base64HQ,photo.base64HQ);
+  const withoutText = await saveChoice(withBackground,ui=>ui.text.click(),{backgroundBlob:null});
+  assert.ok(withoutText.backgroundSource && !withoutText.textOverlay);
+  assert.equal(payload({photos:[withoutText]}).photos[0].base64,withBackground.base64HQ);
+  const asOriginal = await saveChoice(withBackground,ui=>ui.reset.click(),{backgroundBlob:null});
+  assert.ok(!asOriginal.prepOriginal && !asOriginal.backgroundSource && !asOriginal.textOverlay);
+  assert.equal(payload({photos:[asOriginal]}).photos[0].base64,photo.base64HQ);
+  const reopened = open({photo:asOriginal,coverId});
+  await reopened.ready;
+  assert.equal(reopened.title.textContent,'1枚目の写真');
+  assert.equal(reopened.reset.attrs['aria-pressed'],'true');
+  assert.ok(!reopened.background.disabled && !reopened.text.disabled);
+  const fresh = open({photo:asOriginal,coverId:'prep-choice-2'});
+  await fresh.ready;
+  assert.equal(fresh.title.textContent,'1枚目の候補');
+  assert.equal(fresh.background.attrs['aria-pressed'],'true');
+  const freshCount = committed.length;
+  assert.equal(await fresh.applyForDraft(()=>true),true);
+  assert.equal(committed.length,freshCount);
+
   const custom = {...chosen.textOverlay,style:'black-white',text:'My label',x:.17,y:.23,fontSize:.08,italic:false};
   const edit = open({photo:{...restored,textOverlay:{...custom}},backgroundBlob:null});
   await edit.ready;
@@ -363,6 +436,28 @@ if (require.main === module) (async () => {
   assert.equal(delayed.field.hidden,false);
   assert.equal(delayed.canvas.text,'修正中');
   assert.ok(delayed.needsTextReview());
+  // If a newer visual edit overtakes a save while the cutout loads, do not
+  // send either the old photo or a choice made after the save button tap.
+  scene.prepareCover = (image,mask) => new Promise(resolve=>{
+    resolving = () => resolve(scene.prepare(image,mask));
+  });
+  for (const changeLater of [true,false]) {
+    resolving=null;
+    const writes=[];
+    const waitForBackground=open({onApply:output=>{writes.push(output);}});
+    for (let i=0; i<10 && !resolving; i++) await tick();
+    assert.ok(resolving);
+    waitForBackground.toggle.click();
+    waitForBackground.text.click();
+    const pendingSave=waitForBackground.applyForDraft(()=>true);
+    if(changeLater)waitForBackground.reset.click();
+    resolving();
+    await waitForBackground.ready;
+    assert.equal(await pendingSave,!changeLater);
+    assert.equal(writes.length,changeLater?0:1);
+    if(!changeLater)assert.ok(writes[0].backgroundSource && !writes[0].textOverlay);
+  }
+  scene.prepareCover = prepareCover;
   ctx.MercariBackgroundEngine.cutout = async()=>{throw Error('mask failed');};
   const failed = open();
   await failed.ready;

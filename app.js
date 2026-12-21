@@ -884,16 +884,17 @@ function updatePhotoSummary() {
   if (!pill) return;
   pill.hidden = !uploadedImages.length;
   pill.textContent = `${uploadedImages.length}枚`;
-  const analysisCount = descriptionPhotos_().length;
+  const selected = uploadedImages.filter(photo => !photo.skipDraft).length;
+  const overLimit = selected > MAX_DRAFT_PHOTOS;
   const limitNote = el('photo-limit-note');
   if (limitNote) {
-    const duplicated = analysisCount < uploadedImages.length;
-    limitNote.hidden = uploadedImages.length <= MAX_DRAFT_PHOTOS;
-    if (limitNote.dataset) limitNote.dataset.backgroundOnly = String(duplicated && analysisCount <= MAX_AI_PHOTOS && uploadedImages.length <= MAX_DRAFT_PHOTOS);
-    limitNote.textContent = limitNote.hidden ? '' : '下書き用に20枚まで選んでください。';
+    limitNote.hidden = !uploadedImages.length || (!overLimit && selected > 0);
+    limitNote.textContent = limitNote.hidden ? '' : overLimit
+      ? `メルカリに保存する写真を${MAX_DRAFT_PHOTOS}枚まで選んでください。`
+      : 'メルカリに保存する写真を1枚以上選んでください。';
   }
   pill.classList.toggle('ready', uploadedImages.length >= 2);
-  pill.classList.toggle('over-limit', uploadedImages.length > MAX_DRAFT_PHOTOS);
+  pill.classList.toggle('over-limit', overLimit);
 }
 
 function hasTemporarySaveMinimum_() {
@@ -916,6 +917,9 @@ function setProductSwitchLock_(locked) {
 
 let lastTrayCommit_ = null;
 async function saveInputBeforeProductSwitch_() {
+  // A submitted draft already has an immutable local copy. Reopening it
+  // must not update the copy or its timestamp when another item is opened.
+  if (globalThis.MercariPrep?.frozenItem?.(activeTemporaryDraftId)) return;
   const initial = compactTemporaryDraftState_(collectState());
   const stillCurrent = temporaryInputGuard_(initial);
   // A successful draft submission already saved the very same snapshot.
@@ -1100,8 +1104,9 @@ function focusListingTarget_(id) {
     ancestor = ancestor.parentElement;
   }
   // At the completed step, focus the heading so no picker or keyboard hides the save button.
+  const chooser = id === 'photo-preview' && el('prep-photo-choice');
   const focusNode = id === 'photo-preview'
-    ? document.querySelector('label[for="photo-input"]')
+    ? (chooser && !chooser.hidden && chooser.querySelector('input[type="checkbox"]')) || document.querySelector('label[for="photo-input"]')
     : (target.matches?.('input:not([type="hidden"]), select, textarea, button')
       ? target : target.querySelector?.('.mercari-settings-title, summary, select, input:not([type="hidden"]), textarea, button') || target);
   if (!focusNode) return false;
@@ -6672,7 +6677,7 @@ async function putTemporaryDraft_(record, expectedUpdatedAt = null) {
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(
-      [DB_TEMPORARY_DRAFT_STORE, DB_TEMPORARY_DRAFT_SUMMARY_STORE],
+      [DB_TEMPORARY_DRAFT_STORE, DB_TEMPORARY_DRAFT_SUMMARY_STORE, DB_STORE],
       'readwrite'
     );
     const store = tx.objectStore(DB_TEMPORARY_DRAFT_STORE);
@@ -6689,13 +6694,24 @@ async function putTemporaryDraft_(record, expectedUpdatedAt = null) {
         result = { saved: false, reason: 'active', record: current };
         return;
       }
-      const next = {
-        ...record,
-        createdAt: current?.createdAt || record.createdAt,
+      const write = () => {
+        const next = { ...record, createdAt: current?.createdAt || record.createdAt };
+        store.put(next);
+        tx.objectStore(DB_TEMPORARY_DRAFT_SUMMARY_STORE).put(temporaryDraftSummaryFromRecord_(next));
+        result = { saved: true, reason: '', record: next };
       };
-      store.put(next);
-      tx.objectStore(DB_TEMPORARY_DRAFT_SUMMARY_STORE).put(temporaryDraftSummaryFromRecord_(next));
-      result = { saved: true, reason: '', record: next };
+      // Another tab can accept a draft without changing the photo revision.
+      // Check the receipt in the same transaction as the overwrite.
+      const key = current && globalThis.MercariPrep?.receiptKey?.(record.id);
+      if (!key) return write();
+      const receipt = tx.objectStore(DB_STORE).get(key);
+      receipt.onsuccess = () => {
+        if (globalThis.MercariPrep.frozenDraft(receipt.result)) {
+          result.reason = 'submitted';
+          return;
+        }
+        write();
+      };
     };
     request.onerror = (e) => reject(e.target.error);
     tx.oncomplete = () => {
@@ -7269,6 +7285,13 @@ async function saveCurrentAsTemporaryDraft_({
       }
       existing = await getTemporaryDraft_(existing.id);
     }
+    if (globalThis.MercariPrep?.frozenItem?.(activeTemporaryDraftId)) {
+      if (resetAfter) {
+        await clearCurrentProduct_({ clearSession: true, scroll: true, completingTemporarySave: true });
+        renderTemporaryDrafts_();
+      }
+      return resetAfter ? existing : null;
+    }
     const conflict = activeTemporaryDraftId && (!existing || activeDraftRevision !== existing.updatedAt);
     const id = conflict ? createOperationId_('input-draft') : activeTemporaryDraftId || createOperationId_('input-draft');
     const state = {
@@ -7289,7 +7312,9 @@ async function saveCurrentAsTemporaryDraft_({
       await refreshTemporaryDrafts_();
       showStatus(
         'temporary-draft-status',
-        putResult.reason === 'active'
+        putResult.reason === 'submitted'
+          ? 'この商品は送信済みです。保存した控えは変更していません。'
+          : putResult.reason === 'active'
           ? '別の画面でAI生成が始まったため、アプリ内の保存データは上書きしませんでした。現在の写真と採寸はこの画面に残しています。'
           : '別の画面で同じ商品が更新されたため、アプリ内の保存データは上書きしませんでした。現在の写真と採寸はこの画面に残しています。',
         'warn',
@@ -7569,10 +7594,10 @@ function restoreState(s) {
   const restoredCategory = isNonApparelProductAudience(restoredProductGender)
     ? 'other'
     : restoredMeasurementCategory_(s);
+  // A blank category must also replace the previous product's "other" fields.
+  el('category').value = restoredCategory === 'legacyUpper' ? '' : restoredCategory;
+  renderMeasurements(restoredCategory);
   if (restoredCategory) {
-    el('category').value = restoredCategory === 'legacyUpper' ? '' : restoredCategory;
-    // Keep old measurements without adding an obsolete option to native iOS selects.
-    renderMeasurements(restoredCategory);
     if (s.raglanChecked && el('raglan-toggle')) {
       el('raglan-toggle').checked = true;
       el('raglan-field').hidden = false;
@@ -7585,9 +7610,11 @@ function restoreState(s) {
     }
     updateSizeSuggestion();
   }
-  if (s.title) el('title-text').value = normalizeMercariTitle(s.title);
-  if (s.result) el('result-text').value = s.result;
-  if (s.resultVisible && s.result) {
+  el('title-text').value = normalizeMercariTitle(s.title ?? s.lastAiData?.title ?? '');
+  el('result-text').value = s.result ?? s.lastAiData?.description ?? '';
+  // An empty description can be a work in progress. Older versions sometimes
+  // saved the outer editor hidden while its settings were still open.
+  if ((s.resultVisible && s.result) || (s.lastAiData && (s.resultVisible || s.mercariSettingsVisible))) {
     el('result-section').hidden = false;
   }
   if (s.price) el('price-input').value = s.price;
@@ -7600,8 +7627,8 @@ function restoreState(s) {
   if (s.lastAiData || (s.result && s.title)) {
     lastAiData = {
       ...(s.lastAiData || {}),
-      title: normalizeMercariTitle(s.title || s.lastAiData?.title || ''),
-      description: s.result || s.lastAiData?.description || '',
+      title: el('title-text').value,
+      description: el('result-text').value,
       category: isNonApparelProductAudience(restoredProductGender)
         ? 'other'
         : (s.lastAiData?.category || s.category || ''),
@@ -7625,7 +7652,7 @@ function restoreState(s) {
       ? ''
       : (s.mercariSize || '');
     el('m-size').value = restoredMercariSize;
-    el('m-size').dataset.userEdited = restoredMercariSize && s.mercariSizeUserEdited ? '1' : '';
+    el('m-size').dataset.userEdited = !isNonApparelProductAudience(restoredProductGender) && s.mercariSizeUserEdited ? '1' : '';
     updateMercariSizeNote({
       note: isNonApparelProductAudience(restoredProductGender)
         ? 'アパレル以外のためサイズ選択は不要です'
@@ -10024,7 +10051,7 @@ async function startDraftJob_(initialTunnelUrl, payload, options = {}) {
     }
   }
 
-  const upload = buildPhotoUpload_(tunnelUrl, payload, 'photos');
+  const upload = options.upload || buildPhotoUpload_(tunnelUrl, payload, 'photos');
   for (let attempt = 1; attempt <= DRAFT_START_MAX_ATTEMPTS; attempt += 1) {
     if (signal?.aborted) throw makeDraftWaitCancelledError_();
     if (attempt > 1) {
@@ -10071,6 +10098,10 @@ async function startDraftJob_(initialTunnelUrl, payload, options = {}) {
         error.code = String(data.code || '');
         error.status = String(data.status || '');
         error.ambiguousDraftStart = response.ok || data.status === 'needs_review';
+        // Only the Mac's explicit pre-acceptance rejection is conclusive.
+        // A proxy's 429 or a response containing a receipt remains ambiguous.
+        error.draftRateLimitRejected = response.status === 429 && data.ok === false &&
+          data.code === 'RATE_LIMITED' && !data.status && !data.job_id && !data.requestId && !data.operationId;
         throw error;
       }
       if (options.receiptOnly && data.operationId !== operationId) {
@@ -10080,6 +10111,7 @@ async function startDraftJob_(initialTunnelUrl, payload, options = {}) {
     } catch (error) {
       if (signal?.aborted) throw makeDraftWaitCancelledError_();
       lastError = error;
+      if (options.receiptOnly && error.draftRateLimitRejected) throw error;
       if (options.receiptOnly && isRetryableDraftStartError_(error)) {
         error.ambiguousDraftStart = true;
         throw error;
@@ -10276,6 +10308,12 @@ function currentDraftPayload_() {
 
 async function saveDraft() {
   if (isProductInputLocked_() || productSwitchInProgress_) return;
+  // A partial download of the current app must not bypass the saved
+  // receipt checks by switching to the legacy submission path.
+  if (!globalThis.MercariPrep && document.querySelector?.('script[src^="prep-flow.js"]')) {
+    showStatus('draft-status', '保存機能を読み込めませんでした。送信していません。アプリを開き直してください。', 'error');
+    return;
+  }
   const gasUrl = localStorage.getItem(SERVICE_URL_KEY);
   if (!gasUrl) {
     alert('設定画面でGAS URLを入力してください');

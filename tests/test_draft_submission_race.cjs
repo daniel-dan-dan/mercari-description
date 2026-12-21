@@ -89,5 +89,13 @@ function harness() {
   finishDiscovery('https://late.trycloudflare.com');
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(stopped.ctx.sent, 0, 'late discovery must not submit cancelled draft');
+  const partial = harness();
+  partial.ctx.document.querySelector = s => s.includes('prep-flow.js') ? {} : null;
+  partial.ctx.showStatus = (id,text) => {partial.get(id).textContent=text;};
+  partial.ctx.sent = 0;
+  partial.ctx.startDraftJob_ = async () => {partial.ctx.sent++;};
+  await partial.ctx.MercariAppTestHooks.saveDraft();
+  assert.equal(partial.ctx.sent,0,'a missing prep script must not send a legacy save');
+  assert.match(partial.get('draft-status').textContent,/送信していません/);
   console.log('PASS deferred draft URL race: frozen A payload, guarded switches/reset/generation, restored locks, stale feedback cleared without receipt loss');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -61,6 +61,21 @@ globalThis.MercariPrep = (() => {
         note:j.attention ? (j.draftNote || '').replace(/^メルカリに保存済み。/,'') : ''};
     }).sort((a,b)=>b.at-a.at);
   }
+  // The record is also the local copy of the submitted payload. Keep it
+  // readable while status checks run, without locking the tray or reset.
+  const frozenDraft = job => saved(job) || drafting(job);
+  function lockDraftCopy(locked) {
+    for (const name of ['title-text','result-text','price-input','m-brand']) {
+      const field=el(name);
+      if (field) field.readOnly=locked;
+    }
+    const inputs=el('product-input-stage')?.querySelector?.('.workflow-stage-body');
+    if (inputs) inputs.inert=locked;
+    for (const name of ['m-category-levels','m-size-field','m-condition','inventory-details','prep-preview']) {
+      const group=el(name);
+      if (group) group.inert=locked;
+    }
+  }
   // The session store has a single "current" key in older versions. A bounded
   // range avoids reading either those photos or the separate cover blobs.
   async function transaction(mode, work) {
@@ -148,6 +163,7 @@ globalThis.MercariPrep = (() => {
   function buttons() {
     if (!initialized) return;
     const j = displayed(), busy = isProductInputLocked_();
+    lockDraftCopy(frozenDraft(j) || (loading && !!activeTemporaryDraftId));
     const g = el('generate-btn'), d = el('draft-btn'), retry = el('retry-btn');
     const note = el('prep-current'), check = el('prep-check');
     const locked = loading || activeUploads.has(activeTemporaryDraftId) || pending() ||
@@ -271,15 +287,26 @@ globalThis.MercariPrep = (() => {
     if (!panel.hidden) {
       const legend=document.createElement('legend'),grid=document.createElement('div');
       panel.append(legend,grid);
-      const count=()=>legend.textContent='メルカリに保存する写真 '+uploadedImages.filter(p=>!p.skipDraft).length+' / 20枚';
+      const count=()=>{
+        const first=uploadedImages.findIndex(p=>!p.skipDraft);
+        legend.textContent='メルカリに保存する写真 '+uploadedImages.filter(p=>!p.skipDraft).length+' / '+MAX_DRAFT_PHOTOS+'枚'
+          +(first>0?'（先頭は写真'+(first+1)+'）':'');
+      };
       count();
       uploadedImages.forEach((photo,i)=>{
         const label=document.createElement('label'),img=document.createElement('img'),box=document.createElement('input');
         img.src=listingThumbnailUrl_(photo);img.alt=(i+1)+'枚目';
         box.type='checkbox';box.checked=!photo.skipDraft;
         box.addEventListener('change',()=>{
-          if (isProductInputLocked_()) {box.checked=!photo.skipDraft;return;}
-          photo.skipDraft=!box.checked;count();updateDraftChecklist();scheduleSave();
+          if (isProductInputLocked_() || productSwitchInProgress_ || uploadedImages[i]!==photo) {box.checked=!photo.skipDraft;return;}
+          photo.skipDraft=!box.checked;
+          // Generated cover pixels always belong to the original first photo.
+          // Never apply them to a different first photo in the saved selection.
+          if (i===0) {
+            if (photo.skipDraft && mountedPhoto) releaseEditor();
+            resume();
+          }
+          count();updatePhotoSummary();updateDraftChecklist();scheduleSave();
         });
         label.append(img,box);grid.append(label);
       });
@@ -295,8 +322,10 @@ globalThis.MercariPrep = (() => {
   }
   const photosOf = s => descriptionPhotos_(s.photos).map(({mediaType,base64})=>({mediaType,base64}));
   const sourceOf = (s,images) => digest([getWorkflow(s),s.productGender,s.category,s.inventoryUuid||'',images]);
+  // Only an explicitly cleared size needs a new value. Keep existing receipts
+  // compatible for automatic sizes and manually selected labels.
   const copyOf = s => draftPayloadFingerprint_([s.title||'',s.result||'',s.mercariCategoryKey,s.mercariBrand,s.mercariCondition,
-    s.mercariSizeUserEdited ? s.mercariSize : '']);
+    s.mercariSizeUserEdited ? (s.mercariSize || null) : '']);
   function parseResult(text, count) {
     const item = validateAiResponseData_(parseAiJson(text));
     if (!Array.isArray(item.photo_notes) || item.photo_notes.length!==count ||
@@ -482,7 +511,10 @@ globalThis.MercariPrep = (() => {
       return pollLane(lane);
     },ms);
   }
-  const waitingDraft=j=>['sending','pending','running','unknown'].includes(j.draftStatus);
+  // After an interrupted upload the receipt may not be visible immediately.
+  // Check it up to five times, then leave the same read available on demand.
+  const waitingDraft=j=>['sending','pending','running'].includes(j.draftStatus) ||
+    (j.draftStatus==='unknown' && (j.draftMisses||0)<5);
   function needsPoll(j) {
     return !!j && !activeUploads.has(j.productId) && (running(j.status) || running(j.backgroundStatus) ||
       ((j.status==='unknown'||j.backgroundStatus==='unknown') &&
@@ -600,8 +632,14 @@ globalThis.MercariPrep = (() => {
     }
     if (byId(id)?.draftStatus==='needs_review' && globalThis.MercariReviewDraft) {
       const op=byId(id).draftId;
+      // Older versions also stored a temporary not_found as needs_review.
+      // Check the original receipt before opening the manual review panel.
+      lastUrl='';
+      await poll(id);
+      if (byId(id)?.draftId!==op || byId(id)?.draftStatus!=='needs_review') return;
       const local=readDraftOperations_().find(r=>r.operationId===op);
       if (!local?.completed && !local?.notSaved) return MercariReviewDraft(op);
+      return;
     }
     lastUrl='';return poll(id);
   }
@@ -698,7 +736,7 @@ globalThis.MercariPrep = (() => {
   }
   async function preview(j) {
     const id=activeTemporaryDraftId,photo=uploadedImages[0];
-    if(!photo || !lastAiData || !id || !j?.text || j.descriptionId!==lastAiData.prepId ||
+    if(!photo || photo.skipDraft || !lastAiData || !id || !j?.text || j.descriptionId!==lastAiData.prepId ||
        saved(j)||drafting(j)||j.conflict||!globalThis.MercariPrepCover) {
       if(mountedPhoto)releaseEditor();
       return;
@@ -758,10 +796,9 @@ globalThis.MercariPrep = (() => {
     }
     coverKey=key;renderingKey='';
     editor=MercariPrepCover.mount(el('prep-cover'),{
-      photo,productId:id,manufacturer,model,backgroundBlob:blob,guide:j.guide,isCurrent:valid,
+      photo,productId:id,coverId:j.imageId||j.operationId,manufacturer,model,backgroundBlob:blob,guide:j.guide,isCurrent:valid,
       onApply:async(replacement,current,forDraft)=>{
         if(!current()||!valid()||isProductInputLocked_()||productSwitchInProgress_)return false;
-        if (replacement.prepOriginal && replacement.backgroundSource) replacement.prepCoverId=j.imageId;
         uploadedImages[0]=replacement;
         lastAiData.images=uploadedImages;
         renderPreviews();updateDraftChecklist();scheduleSave();
@@ -820,7 +857,12 @@ globalThis.MercariPrep = (() => {
       if (!activeMultiVoiceSession && !stage.contains(document.activeElement)) {
         await saveCurrentAsTemporaryDraft_({resetAfter:false,announce:false});
       }
-    } finally {applying=false;}
+    } finally {
+      applying=false;
+      // A switch can finish during sourceOf(), while resume() is blocked.
+      // Recheck the displayed result only when the product or operation changed.
+      if (id!==activeTemporaryDraftId || j.operationId!==displayed()?.operationId) resume();
+    }
     return preview(displayed());
   }
   function resume() {
@@ -856,7 +898,13 @@ globalThis.MercariPrep = (() => {
       markDraftOperationResolved_(op,'saved',data);
       return update(draftPatch(data,j));
     }
-    if(data.status==='pending'||data.status==='running')return update({draftStatus:data.status,draftNote:'メルカリに保存中'});
+    if(data.status==='pending'||data.status==='running')return update({draftStatus:data.status,draftMisses:0,draftNote:'メルカリに保存中'});
+    if(data.status==='not_found') {
+      const draftMisses=Math.min(5,(j.draftMisses||0)+1);
+      return update({draftStatus:'unknown',draftMisses,draftNote:draftMisses<5 ?
+        '受付を確認中です。写真は再送しません。' :
+        '受付が見つかりません。再送せず、時間をおいて受付状況を確認してください。'});
+    }
     if(data.status==='error') {
       markDraftOperationResolved_(op,'not_saved');
       return update({draftStatus:'error',draftNote:'メルカリに保存できませんでした。内容を確認してください。'});
@@ -884,7 +932,7 @@ globalThis.MercariPrep = (() => {
   async function submitDraft() {
     if(preparingDraft||loading||isProductInputLocked_()||productSwitchInProgress_)return;
     if (drafting(displayed())||saved(displayed())||pending()||displayed()?.conflict) return;
-    let row,op,accepted=false,created=false,started=false;
+    let row,op,accepted=false,created=false,retry=false,started=false;
     const workflow=getCurrentProductWorkflowId_(), previous=activeTemporaryDraftId;
     let signature=draftFormSignature_();
     if (editor) {
@@ -920,22 +968,26 @@ globalThis.MercariPrep = (() => {
       const entry=getOrCreateDraftOperation_(payload,Date.now(),workflow);
       op=entry.operationId;
       created=!entry.reused;
+      retry=entry.reused && previousReceipts.some(r=>r.operationId===op && r.notSaved);
+      // Convert photos before marking this product as sending. If conversion
+      // fails there was no request, and the user can still replace the photo.
+      const upload=!entry.completed && (created || retry) ? buildPhotoUpload_(url,payload,'photos') : null;
       const j=await modify(row.id,old=>{
         if(saved(old)||drafting(old)||unresolved(old?.status))throw Error('この商品は処理済みか確認待ちです。');
-        return {draftId:op,workflow,draftStatus:'sending',draftNote:'メルカリに保存中',attention:false,
+        return {draftId:op,workflow,draftStatus:'sending',draftMisses:0,draftNote:'メルカリに保存中',attention:false,
           manualCategory:!payload.mercari_category.length,draftStarted:Date.now()};
       },row.updatedAt);
       if(entry.completed) {
         await modify(row.id,()=>draftPatch(entry.completedResult||{},j));
         accepted=true;
-      } else if(entry.reused && !previousReceipts.some(r=>r.operationId===op && r.notSaved)) {
+      } else if(entry.reused && !retry) {
         await readDraft(url,j);
         accepted=['pending','running','done'].includes(byId(row.id)?.draftStatus);
       } else {
         started=true;
         const result=await startDraftJob_(url,payload,{
           operationId:op,useOperationResult:true,receiptOnly:true,reused:false,
-          changedPayload:entry.changedPayload,
+          changedPayload:entry.changedPayload,upload,
         });
         if(result.completed)markDraftOperationResolved_(op,'saved',result.data);
         await modify(row.id,old=>old?.draftId!==op||saved(old)?null:result.completed?
@@ -943,11 +995,18 @@ globalThis.MercariPrep = (() => {
         accepted=true;
       }
     } catch(e) {
-      if (op && created && !started) clearDraftOperation_(op);
+      const rejected=started && !e.ambiguousDraftStart &&
+        ([400,401,403,413].includes(e.httpStatus) || e.draftRateLimitRejected===true);
+      if (op && (!started || rejected)) {
+        if (created) clearDraftOperation_(op);
+        // getOrCreateDraftOperation_ consumes the prior confirmed failure.
+        // Restore it if this retry could not reach the Mac.
+        else if (retry && !readDraftOperations_().find(r=>r.operationId===op)?.completed)
+          markDraftOperationResolved_(op,'not_saved');
+      }
       if (row&&op&&started) {
-        const rejected=!e.ambiguousDraftStart && [400,401,403,413,429].includes(e.httpStatus);
-        if (rejected && created)clearDraftOperation_(op);
         await modify(row.id,old=>old?.draftId!==op||saved(old)?null:{
+          ...(rejected ? {draftId:''} : {}),
           draftStatus:rejected?'error':'unknown',draftNote:rejected?'Macで受け付けられませんでした。':'メルカリへの保存状況を確認しています。再送しません。'
         }).catch(fail);
       }
@@ -1004,7 +1063,7 @@ globalThis.MercariPrep = (() => {
     } catch(e) {fail(e);}
   }
   return {init,generate,submitDraft,decorate,ordered,resume,protectedItem,forget,buttons,photoSelection,pending,resolved,
-    restorePrompt,savedCopies,receiptKey:id=>prefix+id,
+    restorePrompt,savedCopies,receiptKey:id=>prefix+id,frozenDraft,frozenItem:id=>frozenDraft(byId(id)),
     ping:(url,version,coverMode)=>{
       versions.set(url,version);
       if (coverMode===mode) editUrls.add(url);

@@ -73,6 +73,61 @@ async function setup(rows) {
   };
   return {p,s,store,calls,timers,fire};
 }
+async function waitFor(check,message) {
+  const deadline=Date.now()+2000;
+  while(!check() && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,5));
+  assert.ok(check(),message);
+}
+async function switchDuringApply() {
+  const {s,p,timers,fire,calls}=await setup([finished('a',{text:'first'}),finished('b',{text:'second'})]);
+  const gate=pause(), applied=[];
+  const state=id=>({productWorkflowId:id,productGender:'men',category:'outer',photos:[]});
+  s.collectState=()=>state(s.activeTemporaryDraftId);
+  for(const id of ['a','b']) {
+    Object.assign(p.jobs.get(id),{source:await p.sourceOf(state(id),[]),copy:'proof'});
+  }
+  s.applyDescriptionResult_=text=>{applied.push(text);s.lastAiData={};};
+  let digests=0;
+  s.crypto={subtle:{digest:async(...args)=>{
+    digests++;
+    await gate.promise;
+    return webcrypto.subtle.digest(...args);
+  }}};
+  await fire(0);
+  assert.equal(digests,1);
+  s.activeTemporaryDraftId='b';
+  s.MercariPrep.resume();
+  await fire(0);
+  gate.release();
+  await waitFor(()=>timers.size,'switch while checking A should resume the open product');
+  assert.equal(timers.size,1);
+  await fire(0);
+  await waitFor(()=>s.lastAiData?.prepId==='prep-b','B should display without another user action');
+  assert.deepEqual(applied,['second']);
+  assert.equal(digests,2);
+  assert.equal(timers.size,0,'no recurring retries after applying B');
+  assert.deepEqual(calls,[],'switching between completed products needs no network');
+}
+async function clearSizeDuringApply() {
+  const {s,p,fire,calls,timers}=await setup([finished('a')]);
+  const state={productWorkflowId:'a',productGender:'men',category:'outer',photos:[],
+    mercariSize:'M',mercariSizeUserEdited:false};
+  s.collectState=()=>({...state});
+  s.draftPayloadFingerprint_=JSON.stringify;
+  const job=p.jobs.get('a');
+  Object.assign(job,{source:await p.sourceOf(state,[]),copy:p.copyOf(state)});
+  assert.equal(job.copy,p.copyOf({...state,mercariSize:'L'}),'an automatic size is not a manual edit');
+  const gate=pause();
+  s.crypto={subtle:{digest:async(...args)=>{await gate.promise;return webcrypto.subtle.digest(...args);}}};
+  await fire(0);
+  Object.assign(state,{mercariSize:'',mercariSizeUserEdited:true});
+  gate.release();
+  await waitFor(()=>p.jobs.get('a').conflict || s.lastAiData,'review the result after a manual change');
+  assert.ok(p.jobs.get('a').conflict,'explicitly clearing an automatic size is an edit');
+  assert.equal(s.lastAiData,null,'do not apply AI settings over a manual edit');
+  assert.equal(timers.size,0);
+  assert.deepEqual(calls,[]);
+}
 async function independent() {
   const gate=pause();
   const {p,s,calls,fire,timers}=await setup([row('a'),...Array.from({length:6},(_,n)=>
@@ -89,10 +144,7 @@ async function independent() {
   await fire(0);
   // applyCurrent awaits a native digest. Two event-loop turns don't guarantee
   // its completion. Keep the simulated draft blocked until the UI is updated.
-  const deadline = Date.now() + 2000;
-  while (!s.lastAiData?.prepId && Date.now() < deadline) {
-    await new Promise(resolve => setTimeout(resolve,5));
-  }
+  await waitFor(()=>s.lastAiData?.prepId,'show completed generation');
   assert.equal(s.lastAiData?.prepId,'prep-a','display the description before releasing the draft');
   assert.equal(calls.filter(c=>c.startsWith('draft')).length,1,'generation polls did not trigger draft reads');
   gate.release({status:'running'});
@@ -162,8 +214,10 @@ async function availability() {
   assert.equal(store.has('prep-img:b'),false);
 }
 (async()=>{
+  await switchDuringApply();
+  await clearSizeDuringApply();
   await independent();
   await prefetch();
   await availability();
-  console.log('PASS independent receipt clocks, draft rate limit, one-cover prefetch and stale checks');
+  console.log('PASS switching, manual size edits, independent receipt clocks, draft rate limit, one-cover prefetch and stale checks');
 })().catch(e=>{console.error(e);process.exitCode=1;});

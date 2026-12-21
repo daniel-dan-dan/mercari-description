@@ -84,7 +84,7 @@
     })().catch(()=>null); // Optional warm-up. Normal preview can still run the detector.
   }
 
-  function mount(container, {photo, productId, manufacturer, model, backgroundBlob, guide, isCurrent, onApply}) {
+  function mount(container, {photo, productId, coverId, manufacturer, model, backgroundBlob, guide, isCurrent, onApply}) {
     if (!container || !photo || typeof isCurrent !== 'function' || typeof onApply !== 'function') {
       throw Error('商品と1枚目の写真を選び直してください。');
     }
@@ -99,9 +99,15 @@
     let composing = false, textError = '', expanded = false;
     const savedOverlay = photo.textOverlay?.text ? {...overlay} : null;
     const hasSavedBackground = !!(photo.prepOriginal && photo.backgroundSource);
-    let useText = !!overlay.text && (!photo.prepOriginal || !!photo.textOverlay);
-    let useBackground = !!(backgroundBlob || hasSavedBackground);
-    let background = null, pending = useBackground, warning = '', committed = false;
+    // A downloaded candidate can still be selected later. Its presence does
+    // not undo a previous choice of text only or the unmodified original.
+    // Earlier text-only edits have a prepOriginal but no cover receipt.
+    const savedChoice = (coverId && photo.prepCoverId === coverId) ||
+      (!photo.prepCoverId && !!photo.prepOriginal && !hasSavedBackground);
+    let useText = !!savedOverlay || (!!overlay.text && !photo.prepOriginal && !savedChoice);
+    let useBackground = hasSavedBackground || (!!backgroundBlob && !savedChoice);
+    let background = null, pending = !!backgroundBlob || hasSavedBackground, warning = '', committed = false;
+    let choiceRevision = 0;
     let cutout = null, plate = null, editing = null, uncertain = false;
 
     const panel = element('section', 'panel');
@@ -194,7 +200,7 @@
     function controls() {
       const locked = state.busy || !state.image || !current();
       const candidate = isCandidate();
-      // Edited text is applied on save. Other changes still require manual adoption.
+      // Keep the explicit adoption button for suggestions and visual choices.
       const manualChoice = candidate && !hasTextEdits() && !canvas.hidden;
       toggle.hidden = !!editing;
       toggle.disabled = locked || composing;
@@ -269,7 +275,10 @@
       }
       finally { controls(); }
     }
-    const clearGestures = root.MercariPhotoTextEditor.bindGestures(canvas, () => state, () => expanded && !editing && current(), render);
+    const clearGestures = root.MercariPhotoTextEditor.bindGestures(canvas, () => state, () => expanded && !editing && current(), () => {
+      choiceRevision++;
+      render();
+    });
     toggle.addEventListener('click', () => {
       if (toggle.disabled || editing || !current()) return;
       clearGestures(state);
@@ -311,6 +320,7 @@
     function choose(withBackground, withText) {
       if (state.busy || !current() || editing) return;
       clearGestures(state);
+      choiceRevision++;
       useBackground = withBackground;
       useText = withText;
       render();
@@ -322,6 +332,7 @@
       button.addEventListener('click', () => {
         if (button.disabled || !current() || state.busy || editing || !useText || state.overlay.style === style) return;
         clearGestures(state);
+        choiceRevision++;
         state.overlay.style = style;
         render();
       });
@@ -388,8 +399,8 @@
         return;
       }
       endRepair();
-      // This button explicitly requests a preview. Keep the review warning
-      // and require the separate adopt action even after a successful stroke.
+      // A finished repair is a deliberate choice. An open brush session is not.
+      choiceRevision++;
       useBackground = true;
       warning = '';
       render();
@@ -484,7 +495,7 @@
           if (uncertain) {
             useBackground = false;
             // The user may already be correcting the label while the mask loads.
-            if (!hasTextEdits()) useText = false;
+            if (!savedOverlay && !choiceRevision && !hasTextEdits()) useText = false;
           }
         } else {
           background = await load(sourceUrl(photo), abort.signal);
@@ -530,6 +541,9 @@
           throw Error('文字入りの写真を保存できませんでした。');
         }
         if (useText || useBackground) replacement.prepOriginal = source;
+        // Also persist an explicit reset. Reusing an older saved background
+        // after a failed download must not label it as the new candidate.
+        if (coverId && (!useBackground || backgroundBlob)) replacement.prepCoverId = coverId;
         if (photo.skipDraft) replacement.skipDraft = true;
         else delete replacement.skipDraft;
         if (!current()) return false;
@@ -553,19 +567,27 @@
 
     function applyForDraft(beforeDraft) {
       if (state.busy) return false;
-      if (committed || !hasTextEdits()) return true;
+      if (committed) return true;
+      if (editing) {
+        status.textContent = '輪郭の修正を終えるか、キャンセルしてから保存してください。';
+        finish.scrollIntoView?.({block:'center'});
+        return false;
+      }
+      // Rendering an automatic suggestion alone is never consent to use it.
+      if (!choiceRevision && !hasTextEdits()) return true;
       if (!current() || typeof beforeDraft !== 'function') return false;
-      if (editing || composing || textError || canvas.hidden || !state.layout) {
+      if (canvas.hidden || (useText && (composing || textError || !state.layout))) {
         expanded = true;
         controls();
         if (composing) feedback.textContent = '文字の変換を確定してください。';
-        (editing ? finish : canvas.hidden ? status : input).scrollIntoView?.({block:'center'});
+        else if (useText && !state.overlay.text && !textError) feedback.textContent = '文字を入力するか、「文字」をオフにしてください。';
+        (canvas.hidden ? status : input).scrollIntoView?.({block:'center'});
         return false;
       }
       if (pending && useBackground) {
-        const requested = state.overlay.text;
+        const requested = state.overlay.text, revision = choiceRevision;
         return ready.then(() => {
-          if (!current() || !useBackground || !useText || state.overlay.text !== requested) {
+          if (!current() || !useBackground || choiceRevision !== revision || state.overlay.text !== requested) {
             if (current()) status.scrollIntoView?.({block:'center'});
             return false;
           }
