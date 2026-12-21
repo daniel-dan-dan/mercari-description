@@ -5744,21 +5744,6 @@ function renderResultMetadata_(data = {}) {
   const photoCount = Number(data.photo_count || uploadedImages.length || 0);
   node.hidden = false;
   node.innerHTML = `<strong>この商品の結果</strong><span>生成: ${escapeHtml(generated)}</span><span>${Array.isArray(data.photo_notes) ? photoCount + '枚中' + data.photo_notes.length + '枚を確認' : '写真: ' + photoCount + '枚'}</span>`;
-  const analysed = descriptionPhotos_();
-  const unclear = (Array.isArray(data.photo_notes) ? data.photo_notes : []).flatMap((note, i) => {
-    if (typeof note !== 'string' || !note.includes('要確認')) return [];
-    const actual = uploadedImages.indexOf(analysed[i]);
-    return [(actual < 0 ? i + 1 : actual + 1) + '枚目：' + note];
-  });
-  const alert = el('photo-review-alert');
-  if (alert) {
-    alert.hidden = !unclear.length;
-    alert.textContent = unclear.length ? '要確認の写真（' + unclear.length + '枚）' : '';
-  }
-  if (unclear.length) {
-    node.innerHTML += '<details id="result-photo-warnings"><summary>要確認の写真（' + unclear.length + '枚）</summary><ul>'
-      + unclear.map(note => '<li>' + escapeHtml(note) + '</li>').join('') + '</ul></details>';
-  }
 }
 
 function missingTitleWordsInDescription_() {
@@ -7708,10 +7693,8 @@ async function clearCurrentProduct_({ clearSession = true, scroll = false, compl
     if (fold) fold.open = false;
   }
   inventoryListError_ = '';
-  for (const id of ['photo-review-alert','inventory-lookup-error']) {
-    const notice = el(id);
-    if (notice) notice.hidden = true;
-  }
+  const inventoryError = el('inventory-lookup-error');
+  if (inventoryError) inventoryError.hidden = true;
   photoProcessingOperationId += 1;
   if (_saveTimer) {
     clearTimeout(_saveTimer);

@@ -573,10 +573,6 @@ textarea.streaming {
   font-size: 12px;
 }
 .result-meta strong { grid-column: 1 / -1; }
-.result-meta details { grid-column: 1 / -1; min-width: 0; }
-.result-meta summary { padding: 8px 0; cursor: pointer; }
-.result-meta ul { margin: 4px 0; padding-left: 1.4em; overflow-wrap: anywhere; }
-.result-meta li + li { margin-top: 6px; }
 .markdown-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .markdown-overview div { min-width: 0; }
 .markdown-overview span,
@@ -3837,9 +3833,7 @@ button.draft-check-item { display: grid; grid-template-columns: 24px minmax(0, 1
 }
 #inventory-details[open] #inventory-link-caption,
 #inventory-details[open] ~ #inventory-lookup-error,
-#m-brand:not(:focus) + #brand-hint,
-#photo-review-alert:has(~ #save-details[open]),
-#photo-review-alert:has(~ #save-details #result-meta[hidden]) { display:none; }
+#m-brand:not(:focus) + #brand-hint { display:none; }
 #result-section { scroll-margin-top: 78px; }
 #result-text { font-size: 16px; }
 .photo-count-pill { white-space: nowrap; flex-shrink: 0; font-size: 12px; }

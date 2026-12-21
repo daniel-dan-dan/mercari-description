@@ -64,8 +64,14 @@ function harness(count=2) {
   h.run('uploadedImages=uploadedImages.map(p=>hydrateTemporaryDraftPhoto_(compactTemporaryDraftPhoto_(p)))');
   assert.equal(h.run('generationSourceFingerprint_()'),fingerprint);
   assert.equal(h.run('descriptionPhotos_().length'),2);
-  h.run('renderResultMetadata_({photo_notes:["要確認","ok"],photo_count:2})');
-  assert.match(h.ctx.document.getElementById('result-meta').innerHTML,/2枚目：要確認/);
+  const notes = ['要確認：型番末尾が不鮮明', '正面'];
+  h.ctx.result = {photo_notes:notes.slice(),photo_count:2};
+  h.run('renderResultMetadata_(result)');
+  const meta = h.ctx.document.getElementById('result-meta').innerHTML;
+  assert.match(meta,/2枚中2枚を確認/);
+  assert.doesNotMatch(meta,/要確認|型番末尾|result-photo-warnings/);
+  assert.doesNotMatch(fs.readFileSync('index.html','utf8'),/photo-review-alert|result-photo-warnings/);
+  assert.deepEqual(h.ctx.result.photo_notes,notes,'retain all original photo checks internally');
   h.run('uploadedImages.pop()');
   assert.equal(h.run('descriptionPhotos_()[0]===uploadedImages[0]'),true,'keep the photo if its source was removed');
 }
