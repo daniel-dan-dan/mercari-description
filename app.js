@@ -1121,7 +1121,7 @@ function updateListingWorkflow_() {
   }
   const generated = !!lastAiData && !el('result-section')?.hidden;
   const busy = isProductInputLocked_();
-  const step = generated ? (listingValidation.ok ? 3 : 2) : 1;
+  const step = generated ? 2 : 1;
   bar.hidden = !!el('main-screen')?.hidden || !!el('description-panel')?.hidden;
   el('generate-btn').hidden = generated && !descriptionGenerationInProgress;
   el('draft-btn').hidden = !generated || descriptionGenerationInProgress;
@@ -1140,7 +1140,6 @@ function updateListingWorkflow_() {
   hint.hidden = hasDraftStatus || !photoProcessingInProgress;
   hint.textContent = photoProcessingInProgress ? '写真を処理中…' : '';
   document.querySelectorAll('#listing-progress button').forEach((button, index) => {
-    if (index === 2) button.dataset.listingTarget = missingLink.dataset.listingTarget;
     const current = index + 1 === step;
     button.disabled = busy || (index > 0 && !generated);
     if (current) button.setAttribute('aria-current', 'step');

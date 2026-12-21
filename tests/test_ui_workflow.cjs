@@ -13,7 +13,8 @@ function node(id, props = {}) {
     scrollIntoView() { this.scrolled = true; }, ...props };
   nodes.set(id, result); return result;
 }
-const progress = [node('p1'), node('p2'), node('p3')];
+const progress = [node('p1', { dataset: { listingTarget: 'product-input-stage' } }),
+  node('p2', { dataset: { listingTarget: 'title-text' } })];
 const document = { getElementById: id => nodes.get(id) || null,
   querySelectorAll: selector => selector === '#listing-progress button' ? progress : [], querySelector: () => null };
 const ctx = { console, URL, setTimeout, clearTimeout, document, __MERCARI_TEST__: true,
@@ -41,7 +42,14 @@ assert.equal(timers.length,2);
 ctx.setTimeout=nativeTimeout;
 const folds=fs.readFileSync('index.html','utf8');
 assert.doesNotMatch(folds,/詳細設定|save-details|draft-checklist|phone-review-open|official-draft-export|result-meta/);
-assert.match(folds,/data-listing-target="mercari-settings" aria-label="3 メルカリに保存"/);
+const nav = folds.match(/<nav id="listing-progress"[\s\S]*?<\/nav>/)[0];
+assert.equal((nav.match(/<button\b/g) || []).length, 2);
+assert.deepEqual([...nav.matchAll(/<span>\d<\/span>([^<]+)<\/button>/g)].map(m => m[1]),
+  ['写真・採寸', '確認・編集']);
+assert.deepEqual([...nav.matchAll(/data-listing-target="([^"]+)"/g)].map(m => m[1]),
+  progress.map(button => button.dataset.listingTarget));
+assert.match(folds, /id="mercari-settings"/);
+assert.match(folds, /id="listing-missing-link"/);
 assert.match(folds,/id="inventory-details"[^>]*>\s*<summary>在庫連携[\s\S]*?id="inventory-search-input"/);
 assert.match(folds,/id="official-draft-advice"[\s\S]*?id="title-text"/);
 assert.equal((folds.match(/class="app-version"/g)||[]).length,1);
@@ -61,15 +69,18 @@ for (const id of ['listing-action-bar', 'main-screen', 'description-panel', 'res
 vm.runInContext('lastAiData = null; updateListingWorkflow_()', ctx);
 assert.equal(nodes.get('generate-btn').hidden, false); assert.equal(nodes.get('draft-btn').hidden, true);
 assert.equal(progress[0].attrs['aria-current'], 'step');
+assert.equal(progress[1].disabled, true);
 ctx.testItems = missing;
 vm.runInContext('lastAiData = {}; listingValidation = { ok: false, items: testItems }; updateListingWorkflow_()', ctx);
 assert.equal(nodes.get('generate-btn').hidden, true); assert.equal(nodes.get('draft-btn').hidden, false);
 assert.equal(nodes.get('draft-btn').textContent,'メルカリに保存');
 assert.equal(nodes.get('listing-missing-link').dataset.listingTarget, 'price-input');
 assert.equal(progress[1].attrs['aria-current'], 'step');
-assert.equal(progress[2].dataset.listingTarget,'price-input');
+assert.equal(progress[1].disabled, false);
+assert.equal(progress[1].dataset.listingTarget, 'title-text');
+assert.equal(progress[0].classList.contains('complete'), true);
 vm.runInContext('listingValidation.items = [testItems[1]]; updateListingWorkflow_()', ctx);
-assert.equal(progress[2].dataset.listingTarget,'m-size');
+assert.equal(progress[1].dataset.listingTarget, 'title-text');
 assert.equal(nodes.get('listing-missing-link').dataset.listingTarget,'m-size');
 vm.runInContext('listingValidation.items = testItems; updateListingWorkflow_()', ctx);
 assert.equal(nodes.get('listing-missing-link').textContent,'あと2項目：価格・サイズ');
@@ -77,8 +88,10 @@ vm.runInContext('listingValidation.items = [testItems[0]]; updateListingWorkflow
 assert.equal(nodes.get('listing-missing-link').textContent,'販売価格を入力する →');
 assert.equal(nodes.get('listing-missing-link').dataset.listingTarget,'price-input');
 vm.runInContext('listingValidation = { ok: true, items: [] }; updateListingWorkflow_()', ctx);
-assert.equal(progress[2].attrs['aria-current'], 'step');
-assert.equal(progress[2].dataset.listingTarget, 'mercari-settings');
+assert.equal(progress[1].attrs['aria-current'], 'step');
+assert.equal(progress[1].classList.contains('complete'), false);
+assert.equal(progress[1].dataset.listingTarget, 'title-text');
+assert.equal(nodes.get('draft-btn').disabled, false);
 assert.equal(nodes.get('listing-missing-link').hidden,true);
 assert.doesNotMatch(nodes.get('listing-action-hint').textContent, /保存済み|保存が完了/);
 vm.runInContext('descriptionGenerationInProgress = true; updateListingWorkflow_()', ctx);
