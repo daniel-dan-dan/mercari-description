@@ -66,12 +66,12 @@ assert.match(
 );
 
 const indexHtml = fs.readFileSync('index.html', 'utf8');
-assert.match(indexHtml, /id="settings-version">バージョン <span class="app-version">v20261221e<\/span>/);
-assert.match(indexHtml, /catalog-data\.js\?v=20261221e/);
-assert.match(indexHtml, /app\.js\?v=20261221e/);
+assert.match(indexHtml, /id="settings-version">バージョン <span class="app-version">v20261221f<\/span>/);
+assert.match(indexHtml, /catalog-data\.js\?v=20261221f/);
+assert.match(indexHtml, /app\.js\?v=20261221f/);
 
 const serviceWorker = fs.readFileSync('sw.js', 'utf8');
-assert.match(serviceWorker, /mercari-description-v20261221e/);
+assert.match(serviceWorker, /mercari-description-v20261221f/);
 
 console.log(JSON.stringify({
   ok: true,
@@ -79,5 +79,5 @@ console.log(JSON.stringify({
   cachedUrlFallback: true,
   singleFlight: true,
   generationUiRestore: true,
-  version: 'v20261221e',
+  version: 'v20261221f',
 }));
