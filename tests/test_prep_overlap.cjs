@@ -86,7 +86,13 @@ async function independent() {
   s.result=j=>({...j,ok:true,status:'completed',text:'{"photo_notes":["1"]}',updatedAt:4});
   await fire(2000);
   assert.equal(p.jobs.get('a').status,'completed');
-  await fire(0); await tick(); await tick();
+  await fire(0);
+  // applyCurrent awaits a native digest. Two event-loop turns don't guarantee
+  // its completion. Keep the simulated draft blocked until the UI is updated.
+  const deadline = Date.now() + 2000;
+  while (!s.lastAiData?.prepId && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve,5));
+  }
   assert.equal(s.lastAiData?.prepId,'prep-a','display the description before releasing the draft');
   assert.equal(calls.filter(c=>c.startsWith('draft')).length,1,'generation polls did not trigger draft reads');
   gate.release({status:'running'});
