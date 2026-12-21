@@ -557,7 +557,6 @@ textarea.streaming {
 }
 .workflow-stage-body { padding: 8px 0 0; }
 .workflow-stage-body .step:last-child { margin-bottom: 0; }
-.result-meta,
 .markdown-overview {
   display: grid;
   gap: 6px;
@@ -567,12 +566,6 @@ textarea.streaming {
   border-radius: 8px;
   background: #fff8f8;
 }
-.result-meta {
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  font-size: 12px;
-}
-.result-meta strong { grid-column: 1 / -1; }
 .markdown-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .markdown-overview div { min-width: 0; }
 .markdown-overview span,
@@ -2220,10 +2213,6 @@ a:hover { color: #ff4757; border-bottom-color: #ff6b7e; }
 .mercari-settings-card {
   background: linear-gradient(180deg, #ffffff 0%, #fff8f8 100%);
 }
-.draft-check-card {
-  padding: 14px;
-  background: #ffffff;
-}
 .mercari-settings-title {
   margin: 0 0 4px;
   font-size: 15px;
@@ -2878,38 +2867,6 @@ a:hover { color: #ff4757; border-bottom-color: #ff6b7e; }
 }
 .compose-toggle input { width: 18px; height: 18px; }
 
-/* ========== 下書きチェックリスト ========== */
-.draft-checklist {
-  margin: 8px 0 12px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-}
-.draft-check-item {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 8px;
-  border-radius: 10px;
-  background: #fff;
-  border: 1px solid #f0e6f5;
-  font-size: 12px;
-  font-weight: 600;
-}
-.draft-check-item.ok { color: #0d5c2f; background: #f0fbf4; border-color: #c8efd6; }
-.draft-check-item.ng { color: #7a1028; background: #fff6f7; border-color: #ffd6df; }
-.draft-check-item.neutral { color: #5f5558; background: #f8f5f6; border-color: #e7dde0; }
-.draft-check-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.85);
-  flex: 0 0 auto;
-}
-
 /* ========== モバイル最適化 ========== */
 @media (max-width: 480px) {
   .inventory-link-row,
@@ -2938,7 +2895,6 @@ a:hover { color: #ff4757; border-bottom-color: #ff6b7e; }
   .modal-content.compose { padding: 14px 12px; }
   .result-actions { justify-content: stretch; }
   .result-actions .btn { width: 100%; }
-  .draft-checklist { grid-template-columns: 1fr; }
 }
 
 /* ============================================================
@@ -3210,7 +3166,6 @@ select {
 }
 
 .draft-card,
-.draft-check-card,
 .mercari-settings-card {
   border-radius: 12px;
   border-color: #efd9dd;
@@ -3244,22 +3199,6 @@ select {
 
 .mercari-category-path {
   border-radius: 10px;
-}
-
-.draft-checklist {
-  gap: 8px;
-}
-
-.draft-check-item {
-  border-radius: 10px;
-  border-color: #efd9dd;
-  background: #fff;
-}
-
-.draft-check-item.ok {
-  color: var(--ok);
-  background: #f2fbf5;
-  border-color: #caefd6;
 }
 
 #draft-btn {
@@ -3716,7 +3655,7 @@ button:focus-visible, summary:focus-visible, a:focus-visible {
 }
 #description-panel { padding-bottom: calc(210px + env(safe-area-inset-bottom)); }
 #description-panel input, #description-panel select, #description-panel textarea,
-#description-panel details, #draft-checklist { scroll-margin-block: 110px 210px; }
+#description-panel details, #mercari-settings { scroll-margin-block: 110px 210px; }
 .listing-progress {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -3792,7 +3731,7 @@ button:focus-visible, summary:focus-visible, a:focus-visible {
   cursor: pointer;
 }
 .listing-style-box { padding: 0 12px; background: #fff; }
-.listing-style-box > summary, .draft-check-completed > summary,
+.listing-style-box > summary,
 .markdown-history-details > summary {
   min-height: 44px;
   padding: 11px 0;
@@ -3802,13 +3741,6 @@ button:focus-visible, summary:focus-visible, a:focus-visible {
   cursor: pointer;
 }
 .generate-step { padding: 0; background: transparent; border: 0; box-shadow: none; }
-.draft-checklist { display: grid; grid-template-columns: 1fr; }
-.draft-check-summary { margin: 0 0 3px; font-size: 16px; font-weight: 800; color: #8c1c30; }
-.draft-check-item { min-height: 44px; padding: 10px; font-size: 14px; text-align: left; font-family: inherit; }
-button.draft-check-item { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; width: 100%; cursor: pointer; }
-.draft-check-edit { font-size: 12px; font-weight: 700; align-self: center; }
-.draft-check-completed .draft-check-item { margin: 5px 0; background: #f7faf8; border-color: #e1e8e3; }
-#draft-check-card { margin-bottom: 16px; }
 .listing-fold > summary {
   min-height: 44px;
   padding: 11px 0;
@@ -3819,7 +3751,6 @@ button.draft-check-item { display: grid; grid-template-columns: 24px minmax(0, 1
   font-size: 14px;
 }
 .listing-fold > summary::-webkit-details-marker { display: none; }
-#save-details { margin: 0 0 10px; }
 #inventory-details { padding-top: 4px; }
 #inventory-details > summary { display: flex; align-items: center; }
 #inventory-link-caption {
@@ -4410,7 +4341,7 @@ button.draft-check-item { display: grid; grid-template-columns: 24px minmax(0, 1
 }
 
 /* 公式照合と出品前の点検 */
-#phone-assist-open, #phone-review-open { width: 100%; margin: 8px 0 12px; min-height: 48px; color: #ae2435; background: #fff; border-color: #efb9bf; }
+#phone-assist-open { width: 100%; margin: 8px 0 12px; min-height: 48px; color: #ae2435; background: #fff; border-color: #efb9bf; }
 #phone-assist {
   padding: 0; border: 0; color: #251e24; background: #fffafb; border-radius: 22px;
   width: min(600px, calc(100% - 16px)); max-width: none; margin: auto;

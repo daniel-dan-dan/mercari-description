@@ -271,10 +271,7 @@ function invalidateGeneratedResultAfterInputChange_(changedFieldLabel) {
   // Measurements are merged locally only when the reply arrives.
   if (changedFieldLabel === '採寸' && pendingGenerationUi_) return false;
   // Adding/removing a cover does not invalidate the real photos behind it.
-  if (changedFieldLabel === '写真' && isGeneratedResultCurrent_()) {
-    renderResultMetadata_(lastAiData);
-    return false;
-  }
+  if (changedFieldLabel === '写真' && isGeneratedResultCurrent_()) return false;
   const title = el('title-text');
   const description = el('result-text');
   const hadGeneratedResult = !!lastAiData
@@ -325,8 +322,6 @@ function invalidateGeneratedResultAfterInputChange_(changedFieldLabel) {
   }
   const finalSize = el('final-size-badge');
   if (finalSize) finalSize.hidden = true;
-  const resultMeta = el('result-meta');
-  if (resultMeta) resultMeta.hidden = true;
   const draftStatus = el('draft-status');
   if (draftStatus) draftStatus.hidden = true;
   showStatus(
@@ -1096,20 +1091,6 @@ function onlyPriceMissing_(missing) {
   return missing.length === 1 && missing[0].target === 'price-input';
 }
 
-function renderDraftChecklist_(items, detailsOpen = false) {
-  const missing = items.filter(item => !item.ok);
-  const completed = items.filter(item => item.ok);
-  const missingHtml = missing.map(item =>
-    `<button type="button" class="draft-check-item ng" data-listing-target="${escapeHtml(item.target || 'title-text')}"><span class="draft-check-mark" aria-hidden="true">○</span><span>${escapeHtml(item.label)}</span><span class="draft-check-edit">確認する</span></button>`
-  ).join('');
-  const completedHtml = completed.map(item =>
-    `<div class="draft-check-item ${item.kind || 'ok'}"><span class="draft-check-mark" aria-hidden="true">${item.kind === 'neutral' ? '—' : '✓'}</span><span>${escapeHtml(item.label)}</span></div>`
-  ).join('');
-  const summary = onlyPriceMissing_(missing) ? '' : `<p class="draft-check-summary" role="status" aria-live="polite">${escapeHtml(draftMissingSummary_(items))}</p>`;
-  return summary + missingHtml
-    + (completed.length ? `<details class="draft-check-completed" ${detailsOpen ? 'open' : ''}><summary>入力済み・任意項目（${completed.length}件）</summary>${completedHtml}</details>` : '');
-}
-
 function focusListingTarget_(id) {
   const target = el(id);
   if (!target) return false;
@@ -1153,12 +1134,13 @@ function updateListingWorkflow_() {
   missingLink.hidden = !missing.length || busy;
   missingLink.textContent = onlyPriceMissing_(missing)
     ? '販売価格を入力する →' : draftMissingSummary_(missing);
-  missingLink.dataset.listingTarget = missing[0]?.target || 'draft-checklist';
+  missingLink.dataset.listingTarget = missing[0]?.target || 'mercari-settings';
   const hint = el('listing-action-hint');
   const hasDraftStatus = generated && !!el('draft-status') && !el('draft-status').hidden;
   hint.hidden = hasDraftStatus || !photoProcessingInProgress;
   hint.textContent = photoProcessingInProgress ? '写真を処理中…' : '';
   document.querySelectorAll('#listing-progress button').forEach((button, index) => {
+    if (index === 2) button.dataset.listingTarget = missingLink.dataset.listingTarget;
     const current = index + 1 === step;
     button.disabled = busy || (index > 0 && !generated);
     if (current) button.setAttribute('aria-current', 'step');
@@ -1744,7 +1726,6 @@ function openBackgroundEditor_() {
     if (!added) return;
     scheduleSave();
     renderPreviews(); updateGenerateButton(); updateDraftChecklist();
-    if (lastAiData) renderResultMetadata_(lastAiData);
     showStatus('status', '背景付きの写真を1枚目に追加しました。元の写真も残しています。', 'success');
   }
   function add(photo, canvas) {
@@ -5737,15 +5718,6 @@ function checkEditedModel_() {
   updateDraftChecklist();
 }
 
-function renderResultMetadata_(data = {}) {
-  const node = el('result-meta');
-  if (!node) return;
-  const generated = data.generated_at ? formatListingStyleDate(data.generated_at) : '復元データ';
-  const photoCount = Number(data.photo_count || uploadedImages.length || 0);
-  node.hidden = false;
-  node.innerHTML = `<strong>この商品の結果</strong><span>生成: ${escapeHtml(generated)}</span><span>${Array.isArray(data.photo_notes) ? photoCount + '枚中' + data.photo_notes.length + '枚を確認' : '写真: ' + photoCount + '枚'}</span>`;
-}
-
 function missingTitleWordsInDescription_() {
   // Compare the whole product-name section: users can put its value on the next
   // line or wrap it manually. Never borrow words from size/condition sections.
@@ -6092,7 +6064,6 @@ function captureGenerationUiState_() {
     mercariSize: getSelectedMercariSize(),
     mercariSizeUserEdited: el('m-size').dataset.userEdited === '1',
     finalSizeBadgeHidden: el('final-size-badge')?.hidden ?? true,
-    resultMetaHidden: el('result-meta')?.hidden ?? true,
     lastAiData,
   };
 }
@@ -6112,8 +6083,6 @@ function restoreGenerationUiState_(state) {
   el('m-size').dataset.userEdited = state.mercariSizeUserEdited ? '1' : '';
   const finalSizeBadge = el('final-size-badge');
   if (finalSizeBadge) finalSizeBadge.hidden = !!state.finalSizeBadgeHidden;
-  const resultMeta = el('result-meta');
-  if (resultMeta) resultMeta.hidden = !!state.resultMetaHidden;
   lastAiData = state.lastAiData || null;
   updateDraftChecklist();
 }
@@ -6202,7 +6171,6 @@ function applyDescriptionResult_(rawText, analysisPhotos, measurements, audience
     images: uploadedImages,
   };
   pendingGenerationUi_ = null;
-  renderResultMetadata_(lastAiData);
   renderFinalSize(aiData);
   // メルカリ設定をAIデータで自動入力
   el('mercari-settings').hidden = false;
@@ -7643,7 +7611,6 @@ function restoreState(s) {
       images: uploadedImages,
     };
     if (isNonApparelProductAudience(restoredProductGender)) restoreOtherReview_(lastAiData);
-    renderResultMetadata_(lastAiData);
   }
   // メルカリ設定の復元
   if (s.mercariSettingsVisible) {
@@ -7688,10 +7655,8 @@ async function clearCurrentProduct_({ clearSession = true, scroll = false, compl
   if (draftSaveInProgress) throw new Error('メルカリへの保存中は入力を消去できません');
   if (temporarySaveInProgress && !completingTemporarySave) throw new Error('このアプリへの保存中は入力を消去できません');
   lastTrayCommit_ = null;
-  for (const id of ['save-details', 'inventory-details']) {
-    const fold = el(id);
-    if (fold) fold.open = false;
-  }
+  const inventoryDetails = el('inventory-details');
+  if (inventoryDetails) inventoryDetails.open = false;
   inventoryListError_ = '';
   const inventoryError = el('inventory-lookup-error');
   if (inventoryError) inventoryError.hidden = true;
@@ -7739,7 +7704,6 @@ async function clearCurrentProduct_({ clearSession = true, scroll = false, compl
   el('m-size').dataset.userEdited = '';
   updateMercariSizeNote({ note: 'サイズなし、または手動で選んでください' });
   const fsb = el('final-size-badge'); if (fsb) fsb.hidden = true;
-  const resultMeta = el('result-meta'); if (resultMeta) resultMeta.hidden = true;
   const inputStage = el('product-input-stage'); if (inputStage) inputStage.open = true;
   hideStatus('status');
   const draftStatus = el('draft-status'); if (draftStatus) draftStatus.hidden = true;
@@ -9771,11 +9735,8 @@ async function renderGridCanvas(canvas, mode, selectedIndices, photos = uploaded
 function updateDraftChecklist() {
   updateTitleFieldDisplay_();
   refreshInventorySuggestions_();
-  const checklist = el('draft-checklist');
-  if (!checklist) return;
   const resultVisible = el('result-section') && !el('result-section').hidden;
   if (!resultVisible) {
-    checklist.hidden = true;
     listingValidation = { ok: false, items: [] };
     updateListingWorkflow_();
     return listingValidation;
@@ -9833,16 +9794,11 @@ function updateDraftChecklist() {
         ),
     },
   ];
-  const detailsOpen = !!checklist.querySelector?.('details')?.open;
-  checklist.hidden = false;
-  checklist.innerHTML = renderDraftChecklist_(items, detailsOpen);
   const advice = el('official-draft-advice');
   if (advice) {
     const notes = getCurrentListingAdvice_();
     advice.textContent = notes.join(' ');
     advice.hidden = notes.length === 0;
-    const summary = checklist.querySelector?.('.draft-check-summary');
-    if (notes.length && summary && items.every(item => item.ok)) summary.textContent = '入力済みです。記載をご確認ください';
   }
   listingValidation = { ok: items.every(item => item.ok), items };
   updateListingWorkflow_();
@@ -10476,7 +10432,7 @@ async function saveDraft() {
 // ----- 起動 -----
 globalThis.MercariAppTestHooks = {
   draftFormSignature_, setDraftSubmissionLock_, saveDraft,
-  draftMissingSummary_, renderDraftChecklist_, focusListingTarget_, updateListingWorkflow_, updateListingKeyboard_,
+  draftMissingSummary_, focusListingTarget_, updateListingWorkflow_, updateListingKeyboard_,
   shouldClearDraftOperationAfterError_,
   listingStyleAgeText_,
   buildDraftPayload_,

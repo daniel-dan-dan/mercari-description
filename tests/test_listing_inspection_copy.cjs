@@ -14,7 +14,7 @@ ctx.window=ctx;vm.createContext(ctx);
 const run=code=>vm.runInContext(code,ctx);
 run(['catalog-data.js','prep-voice.js','app.js'].map(f=>fs.readFileSync(f,'utf8')).join('\n'));
 run("let testGender='other'; getSelectedProductGender=()=>testGender; setSelectedProductGender=v=>{testGender=v;};"+
-    "renderMeasurements=updateSizeSuggestion=renderPreviews=renderFinalSize=renderResultMetadata_=scheduleSave=updateGenerateButton="+
+    "renderMeasurements=updateSizeSuggestion=renderPreviews=renderFinalSize=scheduleSave=updateGenerateButton="+
     "updatePhotoSummary=renderTemporaryDrafts_=positionListingPrice_=setInventoryReference_=updateMercariSizeNote=()=>{}; "+
     "setSelectedMercariCategoryKey=v=>{el('m-category').value=v;}; updateDraftChecklist=()=>{};");
 const v=ctx.MercariPrepVoice,dict=ctx.getMeasurementDict('other');

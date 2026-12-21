@@ -412,5 +412,5 @@
     await Promise.all([photos(),suggest()]);
   }
   el('phone-assist-open').addEventListener('click',()=>dashboard());
-  el('phone-review-open').addEventListener('click',review);
+  el('phone-review-open')?.addEventListener('click',review);
 })();

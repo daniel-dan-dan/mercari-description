@@ -40,9 +40,10 @@ assert.equal(notice.hidden,false);
 assert.equal(timers.length,2);
 ctx.setTimeout=nativeTimeout;
 const folds=fs.readFileSync('index.html','utf8');
-assert.match(folds,/id="save-details"[^>]*>\s*<summary>詳細設定<\/summary>[\s\S]*?id="draft-checklist"[\s\S]*?id="result-meta"/);
+assert.doesNotMatch(folds,/詳細設定|save-details|draft-checklist|phone-review-open|official-draft-export|result-meta/);
+assert.match(folds,/data-listing-target="mercari-settings" aria-label="3 メルカリに保存"/);
 assert.match(folds,/id="inventory-details"[^>]*>\s*<summary>在庫連携[\s\S]*?id="inventory-search-input"/);
-assert.ok(folds.indexOf('id="official-draft-advice"') < folds.indexOf('id="save-details"'));
+assert.match(folds,/id="official-draft-advice"[\s\S]*?id="title-text"/);
 assert.equal((folds.match(/class="app-version"/g)||[]).length,1);
 assert.match(folds,/id="settings-version">[^<]*<span class="app-version">/);
 assert.doesNotMatch(folds,/ver-tag|① 写真をアップロード|② カテゴリと採寸を入力|>対象</);
@@ -56,19 +57,6 @@ const missing = [{ ok: false, label: '価格を入力', shortLabel: '価格', ta
   { ok: false, label: 'サイズを確認', shortLabel: 'サイズ', target: 'm-size' },
   { ok: true, label: '写真1枚' }, { ok: true, kind: 'neutral', label: '在庫選択は任意' }];
 assert.equal(hooks.draftMissingSummary_(missing), 'あと2項目：価格・サイズ');
-const priceChecklist = hooks.renderDraftChecklist_(missing.slice(0,1));
-assert.doesNotMatch(priceChecklist,/あと1項目：価格/);
-assert.match(priceChecklist,/data-listing-target="price-input"/);
-const markup = hooks.renderDraftChecklist_(missing);
-assert.match(markup, /data-listing-target="price-input"/);
-assert.match(markup, /data-listing-target="m-size"/);
-assert.ok(markup.indexOf('価格を入力') < markup.indexOf('<details'));
-assert.ok(markup.indexOf('写真1枚') > markup.indexOf('<details'));
-assert.match(markup, /入力済み・任意項目（2件）/);
-assert.doesNotMatch(markup, /<details[^>]*\bopen\b/);
-assert.match(hooks.renderDraftChecklist_(missing, true), /<details[^>]*\bopen\b/);
-assert.doesNotMatch(hooks.renderDraftChecklist_([{ ok: false, label: '<img src=x>', target: 'price-input' }]), /<img/);
-
 for (const id of ['listing-action-bar', 'main-screen', 'description-panel', 'result-section', 'generate-btn', 'draft-btn', 'generate-note', 'listing-missing-link', 'listing-action-hint']) node(id);
 vm.runInContext('lastAiData = null; updateListingWorkflow_()', ctx);
 assert.equal(nodes.get('generate-btn').hidden, false); assert.equal(nodes.get('draft-btn').hidden, true);
@@ -79,12 +67,19 @@ assert.equal(nodes.get('generate-btn').hidden, true); assert.equal(nodes.get('dr
 assert.equal(nodes.get('draft-btn').textContent,'メルカリに保存');
 assert.equal(nodes.get('listing-missing-link').dataset.listingTarget, 'price-input');
 assert.equal(progress[1].attrs['aria-current'], 'step');
+assert.equal(progress[2].dataset.listingTarget,'price-input');
+vm.runInContext('listingValidation.items = [testItems[1]]; updateListingWorkflow_()', ctx);
+assert.equal(progress[2].dataset.listingTarget,'m-size');
+assert.equal(nodes.get('listing-missing-link').dataset.listingTarget,'m-size');
+vm.runInContext('listingValidation.items = testItems; updateListingWorkflow_()', ctx);
 assert.equal(nodes.get('listing-missing-link').textContent,'あと2項目：価格・サイズ');
 vm.runInContext('listingValidation.items = [testItems[0]]; updateListingWorkflow_()', ctx);
 assert.equal(nodes.get('listing-missing-link').textContent,'販売価格を入力する →');
 assert.equal(nodes.get('listing-missing-link').dataset.listingTarget,'price-input');
 vm.runInContext('listingValidation = { ok: true, items: [] }; updateListingWorkflow_()', ctx);
 assert.equal(progress[2].attrs['aria-current'], 'step');
+assert.equal(progress[2].dataset.listingTarget, 'mercari-settings');
+assert.equal(nodes.get('listing-missing-link').hidden,true);
 assert.doesNotMatch(nodes.get('listing-action-hint').textContent, /保存済み|保存が完了/);
 vm.runInContext('descriptionGenerationInProgress = true; updateListingWorkflow_()', ctx);
 assert.equal(nodes.get('draft-btn').hidden, true); assert.equal(nodes.get('draft-btn').disabled, true);
@@ -115,7 +110,7 @@ assert.equal(nodes.get('listing-action-hint').hidden, true);
 // Validate actual field boundaries and photo counts, with ancillary inventory/freshness
 // lookups isolated (their safety contracts have separate regression suites).
 for (const [id, value] of [['title-text', 'サンプル'], ['result-text', 'サンプルの説明'], ['m-condition', '目立った傷や汚れなし'], ['m-category', 'men_shirt'], ['m-brand', ''], ['m-size', '']]) node(id, { value });
-node('draft-checklist'); node('mercari-settings');
+node('mercari-settings');
 vm.runInContext(`
   updateInventoryLinkNote_ = () => ({ empty: true, valid: true });
   isGeneratedResultCurrent_ = () => true;
@@ -146,4 +141,4 @@ assert.match(html, /id="listing-action-bar"[\s\S]*id="draft-status"[\s\S]*id="dr
 assert.match(html, /<details class="listing-style-box">/);
 assert.doesNotMatch(html, /__fixture|fixture-init/);
 assert.match(fs.readFileSync('.gitignore', 'utf8'), /^tests\/ui\/$/m);
-console.log('PASS UI workflow: missing fields, details, focused navigation, generation/draft locks, keyboard');
+console.log('PASS UI workflow: missing fields without details panel, focused navigation, generation/draft locks, keyboard');

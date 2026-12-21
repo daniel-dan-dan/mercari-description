@@ -45,7 +45,7 @@ function fixture() {
     claimTemporaryDraftGeneration_ = async () => ({claimed:true, token:'task'});
     finalizeTemporaryDraftGeneration_ = async (id,token,entry) => { snapshots.push({id,token,...entry}); return true; };
     callDescriptionAi = () => new Promise((resolve,reject) => submissions.push({resolve,reject}));
-    renderFinalSize = renderResultMetadata_ = scheduleSave = updateDraftChecklist = updateGenerateButton =
+    renderFinalSize = scheduleSave = updateDraftChecklist = updateGenerateButton =
       updateListingWorkflow_ = updateSizeSuggestion = () => {};
     setSelectedMercariCategoryKey = key => { el('m-category').value = key; };
   `);
