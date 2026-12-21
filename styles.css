@@ -4396,3 +4396,82 @@ body:has(#phone-assist[open]) { overflow: hidden; }
   #phone-assist .pa-scroll { padding-inline: 11px; }
   #phone-assist .pa-inside { padding-inline: 9px; }
 }
+
+/* 出品画面の区切り。写真、入力、採寸・保存設定で同じ配色を繰り返す。 */
+body:has(#main-screen:not([hidden])) { background: #fff; }
+#main-screen { box-shadow: none; }
+#description-panel {
+  --photo-surface: #faf5f4;
+  --photo-line: #ebdad9;
+  --text-surface: #f3f6fa;
+  --text-line: #d2deeb;
+  --details-surface: #f2f7f2;
+  --details-line: #ccdfd0;
+}
+.listing-progress { border-bottom-color: #d9dee5; }
+#product-input-stage .workflow-stage-body { padding-top: 0; }
+#product-input-stage > summary, #result-section > h2 {
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 16px;
+  line-height: 1.5;
+  background: var(--photo-surface);
+  border: 1px solid var(--photo-line);
+  border-radius: 15px;
+}
+#product-input-stage[open] > summary,
+#result-section:has(> #prep-preview:not([hidden])) > h2 {
+  border-radius: 15px 15px 0 0;
+  border-bottom-color: #ede1df;
+}
+#product-input-stage .photo-step, #result-section #prep-preview {
+  margin-top: 0;
+  background: var(--photo-surface);
+  border: 1px solid var(--photo-line);
+  border-top: 0;
+  border-radius: 0 0 15px 15px;
+  box-shadow: none;
+}
+#product-input-stage .photo-step { margin-bottom: 16px; }
+#product-input-stage .measure-step, #result-section {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.product-gender-field { margin: 12px; }
+#measurement-fields { margin-top: 12px; }
+.measurement-row { margin: 0; padding: 4px 0; }
+#product-input-stage .prep-scene { margin-top: 15px; }
+#result-section #prep-preview { margin-bottom: 0; padding: 13px; }
+#result-section .listing-copy, #mercari-settings {
+  margin-top: 12px;
+  padding: 13px;
+  border: 1px solid;
+  border-radius: 15px;
+  box-shadow: none;
+}
+#result-section .draft-save-area, .listing-copy > label:first-child,
+.mercari-settings-title { margin-top: 0; }
+#measurement-fields .multi-voice-bar, #result-section .listing-copy {
+  background: var(--text-surface);
+  border-color: var(--text-line);
+}
+.listing-copy textarea:not(:focus), .listing-copy .btn { border-color: #c4d1de; }
+#measurement-fields .measurement-section, #mercari-settings {
+  background: var(--details-surface);
+  border-color: var(--details-line);
+}
+.measurement-row input:not(:focus),
+#mercari-settings :is(input, select):not(:focus):not([aria-invalid="true"]):not(.invalid) {
+  border-color: #bed2c4;
+}
+#mercari-settings .mercari-category-label { margin-top: 12px; }
+#inventory-details { border-color: #c9dccd; }
+#listing-action-bar {
+  border-color: transparent;
+  box-shadow: none;
+  padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+}
+#listing-action-bar .primary { box-shadow: none; }
