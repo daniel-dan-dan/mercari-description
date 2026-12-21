@@ -97,6 +97,13 @@ const field = node('price-input', { tagName: 'INPUT', parentElement: inner, matc
 assert.equal(hooks.focusListingTarget_('price-input'), true);
 assert.equal(outer.open, true); assert.equal(inner.open, true); assert.equal(field.focused, true); assert.equal(field.scrolled, true);
 assert.equal(hooks.focusListingTarget_('missing-field'), false);
+const heading = node('settings-heading', { tagName: 'H3' });
+node('mercari-settings',{querySelector:selector=>selector.includes('.mercari-settings-title') ? heading : field});
+assert.equal(hooks.focusListingTarget_('mercari-settings'),true);
+assert.equal(document.activeElement,heading);
+assert.equal(heading.attrs.tabindex,'-1');
+assert.equal(heading.scrolled,true);
+field.focus();
 ctx.matchMedia = () => ({ matches: true }); hooks.updateListingKeyboard_();
 assert.equal(nodes.get('listing-action-bar').classList.contains('keyboard-open'), true);
 document.activeElement = null; hooks.updateListingKeyboard_();

@@ -1099,11 +1099,11 @@ function focusListingTarget_(id) {
     if (ancestor.tagName === 'DETAILS') ancestor.open = true;
     ancestor = ancestor.parentElement;
   }
-  // Focus a visible field, never click an upload or submission button on navigation.
+  // At the completed step, focus the heading so no picker or keyboard hides the save button.
   const focusNode = id === 'photo-preview'
     ? document.querySelector('label[for="photo-input"]')
     : (target.matches?.('input:not([type="hidden"]), select, textarea, button')
-      ? target : target.querySelector?.('summary, select, input:not([type="hidden"]), textarea, button') || target);
+      ? target : target.querySelector?.('.mercari-settings-title, summary, select, input:not([type="hidden"]), textarea, button') || target);
   if (!focusNode) return false;
   if (!focusNode.matches?.('input, select, textarea, button, summary, a')) focusNode.setAttribute('tabindex', '-1');
   focusNode.focus?.({ preventScroll: true });
