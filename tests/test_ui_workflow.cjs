@@ -179,7 +179,17 @@ vm.runInContext('uploadedImages=[]; updatePhotoSummary()',ctx);
 assert.ok(note.hidden && hooks.focusListingTarget_('photo-preview') && document.activeElement===upload);
 
 const html = fs.readFileSync('index.html', 'utf8');
-assert.match(fs.readFileSync('styles.css','utf8'), /#title-text,\s*#result-text\s*\{\s*font-size:\s*16px/);
+const styles = fs.readFileSync('styles.css','utf8');
+assert.match(styles, /#title-text,\s*#result-text\s*\{\s*font-size:\s*16px/);
+// iOS looks at the field before focus. A focus-only rule cannot fix a
+// small search input or a more specific rule on the photo selector.
+assert.match(styles, /input\[type="search"\]\s*\{[^}]*font-size:\s*16px/);
+assert.match(styles, /select,\s*textarea\s*\{[^}]*font-size:\s*16px/);
+for (const [,selectors,body] of styles.replace(/\/\*[\s\S]*?\*\//g,'').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+  if (!/(?:^|[\s,>])(?:input|select|textarea|#photo-text-photo-select|#inventory-search-input)(?:\[type="(?:text|password|number|url|search)"\]|\.streaming|:focus)?\s*(?:,|$)/.test(selectors)) continue;
+  const size = body.match(/\bfont-size:\s*([\d.]+)px/);
+  if (size) assert.ok(Number(size[1]) >= 16, 'Small input may cause focus zoom: '+selectors.trim());
+}
 assert.doesNotMatch(html, /<meta name="viewport"[^>]*(maximum-scale|user-scalable=no)/);
 assert.equal((html.match(/id="draft-btn"/g) || []).length, 1);
 assert.equal((html.match(/id="generate-btn"/g) || []).length, 1);

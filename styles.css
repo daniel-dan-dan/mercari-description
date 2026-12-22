@@ -232,6 +232,12 @@ textarea {
   color: #1a1a1a;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
+/* Set the size before focus. Native search fields can otherwise default
+   to a smaller font than the other controls and trigger iOS zoom. */
+input[type="search"] {
+  min-width: 0;
+  font-size: 16px;
+}
 input[type="text"]:focus,
 input[type="password"]:focus,
 input[type="number"]:focus,
@@ -255,12 +261,10 @@ select {
 textarea {
   resize: vertical;
   min-height: 300px;
-  font-size: 14px;
   line-height: 1.65;
 }
 textarea.streaming {
   color: #9a7a82;
-  font-size: 12px;
   font-family: 'Courier New', monospace;
   border-color: #ff6b7e;
   animation: stream-pulse 1.2s ease-in-out infinite;
@@ -1733,7 +1737,6 @@ textarea.streaming {
   border: 1px solid #9fded2;
   border-radius: 8px;
   background: #fff;
-  font-size: 12px;
 }
 .markdown-card-note {
   grid-area: note;
@@ -2283,7 +2286,7 @@ a:hover { color: #ff4757; border-bottom-color: #ff6b7e; }
 .inventory-link-row input {
   min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 13px;
+  font-size: 16px;
 }
 .inventory-link-row .btn,
 .inventory-search-row .btn {
@@ -2383,7 +2386,7 @@ a:hover { color: #ff4757; border-bottom-color: #ff6b7e; }
   margin-top: 10px;
 }
 .inventory-link-advanced input {
-  font-size: 13px;
+  font-size: 16px;
 }
 .mercari-category-label {
   margin: 0 0 6px;
@@ -4141,7 +4144,6 @@ button:focus-visible, summary:focus-visible, a:focus-visible {
   border: 0;
   border-radius: 4px;
   color: var(--muted);
-  font-size: 14px;
   font-weight: 600;
 }
 .photo-text-preview-area { flex: 0 0 auto; display: grid; gap: 6px; }
