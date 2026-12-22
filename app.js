@@ -61,6 +61,7 @@ const MAX_AI_PHOTOS = 12;            // 旧版のMacや容量の大きい写真�
 const MAX_AI_PAYLOAD_BYTES = 12 * 1024 * 1024;
 const AI_PHOTO_BYTES = MAX_AI_PAYLOAD_BYTES - 256000; // Leave room for instructions and observations.
 const MAX_MERCARI_TITLE_LENGTH = 40; // メルカリの商品名上限
+const MAX_MERCARI_DESCRIPTION_LENGTH = 1000;
 const AI_REQUIRED_STRING_FIELDS = [
   'brand', 'brand_en', 'item', 'tag_size', 'color', 'material',
   'condition', 'appeal', 'mercari_category_key', 'mercari_condition',
@@ -281,7 +282,10 @@ function invalidateGeneratedResultAfterInputChange_(changedFieldLabel) {
   if (!hadGeneratedResult) return false;
 
   if (lastAiData && !['カテゴリ', '対象'].includes(changedFieldLabel)) {
-    if (changedFieldLabel === '採寸' && isNonApparelProductAudience()) return false;
+    if (changedFieldLabel === '採寸' && isNonApparelProductAudience()) {
+      syncOtherMeasurements_(lastAiData, description);
+      return false;
+    }
     if (changedFieldLabel === '採寸' && lastAiData.measurements && description?.value) {
       const current = collectMeasurements();
       const size = sanitizeAiTagSize_(lastAiData.tag_size);
@@ -2893,12 +2897,12 @@ const SYSTEM_PROMPT = `あなたはメルカリ出品のプロです。
 {"brand":"...","brand_en":"...","item":"...","tag_size":"...","color":"...","material":"...","condition":"...","appeal":"...","mercari_category_key":"unknown","mercari_condition":"目立った傷や汚れなし","title_keywords":["美品","上質"]}`;
 
 const NON_APPAREL_SYSTEM_PROMPT = `メルカリ「その他（アパレル以外）」の工具・家電・生活用品等の出品情報を全写真から抽出。読めない文字列は "---"。JSONのみ返す。
-- brand はメーカーのカタカナ表記、brand_en は英数字の原文。item は種類と型番を簡潔に。ブランド名は繰り返さない。
+- brand はメーカーのカタカナ表記、brand_en は英数字の原文。item は商品の種類と型番を簡潔に。靴などの表記サイズはラベルを読めた場合だけ「サイズ43」「サイズ26.5cm」のように添え、換算しない。ブランド名は繰り返さない。
 - color はカタカナ＋漢字。光や影で不明なら推測しない。material は銘板から型番・品番・仕様。衣類のサイズ推定は不要。
 - 固定欄がある場合だけ tag_size と appeal は "---"、mercari_category_key — 必ず "unknown"。
 - title_keywords は型番・電圧・容量・数量・付属品等の確認できた特徴を1語12文字目安で2〜5個。ブランド・品名・型番や他の候補と重複させず季節・服装語を除く。正式な型番は変えない。
 - condition は目立つ傷・破損・汚れや確認できた欠品の箇所と程度。写真だけで動作確認済みとは書かない。mercari_condition は全写真で評価する。
-- 紹介文は同じ型番の資料で確認した範囲の用途・機能・使い方だけ。過去出品例からは語順・語尾・改行等の文体だけを参考にし、別商品の事実・評価・挨拶・割引等は流用しない。
+- 写真で確認した特徴から、その人の暮らしにどう役立つか、具体的な組み合わせや使う場面を自然に提案する。機能・仕様は同じ型番の資料で確認した範囲だけ。バーバリーのチェック柄は商品名・紹介文とも「ノバチェック」と表記。無地や明確に異なる柄には使わない。過去出品例からは語順・語尾・改行等の文体だけを参考にし、別商品の事実・評価・挨拶・割引等は流用しない。
 - 購入者向けの文には分析過程や出品者への指示を入れない。読み取り上の注意はphoto_checksにのみ記録。`;
 
 function buildPastListingStylePrompt(stylePrompt) {
@@ -5192,6 +5196,23 @@ function completeDescriptionAiResponse_(data, onChunk) {
 }
 
 // ----- テンプレート組み立て -----
+// Normalize only generated presentation fields. Keep model numbers, private
+// evidence, inspection notes and the seller's edits exactly as supplied.
+function withListingPattern_(data) {
+  const identity = [data.brand, data.brand_en, data.item,
+    data.research?.status === 'verified' ? data.research.manufacturer : ''].join(' ').normalize('NFKC');
+  if (!/(?:^|[^a-z])burberry(?:s)?(?![a-z])|バーバリー/i.test(identity)) return data;
+  const words = getAiTitleKeywordList(data);
+  const evidence = [identity, ...words, data.visual_intro, data.appeal].join(' ');
+  if (!/チェック|nova\s*check/i.test(evidence) ||
+      /無地(?:です|のみ)|(?:チェック柄?|柄)(?:かどうか|かは|は不明|は判別でき)|(?:ヴィンテージ|ビンテージ|メガ|ハウス|タータン|ギンガム|ウィンドウペン|グレン|マイクロ|シャドー|バイアス|ウインドウペン)\s*チェック|ノバチェック(?:では|じゃ|風|調|のよう)/.test(evidence)) return data;
+  const pattern = value => typeof value !== 'string' ? value : value
+    .replace(/(?:ノバ|ノヴァ|nova\s*)チェック(?:柄)?|nova\s*check\b/gi, 'ノバチェック')
+    .replace(/(?<!ノバ)チェック(?:柄|模様|パターン|(?=の(?:生地|デザイン|柄|配色|切替)|が(?:映え|印象|アクセント|ポイント|目を)|[\s・、。]|$))/g, 'ノバチェック');
+  return {...data, item:pattern(data.item), title_keywords:words.map(pattern),
+    appeal:pattern(data.appeal), visual_intro:pattern(data.visual_intro)};
+}
+
 function cleanProductNamePart(value, { removeCondition = false } = {}) {
   let cleaned = cleanTitleSegment(value)
     .replace(/[✨★☆]+/g, '')
@@ -5228,6 +5249,7 @@ function newNameWords_(value, existing) {
 }
 
 function buildDescriptionProductName(aiData, mercariTitle = '') {
+  aiData = withListingPattern_(aiData);
   const parts = [];
   // Keep official names intact, including intentional repetition like Miu Miu.
   function addName(value) {
@@ -5319,14 +5341,12 @@ function confirmedItemName_(data) {
 }
 
 function otherAccessoryText_(research, review) {
-  const included = [], missing = [], unknown = [];
+  const included = [], missing = [];
   research.standard_accessories.forEach((item, index) => {
     const choice = review.choices?.[index];
-    // Parts-list IDs for the built-in hardware of an assembled item aren't
-    // loose accessories. Preserve explicit declarations from notes and older drafts.
-    if (choice!=='included' && choice!=='missing' &&
-        /^組[立み]+て?部品\s*[0-9０-９]{5,}(?:[（(].*[）)])?$/.test(item.name)) return;
-    (choice === 'included' ? included : choice === 'missing' ? missing : unknown).push(item.name);
+    // Keep unknowns for cross-checking claims, not as contents of this unit.
+    if (choice === 'included') included.push(item.name);
+    if (choice === 'missing') missing.push(item.name);
   });
   const seen = new Set();
   const unique = list => list.map(x=>x.replace(/^[・\s]+/,'').trim()).filter(value=>{
@@ -5339,17 +5359,7 @@ function otherAccessoryText_(research, review) {
   const present = unique([...included, ...added]);
   const lines = present.map(x => '・' + x);
   if (absent.length) lines.push('欠品：' + absent.join('、'));
-  // Spoken contents describe this item. Do not add unconfirmed items to a seller's own list.
-  const pending = unique(unknown);
-  if (pending.length && !review.sellerAccessories) {
-    const names = pending.join('、');
-    // Keep every unverified name and its uncertainty visible, without an
-    // instruction addressed to the seller in the buyer's copy.
-    lines.push(review.checkedPhotos ? '※' + names + 'の有無は未確認です。' : '要確認：' + names);
-  }
-  if (lines.length) return lines.join('\n');
-  if (review.confirmed) return '付属品はありません。';
-  return review.checkedPhotos ? '付属品の有無は掲載写真をご確認ください。' : '付属品は確認中です。';
+  return lines.join('\n');
 }
 
 // Only AI-authored fields pass through this filter. Seller edits and the private photo review are independent.
@@ -5383,13 +5393,73 @@ function buyerFacingCopy_(value) {
   }).filter(Boolean).join('\n');
 }
 
+// Use the item itself before any marketing text. A camera bag or a pair of
+// ski boots must not inherit checks for equipment mentioned alongside it.
+function otherItemProfile_(data) {
+  const item = String(data.item || '').normalize('NFKC');
+  const details = [item, ...getAiTitleKeywordList(data)].join(' ').normalize('NFKC');
+  const subject = item.replace(/(?:収納)?(?:バッグ|ケース|カバー|ストラップ|ポーチ)(?:付(?:き)?|セット)/g, '');
+  const partOnly = /(?:用|交換|替え|予備)(?:の)?\s*(?:ガラス)?(?:ポット|フィルター|シェード|ベルト|ブラシ|替刃|パーツ|カバー|ホルダー|ケース|ストラップ|スタンド)|時計(?:の)?ベルト|ランプシェード|(?:シェード|スタンド|説明書)のみ/.test(subject);
+  const powered = !partOnly && /電動|充電式|電気式|電池式|モーター内蔵|電源内蔵/.test(subject);
+  const accessory = partOnly || /バッグ|リュック|かばん|鞄|ポーチ|収納袋|財布|ケース|カバー|ストラップ|交換用|替え刃|替刃|替えブラシ/.test(subject);
+  const shoes = !accessory && /靴(?!箱|下|べら|乾燥|磨き|ひも|紐)|スニーカー|シューズ|ブーツ|ローファー|パンプス|サンダル|長靴|スパイク|sneakers?|shoes?|boots?/i.test(item);
+  const furniture = /家具|チェア|椅子|いす|(?<!ス|ナ)イス|テーブル|デスク|机|棚|ラック|チェスト|ソファ|スツール|ベンチ|ベッド|キャビネット|ドレッサー/.test(item);
+  const measured = accessory || furniture ||
+    /ベビーカー|バギー|シルバーカー|ワゴン|バウンサー|チャイルドシート|抱っこ|照明|ライト|ランプ|テント|タープ|寝袋|アウトドア|スキー板|スノーボード|食器|グラス|プレート|花瓶|食卓|時計|トランク|スーツケース|マット/.test(item);
+  const appliance = /家電|電化製品|コーヒーメーカー|コーヒーマシン|エスプレッソマシン|炊飯器|掃除機|クリーナー|ヒーター|ストーブ|扇風機|サーキュレーター|空気清浄機|加湿器|除湿機|エアコン|冷蔵庫|洗濯機|乾燥機|電子レンジ|単機能レンジ|オーブン|トースター|ミキサー|ホットプレート|ケトル|ドライヤー|アイロン|シェーバー|ミシン|マッサージ|テレビ|パソコン|モニター|プリンター|ゲーム機|カメラ|イヤホン|ヘッドホン|スピーカー|アンプ|プレーヤー|レコーダー|ラジオ|プロジェクター|リモコン|スマートフォン|タブレット|充電器|照明|ペンダントライト|シーリングライト|デスクライト|フロアライト|ランタン|ドリル|インパクトドライバー|電気工具|工具用バッテリー|時計|リール|オルゴール|自転車|ステッパー|ルームランナー|フィットネスバイク|iPhone|iPad|MacBook|PlayStation|Nintendo Switch/i;
+  const evidence = [details, ...normalizeOtherResearch_(data.research).features.map(f=>f.text)].join(' ');
+  const functional = powered || (!accessory && !shoes && (appliance.test(item) ||
+    /電源ボタン|電源コード|消費電力|電池駆動|AC電源|充電式|モーター駆動|点灯モード|通電|電動リクライニング/.test(evidence)));
+  return { shoes, measured: measured && !shoes, functional };
+}
+
+function otherSizeBlock_(data, measurementText) {
+  const profile = otherItemProfile_(data);
+  if (profile.shoes) {
+    // Only a labelled size or a clear footwear unit. Never infer a shoe
+    // size from a bare number, a model suffix, an insole or a conversion.
+    const sizes = new Set();
+    for (const part of [data.item,...getAiTitleKeywordList(data)]) {
+      const text = String(part || '').normalize('NFKC');
+      const match = text.match(/(?:サイズ|SIZE)\s*[:：]?\s*((?:(?:EU|IT|US|UK|JP)\s*)?\d{1,2}(?:\.5)?(?:\s*cm)?|XS|S|M|L|XL|LL)(?=$|[\s、・/)])/i)
+        || text.match(/(?:^|\s)((?:EU|IT|US|UK|JP)\s*\d{1,2}(?:\.5)?)(?=$|\s)/i)
+        || text.match(/^(\d{2}(?:\.5)?\s*cm)$/i);
+      if (match) sizes.add(match[1].trim());
+    }
+    if (!sizes.size) {
+      const label = sanitizeAiTagSize_(data.tag_size);
+      if (label !== '---') sizes.add(label);
+    }
+    return sizes.size===1 ? '【サイズ】\n'+[...sizes][0] : '';
+  }
+  return profile.measured && measurementText ? '【サイズ】\n'+measurementText : '';
+}
+
+function syncOtherMeasurements_(data, field) {
+  // Never migrate an old draft in place or overwrite a hand-edited block.
+  if (!field?.value || typeof data.generatedSizeBlock !== 'string' || !otherItemProfile_(data).measured) return;
+  const current = collectMeasurements();
+  const updated = otherSizeBlock_(data, formatMeasurements(current));
+  const previous = data.generatedSizeBlock;
+  if (previous === updated) return;
+  const blocks = field.value.split(/\n\n(?=【|✅)/);
+  const sizes = blocks.filter(b=>b.startsWith('【サイズ】'));
+  const at = blocks.findIndex(b=>b.startsWith('【状態】'));
+  if (previous ? sizes.length !== 1 || sizes[0] !== previous : sizes.length || at < 1) return;
+  blocks.splice(previous ? blocks.indexOf(previous) : at, previous ? 1 : 0, ...(updated ? [updated] : []));
+  field.value = data.description = blocks.join('\n\n');
+  data.generatedSizeBlock = updated;
+  data.measurements = current;
+  updateDraftChecklist();
+}
+
 function otherOpening_(data, research, review) {
   const blocked=unconfirmedAccessories_(research,review);
   const bodyOnly=/^(?:本体のみ|付属品なし)[。]?$/.test(String(review.extras||'').trim());
   const seen=new Set();
   const cleanLine=line=>line.split(/(?<=[。！？])/).map(s=>s.trim()).filter(s=>{
     const key=accessoryKey_(s).replace(/[。！？]+$/,'');
-    if (!key || seen.has(key)) return false;
+    if (!key || seen.has(key) || /^(?:動作未確認|付属品なし|動作確認は不要)(?:です)?[。！]?$/.test(s)) return false;
     // Research describes this model, not the contents or tests of this unit.
     if (blocked.some(name=>key.includes(name)) ||
         (bodyOnly && /(?:リモコン|ケーブル|充電器|ケース|取扱説明書|アダプタ[ー]?)(?:付き|付|が付属|を同梱|がセット)/.test(s)) ||
@@ -5404,15 +5474,44 @@ function otherOpening_(data, research, review) {
   return ['ご覧いただきありがとうございます✨',intro,appeal].filter(Boolean).join('\n\n');
 }
 
-function buildOtherDescription_(data, productName) {
+// Spend any remaining space on the introduction. Do not truncate inspection
+// results, seller notes, the actual contents, or the purchase source.
+function limitOtherOpening_(opening, body) {
+  const room = MAX_MERCARI_DESCRIPTION_LENGTH - body.length - 2;
+  if (opening.length <= room) return opening;
+  let result = '';
+  for (const sentence of opening.split(/(?<=[。！？\n])/)) {
+    if ((result + sentence).trimEnd().length > room) break;
+    result += sentence;
+  }
+  return result.trimEnd();
+}
+
+function buildOtherDescription_(data, productName, measurementText = '') {
+  data = withListingPattern_(data);
   const research = normalizeOtherResearch_(data.research);
   const review = data.other_review || initialOtherReview_(data.research, data);
-  return [otherOpening_(data,research,review), `【商品名】\n${productName}`,
-    `【状態】\n${buyerFacingCopy_(data.condition) || '状態は写真をご確認ください。'}`,
-    `【付属品】\n${otherAccessoryText_(research, review)}`,
-    `【動作確認】\n${String(review.operation || '').trim() || '動作未確認です。'}`,
-    '✅即購入OKです！\n※状態・付属品・仕様は、写真と説明文をご確認ください。',
-    '【購入元】\n大手リサイクルショップ'].filter(Boolean).join('\n\n');
+  const accessories = otherAccessoryText_(research, review);
+  const profile = otherItemProfile_(data);
+  const status = String(review.operation || '').trim();
+  const skip = /^(?:不要|(?:動作確認|確認)(?:が|は)?不要(?:な商品)?)(?:です)?[。.]?$/.test(status);
+  const unknown = !status || /^(?:動作)?未確認(?:です)?[。.]?$/.test(status);
+  const needsCheck = profile.functional || review.sellerOperation || review.manualOperation;
+  const operation = skip ? '' : unknown ? (needsCheck ? '動作未確認です。' : '') : status;
+  const facts = buyerFacingCopy_(data.condition).split(/(?<=[。！\n])/).filter(sentence=>
+    !/^(?:(?:通電|動作)(?:確認)?(?:未確認|済み?|良好)|正常に動作します|付属品は確認中)(?:です)?[。.]?$/.test(sentence.trim())
+  ).join('').trim() || '状態は写真をご確認ください。';
+  const body = [
+    '【商品名】\n'+productName,
+    otherSizeBlock_(data,measurementText),
+    '【状態】\n'+facts,
+    accessories && '【付属品】\n'+accessories,
+    operation && '【動作確認】\n'+operation,
+    '✅即購入OKです！',
+    '【購入元】\n大手リサイクルショップ'
+  ].filter(Boolean).join('\n\n');
+  const opening = limitOtherOpening_(otherOpening_(data,research,review), body);
+  return [opening,body].filter(Boolean).join('\n\n');
 }
 
 function otherSectionMatches_(description, label, value) {
@@ -5516,8 +5615,9 @@ function syncInspectionNotes_() {
   // Rebuild the machine-owned sections locally. Match the full block through
   // the next heading, so appended lines or a manually removed field survive.
   const split = text => text.split(/\n\n(?=【|✅)/);
-  const previous = split(buildDescription(old, '', data.generatedTitle, audience));
-  const revised = split(buildDescription(next, '', nextTitle, audience));
+  const measurements = formatMeasurements(data.measurements);
+  const previous = split(buildDescription(old, measurements, data.generatedTitle, audience));
+  const revised = split(buildDescription(next, measurements, nextTitle, audience));
   const contents = split(desc.value);
   const at = (blocks, key) => blocks.findIndex(s=>s.startsWith('【'+key+'】'));
   if (previous[0] !== revised[0]) {
@@ -5566,6 +5666,7 @@ function buildDescription(
   mercariTitle = '',
   productGender = getSelectedProductGender(),
 ) {
+  aiData = withListingPattern_(aiData);
   const productName = buildDescriptionProductName(aiData, mercariTitle);
   const safeTagSize = sanitizeAiTagSize_(aiData.tag_size);
   const tagSize = safeTagSize === '---' ? '' : safeTagSize;
@@ -5574,7 +5675,7 @@ function buildDescription(
   const condition = buyerFacingCopy_(aiData.condition) || '状態は写真をご確認ください。';
   const appeal = polishAppealText_(String(aiData.appeal || '').split(/\n\s*\n/).map(buyerFacingCopy_).filter(Boolean).join('\n\n'));
   const nonApparel = isNonApparelProductAudience(productGender);
-  if (nonApparel) return buildOtherDescription_(aiData, productName);
+  if (nonApparel) return buildOtherDescription_(aiData, productName, measurementText);
   const sizeBlock = apparelSizeBlock_(tagSize, measurementText);
   const materialLabel = '素材';
   const closingBlock = `✅即購入OKです！
@@ -5683,12 +5784,13 @@ function checkEditedModel_() {
   if (research.status!=='verified' || !(editedModelCandidate_(data,title.value) ||
       (oldName!==data.generatedName && editedModelCandidate_(data,oldName)))) return;
   const review=data.other_review || initialOtherReview_(research,data);
-  const opening=otherOpening_(data,research,review);
+  const opening=otherOpening_(withListingPattern_(data),research,review);
   const accessories=otherAccessoryText_(research,review);
   const newResearch=normalizeOtherResearch_({note:'型番を変更したため、元の調査内容を外しました。'});
   const newReview=initialOtherReview_(newResearch,data);
   newReview.operation=review.operation;
   newReview.manualOperation=review.manualOperation;
+  newReview.sellerOperation=review.sellerOperation;
   if (review.manualAccessories || review.sellerAccessories) {
     // Preserve seller-confirmed lists verbatim as a free-form list.
     newReview.extras=accessories.replace(/^・/gm,'');
@@ -5705,7 +5807,7 @@ function checkEditedModel_() {
     }
   }
   if (!newReview.manualAccessories && otherSectionMatches_(value,'付属品',accessories)) {
-    value=value.replace('【付属品】\n'+accessories,()=>'【付属品】\n'+otherAccessoryText_(newResearch,newReview));
+    value=value.replace('【付属品】\n'+accessories+'\n\n','');
   }
   data.research=newResearch;
   data.other_review=newReview;
@@ -6021,6 +6123,7 @@ function fitGeneratedTitle_(core) {
 }
 
 function buildMercariTitle(aiData = {}) {
+  aiData = withListingPattern_(aiData);
   const taggedUnused = !aiData.voiceCaution && isUnusedWithTags_(aiData);
   const cleanGeneratedPart = value => {
     let text = String(value || '').replace(/[✨\uFE0E\uFE0F]/g, '');
@@ -6159,6 +6262,7 @@ function applyDescriptionResult_(rawText, analysisPhotos, measurements, audience
     voiceConflict: aiData.voiceConflict === true,
     ...(isNonApparelProductAudience() ? {
       other_template_version: 1,
+      generatedSizeBlock: otherSizeBlock_(aiData, measurementText),
       visual_intro: aiData.visual_intro || '',
       research: normalizeOtherResearch_(aiData.research),
       other_review: aiData.other_review || initialOtherReview_(aiData.research, aiData),
@@ -9771,7 +9875,9 @@ function updateDraftChecklist() {
   const hasPhotos = photoCount > 0;
   const hasDraftPhotoCount = photoCount > 0 && photoCount <= MAX_DRAFT_PHOTOS;
   const hasTitle = !!el('title-text').value.trim();
-  const hasDesc = !!el('result-text').value.trim();
+  const descriptionText = el('result-text').value.trim();
+  const hasDesc = !!descriptionText;
+  const tooLong = descriptionText.length > MAX_MERCARI_DESCRIPTION_LENGTH;
   const price = Number(el('price-input').value || 0);
   const hasPrice = Number.isInteger(price) && price >= 300 && price <= 9999999;
   const hasCondition = !el('mercari-settings').hidden && !!el('m-condition').value;
@@ -9797,7 +9903,8 @@ function updateDraftChecklist() {
     { ok: generatedResultCurrent, shortLabel: '再確認', target: 'retry-btn', label: generatedResultCurrent ? '現在の写真・採寸で生成済みです' : '写真・採寸の変更後に説明文を再確認してください' },
     { ok: hasTitle, shortLabel: '商品名', target: 'title-text', label: hasTitle ? '商品名があります' : '商品名を確認してください' },
     { ok: titleSynced, shortLabel: '説明文の商品名', target: 'result-text', label: titleSynced ? '商品名の言葉を説明文にも反映済みです' : `説明文の商品名に不足: ${missingTitleWords.join('、')}` },
-    { ok: hasDesc, shortLabel: '説明文', target: 'result-text', label: hasDesc ? '説明文があります' : '先に説明文を生成してください' },
+    { ok: hasDesc && !tooLong, shortLabel: tooLong ? '説明文を1,000字以内に' : '説明文', target: 'result-text',
+      label: tooLong ? '説明文を1,000字以内にしてください。' : hasDesc ? '説明文があります' : '先に説明文を生成してください' },
     { ok: hasPrice, shortLabel: '価格', target: 'price-input', label: hasPrice ? '価格が入力されています' : '販売価格は300〜9,999,999円で入力してください' },
     { ok: hasCondition, shortLabel: '状態', target: 'm-condition', label: hasCondition ? '状態が選択されています' : '商品の状態を確認してください' },
     {

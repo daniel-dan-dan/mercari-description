@@ -292,7 +292,10 @@
     }
     if (audience === 'other') {
       const review = data.other_review = initialOtherReview_(ai.research, ai);
-      if (testing) review.operation = operationCopy(testing) || '動作未確認です。';
+      if (testing) {
+        review.operation = operationCopy(testing) || '動作未確認です。';
+        review.sellerOperation = true;
+      }
       if (accessories) accessoryReview(review, ai.research, parts);
     } else {
       data.voiceSections = (parts.length ? '\n\n【付属品】\n' + parts.join('、') : '') +

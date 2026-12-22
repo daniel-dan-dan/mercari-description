@@ -4,7 +4,7 @@ const context={console,URL,__MERCARI_TEST__:true,localStorage:{getItem:()=>null}
 context.globalThis=context;vm.createContext(context);
 vm.runInContext(fs.readFileSync('catalog-data.js','utf8')+'\n'+fs.readFileSync('app.js','utf8'),context);
 const h=context.MercariAppTestHooks,url='https://maker.example.com/product';
-const data={product_id:'fixture',other_template_version:1,condition:'検証用の状態です。',research:{status:'verified',manufacturer:'メーカー',model:'MODEL-123',sources:[{url}],
+const data={product_id:'fixture',item:'加湿器 MODEL-123',other_template_version:1,condition:'検証用の状態です。',research:{status:'verified',manufacturer:'メーカー',model:'MODEL-123',sources:[{url}],
  features:[{text:'特徴です。',source_url:url}],standard_accessories:[{name:'コード',source_url:url,observation:'pictured'},{name:'説明書',source_url:url,observation:'unknown'}]}};
 data.other_review=h.initialOtherReview_(data.research);
 Object.assign(data.other_review,{choices:['included','missing'],extras:'専用ケース',manualAccessories:true});

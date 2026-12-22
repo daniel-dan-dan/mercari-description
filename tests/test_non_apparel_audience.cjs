@@ -88,10 +88,10 @@ const nonApparelDescription = hooks.buildDescription(
   'other',
 );
 assert.doesNotMatch(nonApparelDescription, /【寸法】|【素材・仕様】|【カラー】|丁寧に梱包|発送/);
-assert.match(nonApparelDescription, /【付属品】\n付属品は確認中です。/);
+assert.doesNotMatch(nonApparelDescription, /付属品|動作確認済み/);
 assert.match(nonApparelDescription, /【動作確認】\n動作未確認です。/);
 assert.doesNotMatch(nonApparelDescription, /L（平置き採寸）/);
-assert.match(nonApparelDescription, /状態・付属品・仕様は、写真と説明文をご確認ください/);
+assert.match(nonApparelDescription, /✅即購入OKです！\n\n【購入元】/);
 assert.doesNotMatch(nonApparelDescription, /自宅保管の中古品/);
 assert.doesNotMatch(nonApparelDescription, /AACD/);
 assert.ok(nonApparelDescription.startsWith('ご覧いただきありがとうございます✨'));
@@ -218,7 +218,7 @@ assert.match(indexHtml, /name="product-gender" value="other"/);
 assert.doesNotMatch(indexHtml, /id="product-gender-note"|工具などアパレル以外として生成します/);
 assert.match(indexHtml, /id="category-field"/);
 assert.match(indexHtml, /id="m-size-field"/);
-assert.match(indexHtml, /id="settings-version">バージョン <span class="app-version">v20261222a<\/span>/);
+assert.match(indexHtml, /id="settings-version">バージョン <span class="app-version">v20261222b<\/span>/);
 
 assert.match(source, /syncBroadCategoryForProductGenderChange_\(input\.value\)/);
 assert.match(source, /el\('category'\)\.value = isNonApparelProductAudience\(\) \? 'other' : ''/);
@@ -233,17 +233,17 @@ const styles = fs.readFileSync('styles.css', 'utf8');
 assert.match(styles, /\.gender-segmented\s*\{[\s\S]*grid-template-columns:\s*repeat\(3/);
 
 const serviceWorker = fs.readFileSync('sw.js', 'utf8');
-assert.match(serviceWorker, /mercari-description-v20261222a/);
+assert.match(serviceWorker, /mercari-description-v20261222b/);
 
 const pairHtml = fs.readFileSync('pair.html', 'utf8');
-assert.match(pairHtml, /styles\.css\?v=20261222a/);
+assert.match(pairHtml, /styles\.css\?v=20261222b/);
 
 console.log(JSON.stringify({
   ok: true,
   audiences: ['men', 'women', 'other'],
   nonApparelCategory: 'manual-after-draft',
   nonApparelSize: 'not-required',
-  version: 'v20261222a',
+  version: 'v20261222b',
 }));
 
 // Empty measurements must never produce placeholder rows or empty suit sections.

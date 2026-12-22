@@ -10,7 +10,7 @@ const data={brand:'メーカー',item:'家電 MODEL-123',condition:'側面に傷
 const review=h.initialOtherReview_(research); data.other_review=review;
 let text=h.buildDescription(data,'縦：100cm','メーカー 家電 MODEL-123','other');
 for(const label of ['【商品名】','【状態】','【付属品】','【動作確認】']) assert.ok(text.includes(label));
-assert.match(text,/公式で確認した機能です。/); assert.match(text,/要確認：取扱説明書/); assert.match(text,/動作未確認です。/);
+assert.match(text,/公式で確認した機能です。/); assert.match(text,/・電源コード/); assert.doesNotMatch(text,/取扱説明書|要確認：/); assert.match(text,/動作未確認です。/);
 assert.doesNotMatch(text,/【カラー】|【寸法】|【サイズ】|【素材|フォロー割|発送|出典のない宣伝文/);
 review.choices[1]='missing'; review.extras='ケース';
 text=h.buildDescription(data,'','title','other');
@@ -19,7 +19,7 @@ const bad=h.normalizeOtherResearch_({...research,sources:[{url:'javascript:alert
 const unverified=h.buildDescription({...data,research:{...research,status:'needs_review'}},'','','other');
 assert.doesNotMatch(unverified,/公式で確認した機能です|出典のない宣伝文/);
 const none=h.buildDescription({other_review:{choices:[],extras:'',operation:'動作確認が不要な商品です。',confirmed:true}},'','','other');
-assert.match(none,/付属品はありません。/); assert.match(none,/動作確認が不要/);
+assert.doesNotMatch(none,/付属品|動作確認|動作未確認/);
 const apparel=h.buildDescription({brand:'テスト',material:'綿100%',color:'白'},'肩幅：45cm','','men');
 assert.match(apparel,/フォロー割/); assert.match(apparel,/【素材】綿100%/); assert.match(apparel,/肩幅：45cm/); assert.match(apparel,/発送/);
 for (const description of [text, unverified, none, h.buildDescription(data, '', '', 'other')]) {
