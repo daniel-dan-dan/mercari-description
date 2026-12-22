@@ -37,3 +37,27 @@ assert.match(title({ condition: 'フードは取り外し不可です。' }), /�
 const mixed = title({ condition: 'ベルト欠品です。フード付きです。', title_keywords: ['ベルト付き', 'フード付き'] });
 assert.doesNotMatch(mixed, /ベルト付き/); assert.match(mixed, /フード付き/);
 console.log('PASS title facts: negative/unknown condition, keywords and item claims; positive, fixed-hood and brand preservation');
+
+for (const term of ['肘掛けなし','肘掛無し','ひじ掛けなし','肘置きなし','肘なし','アームレストなし','背もたれナシ',
+  '外箱なし','箱無し','説明書なし','リモコン欠品','欠品あり','傷あり','小傷有り','汚れあり','使用感あり',
+  '訳あり','難あり','動作未確認','通電のみ','動作不良','要修理','付属品なし','サイズ不明','型番不明']) {
+  const given={item:'ダイニングチェア',title_keywords:['2脚セット','ハイバック','猫脚',term]};
+  const result=h.buildMercariTitle(given);
+  assert.equal(result,'✨2脚セット✨ ダイニングチェア ハイバック 猫脚',term);
+  assert.equal(given.title_keywords.at(-1),term);
+}
+for (const name of ['肘掛けなしチェア','チェア（肘掛け無し）','チェア 肘掛け なし','チェア アームレストなし']) {
+  assert.equal(h.buildMercariTitle({brand:'テスト',item:name}),'✨テスト✨ チェア',name);
+}
+assert.equal(h.buildMercariTitle({brand:'無印良品',item:'コードレス掃除機 AB-100',title_keywords:['箱なし','充電器欠品']}),
+  '✨無印良品✨ コードレス掃除機 AB-100');
+assert.match(h.buildMercariTitle({item:'ダメージデニム',brand:'テスト'}),/ダメージデニム/);
+assert.equal(h.normalizeMercariTitleEditingValue_('手入力 肘掛けなし',{finalize:true}),'手入力 肘掛けなし');
+const damaged={item:'チェア',condition:'左角に傷があります。',title_keywords:['傷あり','箱なし'],other_review:{choices:[],extras:'外箱なし',operation:''}};
+const generated=h.buildMercariTitle(damaged);
+const body=h.buildDescription(damaged,'',generated,'other');
+assert.match(body,/左角に傷があります。/);
+assert.match(body,/外箱なし/);
+assert.doesNotMatch(generated,/傷|箱/);
+console.log('PASS title excludes negative qualifiers only in generated text and keeps inspection details');
+assert.doesNotMatch(h.buildMercariTitle({item:'チェア',brand:'テスト',condition:'美品',title_keywords:['傷みあり']}),/美品|傷み/);

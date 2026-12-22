@@ -130,7 +130,7 @@ assert.match(prompt, /例の商品名・数字・状態・付属品/);
 assert.doesNotMatch(prompt, /過去出品例より優先|2〜5項目の箇条書き/);
 
 const nonApparelPrompt = hooks.buildDescriptionSystemPrompt('', 'other');
-assert.match(nonApparelPrompt, /同じ型番の資料で確認した範囲/);
+assert.match(nonApparelPrompt, /同型番の資料、型番がない場合はメーカーと固有商品名が一致する公式資料の共通情報だけ/);
 assert.doesNotMatch(nonApparelPrompt, /滑らかな肌触り|軽やかな着心地|幅広い装い/);
 
 const description = hooks.buildDescription(
@@ -156,7 +156,7 @@ console.log(JSON.stringify({
   ok: true,
   punctuationFallback: true,
   sampleStyle: 'paragraph-or-bullets',
-  version: 'v20261222b',
+  version: 'v20261223d',
 }));
 
 const bulletInput = '・素材が特徴です。軽く羽織れます。\n・型番3.5です。';

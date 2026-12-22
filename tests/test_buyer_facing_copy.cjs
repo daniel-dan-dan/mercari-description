@@ -37,5 +37,12 @@ for(const [condition, expected] of [
 }
 const manual = app.buildDescription({...fields, other_review:{choices:[],operation:'通電確認済みです。抽出時に水漏れします。'}},'','','other');
 assert.match(manual,/【動作確認】\n通電確認済みです。抽出時に水漏れします。/);
-assert.match(app.buildDescription(fields,'','','other'),/【動作確認】\n動作未確認です。/);
+assert.match(app.buildDescription(fields,'','','other'),/【動作確認】\n動作確認済です。\n\n/);
+assert.match(app.buildDescription({...fields,condition:'不具合はありません。'},'','','other'),/【動作確認】\n動作確認済です。\n\n/);
+for (const condition of ['動作未確認です。', '電源が入りません。', '通電のみ確認。', '起動しません。', '動作に不具合があります。',
+  '動作確認を行っていません。', '通電していません。', 'ボタンの反応がありません。', '画面が映りません。']) {
+  const copy = app.buildDescription({...fields,condition},'','','other');
+  assert.match(copy,/【動作確認】\n動作未確認です。/);
+  assert.doesNotMatch(copy,/動作確認済/);
+}
 console.log('PASS buyer copy keeps defects, manual operation, photo review and verified features; excludes analysis commentary');

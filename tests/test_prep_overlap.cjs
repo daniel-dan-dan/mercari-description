@@ -48,7 +48,7 @@ async function setup(rows) {
     descriptionPhotos_:()=>[],draftPayloadFingerprint_:()=> 'proof',captureGenerationUiState_:()=>({}),
     applyDescriptionResult_(){s.lastAiData={};},
     readDraftOperations_:()=>[],getMercariServiceUrl:async()=>origin,getCachedMacServiceUrl_:()=>origin,
-    readJsonResponse:async r=>r.data,validateAiResponseData_:a=>a,parseAiJson:JSON.parse,cleanAiText:s=>s,
+    readJsonResponse:async r=>r.data,validateAiResponseData_:a=>a,parseAiJson:JSON.parse,cleanAiText:s=>s,positiveTitleText_:s=>s,
     fetchWithTimeout:async (url,opts)=>{
       assert.equal(opts.method,undefined);assert.equal(opts.body,undefined);
       const path=new URL(url);calls.push(path.pathname);

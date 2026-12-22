@@ -383,14 +383,17 @@
         const data=await request({action:'suggest',item:compareFields(source.item)},controller.signal,io);
         if (!live(controller)) return;
         compare.textContent=time(data.at)+' の照合結果を使用';
-        const title=data.advice.商品名案;
+        const title=positiveTitleText_(data.advice.商品名案);
         if (title && title!==source.item.title && normalizeMercariTitle(title)===title) {
           text.append(node('p',title,'pa-title'),button('この商品名を使う',()=>{
             if (source.applyTitle(title)) end();
             else { notice('編集中の商品が変わりました。もう一度点検してください。'); scroller.scrollTop=0; }
           },'primary'));
         }
-        render(text,data.advice);
+        const advice={...data.advice};
+        if (title) advice.商品名案=title;
+        else delete advice.商品名案;
+        render(text,advice);
       } catch (error) {
         if (live(controller)) compare.textContent=reason(error);
       }

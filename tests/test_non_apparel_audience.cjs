@@ -87,12 +87,12 @@ const nonApparelDescription = hooks.buildDescription(
   'マキタ 充電式ドライバードリル',
   'other',
 );
-assert.doesNotMatch(nonApparelDescription, /【寸法】|【素材・仕様】|【カラー】|丁寧に梱包|発送/);
+assert.doesNotMatch(nonApparelDescription, /【寸法】|【素材・仕様】|【カラー】/);
 assert.doesNotMatch(nonApparelDescription, /付属品|動作確認済み/);
-assert.match(nonApparelDescription, /【動作確認】\n動作未確認です。/);
+assert.match(nonApparelDescription, /【動作確認】\n動作確認済です。\n\n/);
 assert.doesNotMatch(nonApparelDescription, /L（平置き採寸）/);
-assert.match(nonApparelDescription, /✅即購入OKです！\n\n【購入元】/);
-assert.doesNotMatch(nonApparelDescription, /自宅保管の中古品/);
+assert.match(nonApparelDescription, /✅即購入OKです！\n✅プチプチやロールラップ、ダンボールなど必要に応じた梱包資材で厳重、丁寧に梱包して発送いたします。\n※あくまで自宅保管の中古品ですので、ご理解のある方のご購入をお願いいたします。\n\n【購入元】/);
+assert.match(nonApparelDescription, /自宅保管の中古品/);
 assert.doesNotMatch(nonApparelDescription, /AACD/);
 assert.ok(nonApparelDescription.startsWith('ご覧いただきありがとうございます✨'));
 assert.doesNotMatch(nonApparelDescription, /フォロー|円以上|割引不可/);
@@ -113,7 +113,8 @@ const apparelDescription = hooks.buildDescription(
 );
 assert.match(apparelDescription, /【サイズ】M（平置き採寸）/);
 assert.match(apparelDescription, /【素材】綿100%/);
-assert.match(apparelDescription, /自宅保管の中古品/);
+assert.doesNotMatch(apparelDescription, /自宅保管|梱包|ロールラップ/);
+assert.match(apparelDescription, /✅即購入OKです！\n\n【購入元】/);
 assert.match(apparelDescription, /AACD/);
 assert.match(apparelDescription, /✨フォロー割あり✨/);
 assert.match(hooks.buildDescription({}, '', '', 'women'), /✨フォロー割あり✨/);
@@ -218,7 +219,7 @@ assert.match(indexHtml, /name="product-gender" value="other"/);
 assert.doesNotMatch(indexHtml, /id="product-gender-note"|工具などアパレル以外として生成します/);
 assert.match(indexHtml, /id="category-field"/);
 assert.match(indexHtml, /id="m-size-field"/);
-assert.match(indexHtml, /id="settings-version">バージョン <span class="app-version">v20261222b<\/span>/);
+assert.match(indexHtml, /id="settings-version">バージョン <span class="app-version">v20261223d<\/span>/);
 
 assert.match(source, /syncBroadCategoryForProductGenderChange_\(input\.value\)/);
 assert.match(source, /el\('category'\)\.value = isNonApparelProductAudience\(\) \? 'other' : ''/);
@@ -233,17 +234,17 @@ const styles = fs.readFileSync('styles.css', 'utf8');
 assert.match(styles, /\.gender-segmented\s*\{[\s\S]*grid-template-columns:\s*repeat\(3/);
 
 const serviceWorker = fs.readFileSync('sw.js', 'utf8');
-assert.match(serviceWorker, /mercari-description-v20261222b/);
+assert.match(serviceWorker, /mercari-description-v20261223d/);
 
 const pairHtml = fs.readFileSync('pair.html', 'utf8');
-assert.match(pairHtml, /styles\.css\?v=20261222b/);
+assert.match(pairHtml, /styles\.css\?v=20261223d/);
 
 console.log(JSON.stringify({
   ok: true,
   audiences: ['men', 'women', 'other'],
   nonApparelCategory: 'manual-after-draft',
   nonApparelSize: 'not-required',
-  version: 'v20261222b',
+  version: 'v20261223d',
 }));
 
 // Empty measurements must never produce placeholder rows or empty suit sections.

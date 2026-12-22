@@ -120,5 +120,59 @@ v.restore(JSON.parse(JSON.stringify(productA)));
 mount();
 assert.equal(get('prep-voice-condition').value,productA.condition);
 assert.equal(get('prep-voice-accessories').value,productA.accessories);
-assert.equal(v.apply(ai,undefined,'other').other_review.operation,'動作未確認です。');
+assert.equal(v.apply(ai,undefined,'other').other_review.operation,'');
+const machine={...ai,item:'扇風機'};
+assert.match(form(machine,{}),/【動作確認】\n動作確認済です。\n\n/);
+assert.doesNotMatch(form(machine,read('たぶん動作確認済み')),/動作確認済/);
+assert.doesNotMatch(form(machine,read('通電のみ確認')),/動作確認済/);
+assert.doesNotMatch(form(machine,read('動作未確認')),/動作確認済/);
+const usageLine='ちょっとした空き時間の運動に、ぜひお役立てください。';
+const stepper={...ai,item:'ステッパー',condition:'本体に目立つ傷はありません。\n'+usageLine};
+assert.equal(v.apply(stepper,{},'other').condition,stepper.condition);
+assert.ok(v.apply(stepper,{condition:'ペダルに傷なし'},'other').condition.endsWith(usageLine));
+for (const memo of [{condition:'ペダルに亀裂あり'}, {operation:'通電のみ'}, {operation:'動作未確認'},
+                    {operation:'ペダルが動きません'}, {accessories:'ハンドル欠品'}]) {
+  const updated = v.apply(stepper,memo,'other');
+  assert.ok(!updated.condition.includes(usageLine));
+  assert.equal(updated.condition.match(/お譲り/g)?.length,1);
+  if (memo.condition) assert.match(updated.condition,/ペダルに亀裂があります。/);
+}
+assert.doesNotMatch(v.apply({...stepper,mercari_condition:'全体的に状態が悪い'},{},'other').condition,/雨の日/);
+assert.match(v.apply({...stepper,condition:'右側にひびがあります。\n'+usageLine},{operation:'通電のみ'},'other').condition,/右側にひびがあります。/);
 console.log('PASS combined measurement and inspection voice entry, edit, restore, item isolation, evidence and denials');
+
+const seat={item:'ダイニングチェア 2脚セット',mercari_condition:'やや傷や汚れあり',
+  condition:'左側の椅子は、背もたれの右端に表面の傷みがあります。\n毎日の食卓に迎えていただけたら嬉しいです。'};
+const other='それ以外に目立った傷や汚れはありません。';
+const confirmedSeat=v.apply(seat,{condition:other+'使用に問題ありません。'},'other');
+assert.equal(confirmedSeat.condition,'左側の椅子は、背もたれの右端に表面の傷みがありますが、それ以外に目立った傷や汚れはなく、まだまだ十分にご使用いただけるお品です。');
+assert.doesNotMatch(app.buildMercariTitle(confirmedSeat),/美品/);
+assert.match(v.apply(seat,{},'other').condition,/傷みがありますが、これからも長くご愛用いただけたら嬉しいです。$/);
+assert.doesNotMatch(v.apply(seat,{},'other').condition,/それ以外に|ご使用いただける/);
+assert.doesNotMatch(v.apply(seat,{condition:other},'other').condition,/ご使用いただける/);
+for(const notes of [{operation:'通電のみ'},{operation:'動作未確認'},{operation:'電源が入りません'},{accessories:'部品欠品'},
+          {condition:'脚に亀裂があります。'},{condition:'がたつきあり。'},{review:'不明です。'}]){
+  const data=v.apply(seat,{...notes,condition:other+'使用に問題ありません。'+(notes.condition||'')},'other');
+  assert.doesNotMatch(data.condition,/十分にご使用|長くご愛用/);
+  assert.match(data.condition,/表面の傷み/);
+}
+const device={item:'扇風機',condition:'本体に傷があります。\n気に入ってくださる方にお譲りできれば嬉しいです。'};
+assert.doesNotMatch(form(device,{}),/十分にご使用/);
+assert.match(form(device,{operation:'動作確認済',condition:other}),/傷がありますが、それ以外に目立った傷や汚れはなく、まだまだ十分にご使用/);
+console.log('PASS buyer-friendly endings with seller evidence only, never from a default operation label');
+assert.equal(v.apply(seat,read('それ以外に目立った傷や汚れはありません。使用に問題ありません。'),'other').condition,confirmedSeat.condition);
+
+const clean='目立った傷や汚れはなく、全体的に綺麗な状態です。';
+const good={...ai,item:'シャツ',condition:clean,mercari_condition:'目立った傷や汚れなし'};
+for (const notes of [{},{condition:clean},read(clean)]) {
+  const edited=v.apply({...good,condition:clean+'\nまだまだ十分に着ていただけるお品です。'},notes,'men');
+  assert.equal(edited.condition,clean);
+  assert.equal(edited.voiceCaution,false);
+  assert.match(app.buildMercariTitle(edited),/^✨美品✨/);
+}
+const amended=v.apply(good,{condition:'右袖に傷あり'},'men');
+assert.doesNotMatch(amended.condition,/全体的に綺麗/);
+assert.match(amended.condition,/右袖に傷があります/);
+const worn=v.apply({...good,condition:'右袖に傷があります。\n気に入ってくださる方にお譲りできれば嬉しいです。'},{condition:other+'使用に問題ありません。'},'men');
+assert.match(worn.condition,/右袖に傷がありますが、それ以外に目立った傷や汚れはなく、まだまだ十分にご愛用いただけるお品です。/);
+console.log('PASS clean condition ends once, damage and seller-confirmed closing preserved');

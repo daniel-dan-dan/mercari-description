@@ -356,7 +356,7 @@ globalThis.MercariPrep = (() => {
     if (data.status==='completed'&&!j.text) {
       try {
         const ai=parseResult(data.text,j.count);
-        patch.name=[cleanAiText(ai.brand),cleanAiText(ai.item)].filter(Boolean).join(' ').slice(0,64);
+        patch.name=[cleanAiText(ai.brand),cleanAiText(ai.item)].map(positiveTitleText_).filter(Boolean).join(' ').slice(0,64);
         patch.text=data.text;
         patch.generatedAt=Date.now();
       } catch (e) {

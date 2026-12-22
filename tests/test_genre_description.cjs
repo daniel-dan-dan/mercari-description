@@ -62,9 +62,9 @@ const chair = render('木製チェア 2脚セット', {}, {},
 assert.match(chair, /【サイズ】[^【]*42cm[^【]*45\.5cm[^【]*88cm/);
 assert.doesNotMatch(chair, /座面高|動作|付属品/);
 for (const item of ['オレンジ パーカー', 'カメラバッグ', '電動ドリル用ケース', 'コーヒーメーカー用ガラスポット', '時計ベルト', '照明用シェード']) {
-  assert.doesNotMatch(render(item).copy, /動作未確認/, item);
+  assert.doesNotMatch(render(item).copy, /【動作確認】|動作未確認|動作確認済/, item);
 }
-assert.match(render('カメラ ケース付き').copy, /動作未確認/);
+assert.match(render('カメラ ケース付き').copy, /【動作確認】\n動作確認済です。\n\n/);
 const data = {item:'木製チェア 2脚セット',generatedSizeBlock: chair.match(/【サイズ】[^【]+/)[0].trim()};
 const field = {value:chair};
 ctx.collectMeasurements = () => ({category:'other',values:{other_width:'46'}});
@@ -79,12 +79,16 @@ assert.match(field.value, /横：約46cm（最大幅）/);
 const bag = render('ショルダーバッグ', {}, {accessories: '保存袋', condition: '右側に破れあり'}).copy;
 assert.match(bag, /【付属品】[^【]*保存袋/);
 assert.match(bag, /右側に破れ/);
-assert.doesNotMatch(bag, /動作未確認/);
+assert.doesNotMatch(bag, /【動作確認】|動作未確認|動作確認済/);
 
 for (const item of ['コーヒーメーカー', '電動ドリル', '扇風機']) {
   const {copy} = render(item);
-  assert.match(copy, /【動作確認】\n動作未確認です。/, item);
-  assert.doesNotMatch(copy, /【付属品】|動作確認済み|正常に動作/);
+  assert.match(copy, /【動作確認】\n動作確認済です。\n\n/, item);
+  assert.doesNotMatch(copy, /【付属品】|動作未確認|正常に動作/);
+  assert.equal(copy.match(/動作確認済/g).length,1);
+  assert.doesNotMatch(render(item, {}, {operation:'動作確認不要'}).copy, /【動作確認】/);
+  assert.doesNotMatch(render(item, {}, {condition:'動作未確認'}).copy, /動作確認済/);
+  assert.doesNotMatch(render(item, {photo_notes:['ジャンク品のラベル']}).copy, /動作確認済/);
 }
 const url = 'https://example.invalid/fixture';
 const research = {
@@ -109,5 +113,5 @@ const long = render('扇風機 ABC-01', {
 assert.match(long, /土台に大きな亀裂/);
 assert.match(long, /欠品：リモコン/);
 assert.match(long, /電源が入りません/);
-assert.doesNotMatch(long, /動作未確認|動作確認済み|十分にご利用/);
+assert.doesNotMatch(long, /動作未確認|動作確認済|十分にご利用/);
 console.log('PASS genre-specific sections, checked pattern wording, size, evidence and disclosure retention');

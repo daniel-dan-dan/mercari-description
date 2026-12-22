@@ -44,7 +44,7 @@ for(const [input,missing] of [['電源は入りますが、ボタンが反応し
   assert.ok(notes.operation.includes(missing));
   generate(sample,'other',notes);
   assert.ok(text.value.includes(missing));
-  assert.doesNotMatch(text.value,/動作確認済み|入りますが。/);
+  assert.doesNotMatch(text.value,/動作確認済|入りますが。/);
 }
 for(const input of ['本体のみです。','本体だけです','本体のみになります','付属品はございません']) {
   generate(sample,'other',spoken(input));
@@ -57,9 +57,41 @@ for (const input of ['リモコンなし、リモコンあり','本体のみ。�
   assert.doesNotMatch(title.value+text.value,/リモコン付き|・リモコン|・未確認|・本体のみ/);
 }
 generate(sample,'other',{operation:'通電のみ確認\n動作確認済み'});
-assert.doesNotMatch(text.value,/動作確認済み/);
+assert.doesNotMatch(text.value,/動作確認済/);
 assert.match(text.value,/通電のみ確認しました/);
 assert.equal(spoken('たぶん電源が入りません').operation,undefined);
+generate();
+assert.match(text.value,/【動作確認】\n動作確認済です。\n\n/);
+assert.equal(run('lastAiData.other_review.operation'),'');
+assert.equal(run('lastAiData.other_review.sellerOperation'),undefined);
+assert.equal(update({operation:'動作未確認'}),true);
+assert.doesNotMatch(text.value,/動作確認済/);
+assert.match(text.value,/【動作確認】\n動作未確認です。/);
+assert.equal(update({}),true);
+assert.match(text.value,/【動作確認】\n動作確認済です。\n\n/);
+assert.equal(update({review:'たぶん電源が入りません'}),true);
+assert.doesNotMatch(text.value,/動作確認済|たぶん/);
+assert.equal(update({}),true);
+assert.equal(update({condition:'電源が入りません'}),true);
+assert.doesNotMatch(text.value,/動作確認済/);
+assert.match(text.value,/電源が入りません/);
+generate();
+const prior=JSON.parse(JSON.stringify(ctx.collectState()));
+delete prior.lastAiData.generatedNotice;
+prior.result=prior.lastAiData.description=text.value.replace('動作確認済です。','動作確認済');
+ctx.restoreState(prior);
+assert.match(text.value,/【動作確認】\n動作確認済\n\n/);
+assert.equal(update({operation:'通電のみ'}),true);
+assert.match(text.value,/【動作確認】\n通電のみ確認しました。/);
+assert.doesNotMatch(text.value,/動作確認済/);
+generate();
+const legacy=JSON.parse(JSON.stringify(ctx.collectState()));
+legacy.lastAiData.other_review.operation='動作未確認です。';
+legacy.result=legacy.lastAiData.description=text.value.replace('動作確認済です。','動作未確認です。');
+ctx.restoreState(legacy);
+assert.equal(update({accessories:'リモコンあり'}),true);
+assert.match(text.value,/【動作確認】\n動作未確認です。/);
+assert.doesNotMatch(text.value,/動作確認済/);
 for(const [t,d] of [['AB-1','AB-10'],['1.5L','15L'],['15L','1.5L'],['XL','XXL'],['M','SAMPLE'],['2脚','12脚'],['12','12.5'],['FAN-102','FAN-102A']]){
   title.value=t;text.value='【商品名】\n'+d+'\n\n【状態】'+t;
   assert.deepEqual([...ctx.missingTitleWordsInDescription_()],[t]);
@@ -94,11 +126,11 @@ assert.equal(title.value,'自分で編集したタイトル');
 generate(sample,'other',{accessories:'リモコンなし'});
 run('lastAiData.other_review.manualAccessories=true');
 // Editing the description directly takes precedence over later voice notes.
-text.value=text.value.replace('動作未確認です。','音量ボタンの反応が悪いです。');
+text.value=text.value.replace('動作確認済です。','音量ボタンの反応が悪いです。');
 assert.equal(update({operation:'動作確認済み',condition:'右側に傷あり',accessories:'リモコンあり'}),true);
 assert.match(text.value,/音量ボタンの反応が悪いです/);
 assert.match(text.value,/欠品：リモコン/);
-assert.doesNotMatch(text.value+title.value,/リモコン付き|動作確認済み/);
+assert.doesNotMatch(text.value+title.value,/リモコン付き|動作確認済/);
 assert.match(text.value,/右側に傷があります/);
 generate();
 const original=text.value;
@@ -148,13 +180,39 @@ assert.doesNotMatch(text.value,/3段階|FAN-102/);
 assert.match(text.value,/自分の紹介文です/);
 const garment={...sample,item:'コート',research:undefined,title_keywords:['ウール'],material:'ウール',
   tag_size:'L',mercari_condition:'新品、未使用',mercari_category_key:'men_shirt',appeal:'着心地のよい一着です。'};
-generate(garment,'men');
+generate();
+assert.match(title.value,/^✨美品✨/);
+state.value='未使用に近い';ctx.syncConditionNotice_();
+assert.match(title.value,/^✨未使用級✨/);
+assert.doesNotMatch(text.value,/未使用級/);
+state.value='やや傷や汚れあり';ctx.syncConditionNotice_();
+assert.doesNotMatch(title.value,/美品|未使用級/);
+assert.equal(update({operation:'通電のみ'}),true);
+assert.doesNotMatch(title.value,/美品|未使用級/);
+title.value='私のタイトル';
+state.value='未使用に近い';ctx.syncConditionNotice_();
+assert.equal(title.value,'私のタイトル');
+generate();
+assert.match(text.value,/梱包して発送いたします。\n※あくまで自宅保管の中古品/);
+state.value='新品、未使用';ctx.syncConditionNotice_();
+assert.match(text.value,/梱包して発送いたします。\n※自宅保管品にご理解/);
 assert.doesNotMatch(text.value,/中古品/);
-assert.deepEqual([...ctx.getCurrentListingAdvice_()],[]);
 state.value='やや傷や汚れあり';ctx.syncConditionNotice_();
 assert.match(text.value,/自宅保管の中古品/);
 text.value=text.value.replace('自宅保管の中古品','私の手入力');
 state.value='新品、未使用';ctx.syncConditionNotice_();
+assert.match(text.value,/私の手入力/);
+for (const audience of ['women','men']) {
+  generate(garment,audience);
+  assert.doesNotMatch(text.value,/梱包|自宅保管/);
+  assert.match(text.value,/✅即購入OKです！\n\n【購入元】/);
+  state.value='やや傷や汚れあり';ctx.syncConditionNotice_();
+  assert.doesNotMatch(text.value,/梱包|自宅保管/);
+}
+generate(garment,'men');
+assert.deepEqual([...ctx.getCurrentListingAdvice_()],[]);
+text.value=text.value.replace('✅即購入OKです！','✅即購入OKです！\n私の手入力');
+state.value='やや傷や汚れあり';ctx.syncConditionNotice_();
 assert.match(text.value,/私の手入力/);
 assert.equal(update({condition:'右袖に傷あり',accessories:'ベルトなし',operation:'動作未確認'}),true);
 assert.match(text.value,/右袖に傷があります/);
