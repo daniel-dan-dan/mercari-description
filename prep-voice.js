@@ -163,6 +163,8 @@
   const occasionLines = new Set([
     'サイズの合う方に、ぜひゲレンデで履いていただきたい一足です',
     '毎日の食卓に迎えていただけたら嬉しいです',
+    'お揃いでお探しの方はぜひご検討ください',
+    'これからも長くご愛用いただけたら嬉しいです',
     'ちょっとした空き時間の運動に、ぜひお役立てください',
     'お子さまの毎日の勉強のお供になれば嬉しいです',
     'ご自宅でのコーヒータイムにいかがでしょうか',
@@ -172,6 +174,8 @@
     'お気に入りの食器に加えていただけたら嬉しいです',
   ]);
   const end = text => /[。！？!?]$/.test(text) ? text : text + '。';
+  // Local observations never count as an assessment of the entire item.
+  const goodPart = /^(?:[^。！？\n、,]{1,24}(?:に[はも]?|は|も)[、,]?)(?:(?:とても|大変)?(?:きれい|綺麗|キレイ)(?:な状態)?です|(?:状態[はが])?良好です|(?:目立(?:った|つ)|大きな)?(?:傷|キズ|きず|破れ|シミ|汚れ|ダメージ|傷み|使用感)(?:[や・](?:大きな)?(?:傷|汚れ|破れ))?(?:が|は)?(?:ありません|ございません|見当たりません|見られません|なし|無し))$/;
   function conditionCopy(text, facts, caution) {
     const original = String(text || '').split(/[。\n]/).map(s => s.trim()).filter(Boolean);
     const occasion = original.find(s => occasionLines.has(s));
@@ -273,6 +277,8 @@
     if (!usual && !previous) return raw;
     const facts = lines.slice(0,-1).join('\n').trim();
     if (overallGoodCondition_(facts)) return facts;
+    const lastFact = facts.split(/[。\n]/).filter(Boolean).at(-1)?.trim() || '';
+    if (!/^(?:それ以外|その他|ほか|他)/.test(lastFact) && goodPart.test(lastFact)) return facts;
     if (!usual) return raw;
     const evidence = [facts, data.item, seller.operation, seller.accessories, ...getAiTitleKeywordList(data)].join('\n');
     if (seller.review || data.voiceConflict || data.other_review?.operationCaution ||
@@ -293,9 +299,16 @@
     if (!/(?:傷み|傷|キズ|汚れ|シミ|色あせ|色褪せ|擦れ|スレ|毛玉|使用感)(?:が|は)?(?:あります|ございます|見られます|みられます|あり)$/.test(last)) return raw;
     if (parts.some(x => /[？！!?]|状態は写真をご確認ください/.test(x))) return raw;
     const intro = parts.join('。').replace(/([がは])あり$/, '$1あります').replace(/あり$/, 'があります');
+    // Preserve the product-specific closing instead of replacing every
+    // cosmetic mark with the same general wish. A clean remainder is an
+    // independent inspection result, not confirmation that the item works.
+    if (!works) {
+      if (otherClean) return intro + 'が、それ以外に目立った傷や汚れはありません。';
+      return raw;
+    }
     const rest = otherClean ? 'それ以外に目立った傷や汚れはなく、' : '';
-    const close = works ? (audience === 'other' ? 'まだまだ十分にご使用いただけるお品です。' :
-      'まだまだ十分にご愛用いただけるお品です。') : 'これからも長くご愛用いただけたら嬉しいです。';
+    const close = audience === 'other' ? 'まだまだ十分にご使用いただけるお品です。' :
+      'まだまだ十分にご愛用いただけるお品です。';
     return intro + 'が、' + rest + close;
   }
 

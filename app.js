@@ -2904,7 +2904,7 @@ const NON_APPAREL_SYSTEM_PROMPT = `メルカリ「その他（アパレル以外
 - 固定欄がある場合だけ tag_size と appeal は "---"、mercari_category_key — 必ず "unknown"。
 - title_keywords は型番・電圧・容量・数量・付属品等の確認できた特徴を1語12文字目安で2〜5個。ブランド・品名・型番や他の候補と重複させず季節・服装語を除く。正式な型番は変えない。
 - condition は目立つ傷・破損・汚れや確認できた欠品の箇所と程度。写真だけで動作確認済みとは書かない。mercari_condition は全写真で評価する。
-- 写真で確認した特徴から、その人の暮らしにどう役立つか、具体的な組み合わせや使う場面を自然に提案する。機能・仕様は同型番の資料、型番がない場合はメーカーと固有商品名が一致する公式資料の共通情報だけ。バーバリーのチェック柄は商品名・紹介文とも「ノバチェック」と表記。無地や明確に異なる柄には使わない。過去出品例からは語順・語尾・改行等の文体だけを参考にし、別商品の事実・評価・挨拶・割引等は流用しない。
+- 写真で確認した特徴を、買い手が使う場面や選ぶ際の利点に結びつける。運動器具・家電・工具は用途を優先し、配色を「部屋のアクセント」として勧めない。専門用語や数値は何を比べる目安かを平易に補い、効果や適性は推測しない。機能・仕様は同型番の資料、型番がない場合はメーカーと固有商品名が一致する公式資料の共通情報だけ。バーバリーのチェック柄は商品名・紹介文とも「ノバチェック」と表記。無地や明確に異なる柄には使わない。過去出品例からは語順・語尾・改行等の文体だけを参考にし、別商品の事実・評価・挨拶・割引等は流用しない。
 - 購入者向けの文には分析過程や出品者への指示を入れない。読み取り上の注意はphoto_checksにのみ記録。`;
 
 function buildPastListingStylePrompt(stylePrompt) {
@@ -2916,6 +2916,7 @@ function buildAppealWritingRules_(productGender = getSelectedProductGender()) {
   const nonApparel = isNonApparelProductAudience(productGender);
   return `購入者向け紹介文の書き方:
 - 類似する本人の例を優先し、最初に何を伝えるか、見た目から機能・用途へつなぐ順序、具体性、文の長さと語尾を合わせる。タイトルは語順と強調の置き方を参考にする。
+- 専門用語や数値は何を比べる目安か、使う場面に即して平易に補足する。根拠のない性能や適性を加えない。
 - 自然な段落は段落のまま、並列の仕様を並べる例なら「・」で箇条書きにする。参考例がない場合は読みやすい短い段落にする。確認できることが少なければ短くまとめる。
 - 状態は今回の傷や使用感の箇所と程度を具体的に書く。例の商品名・数字・状態・付属品、希少性や美品等の評価を今回の商品に移さない。例の挨拶・割引・購入元等の定型文は追加しない。
 - ${nonApparel ? 'research.featuresの各textにもこの書き方を適用し、段落なら文章、列挙なら各textの先頭に「・」を使う。特徴・使い方は同一型番の出典に基づく。写真だけで動作を推定しない。' : '素材や仕様、付属品は今回のタグ・写真・入力で確認した範囲で書く。'}
@@ -5498,11 +5499,47 @@ function syncOtherMeasurements_(data, field) {
   updateDraftChecklist();
 }
 
+// Only explain terms found in the verified, buyer-visible feature text. Never
+// turn a product number, a nominal last or the seller's default into fit advice.
+function buyerGuide_(data, research, review, intro, appeal) {
+  if (!appeal || research.status !== 'verified') return '';
+  const item = String(data.item || '').normalize('NFKC');
+  const specs = appeal.normalize('NFKC');
+  const all = intro + '\n' + specs;
+  const profile = otherItemProfile_(data);
+  if (research.model && profile.shoes && /スキー用?ブーツ|スキー靴|ski boots?/i.test(item)) {
+    const flex = /(?:フレックス(?:指数)?|\bflex(?: index)?)\s*[:はが]?\s*\d/i.test(specs) &&
+      !/硬さ|固さ|硬め|硬い|柔らか|やわらか|しなり|曲げやす|曲がりやす|曲げたとき/.test(all);
+    const last = /(?:ラスト(?:幅)?|\blast(?: width)?)\s*[:はが]?\s*\d+(?:\.\d+)?\s*(?:mm|ミリ)/i.test(specs) &&
+      !/足幅|足の幅|足の前|前足部|幅広|幅の目安|幅を選|幅を比べ/.test(all);
+    if (flex && last) return '硬さを比べるときはフレックス、足の前側の幅を比べるときはラスト幅が目安です。';
+    if (flex) return 'フレックスはブーツの硬さを比べるときの目安になります。';
+    if (last) return 'ラスト幅は足の前側の幅を比べるときの目安になります。';
+  }
+  // A concrete use case only when supported by the same product's instructions.
+  // A separate note on grip condition is not proof of normal operation.
+  if (!profile.functional || !/ステッパー|足踏み運動器/.test(item) ||
+      /(?:ステッパー|足踏み運動器)(?:\s*用|の?部品)|専用|交換用|のみ|単品|互換|補修/.test(item) ||
+      !/(?:自宅|室内|屋内|おうち|家の中)/.test(specs) || !/足踏み|ペダルを.{0,10}踏み/.test(specs) ||
+      /空き時間|すきま時間|スキマ時間|合間|外出|散歩|雨の日|天気|天候|ながら|おすすめ|運動習慣|忙しい/.test(all)) return '';
+  const checks = [item, data.condition, review.operation, review.extras, ...getAiTitleKeywordList(data),
+    ...(Array.isArray(data.photo_notes) ? data.photo_notes : []), all].join('\n');
+  if (review.operationCaution || review.choices?.includes('missing') || data.voiceConflict || data.voiceCaution ||
+      hasOperationProblem_(checks) || hasLimitedOperation_(checks) ||
+      /使用不可|使えません|要修理|欠品|破損|割れ|ひび|亀裂|難あり|危険|異常|要交換|ぐらつ|がたつ|不安定|できません|できない/.test(checks) ||
+      ['傷や汚れあり','全体的に状態が悪い'].includes(data.mercari_condition)) return '';
+  return '雨の日も、家事の合間に少し体を動かしたい方におすすめです。';
+}
+
 function otherOpening_(data, research, review) {
   const blocked=unconfirmedAccessories_(research,review);
   const bodyOnly=/^(?:本体のみ|付属品なし)[。]?$/.test(String(review.extras||'').trim());
   const seen=new Set();
+  const practical = otherItemProfile_(data).functional && !/照明|ライト|ランプ|時計/.test(data.item || '');
   const cleanLine=line=>line.split(/(?<=[。！？])/).map(s=>s.trim()).filter(s=>{
+    // Preserve useful design details and warnings. Drop decorative filler only.
+    if (practical && /(?:配色|カラー|色合い|コントラスト|デザイン|フレーム|ボディ|色使い|色味).{0,28}(?:アクセント|彩り)(?:になります|を添えます|です|にぴったりです)[。！]?$/.test(s) &&
+        !/傷|汚れ|破れ|欠け|不具合|割れ|故障/.test(s)) return false;
     const key=accessoryKey_(s).replace(/[。！？]+$/,'');
     if (!key || seen.has(key) || /^(?:動作未確認|付属品なし|動作確認は不要)(?:です)?[。！]?$/.test(s)) return false;
     // Research describes this model, not the contents or tests of this unit.
@@ -5516,7 +5553,8 @@ function otherOpening_(data, research, review) {
   const clean=value=>buyerFacingCopy_(value).split('\n').map(cleanLine).filter(Boolean).join('\n');
   const intro=clean(data.visual_intro);
   const appeal=research.features.map(x=>clean(x.text)).filter(Boolean).join('\n');
-  return ['ご覧いただきありがとうございます✨',intro,appeal].filter(Boolean).join('\n\n');
+  const guide=buyerGuide_(data,research,review,intro,appeal);
+  return ['ご覧いただきありがとうございます✨',intro,[appeal,guide].filter(Boolean).join('\n')].filter(Boolean).join('\n\n');
 }
 
 // Spend any remaining space on the introduction. Do not truncate inspection

@@ -128,13 +128,20 @@ assert.doesNotMatch(form(machine,read('通電のみ確認')),/動作確認済/);
 assert.doesNotMatch(form(machine,read('動作未確認')),/動作確認済/);
 const usageLine='ちょっとした空き時間の運動に、ぜひお役立てください。';
 const stepper={...ai,item:'ステッパー',condition:'本体に目立つ傷はありません。\n'+usageLine};
-assert.equal(v.apply(stepper,{},'other').condition,stepper.condition);
-assert.ok(v.apply(stepper,{condition:'ペダルに傷なし'},'other').condition.endsWith(usageLine));
+assert.equal(v.apply(stepper,{},'other').condition,'本体に目立つ傷はありません。');
+assert.equal(v.apply(stepper,{condition:'ペダルに傷なし'},'other').condition,'ペダルに傷なし。');
+const grip='持ち手に目立つ破れはありません。';
+assert.equal(v.apply({...stepper,condition:grip+'\n'+usageLine},{},'other').condition,grip);
 for (const memo of [{condition:'ペダルに亀裂あり'}, {operation:'通電のみ'}, {operation:'動作未確認'},
                     {operation:'ペダルが動きません'}, {accessories:'ハンドル欠品'}]) {
   const updated = v.apply(stepper,memo,'other');
   assert.ok(!updated.condition.includes(usageLine));
-  assert.equal(updated.condition.match(/お譲り/g)?.length,1);
+  if (['通電のみ','動作未確認'].includes(memo.operation)) {
+    assert.equal(updated.condition,'本体に目立つ傷はありません。');
+    assert.doesNotMatch(form(stepper,memo),/動作確認済|ぜひお役立て/);
+  } else {
+    assert.equal(updated.condition.match(/お譲り/g)?.length,1);
+  }
   if (memo.condition) assert.match(updated.condition,/ペダルに亀裂があります。/);
 }
 assert.doesNotMatch(v.apply({...stepper,mercari_condition:'全体的に状態が悪い'},{},'other').condition,/雨の日/);
@@ -147,7 +154,16 @@ const other='それ以外に目立った傷や汚れはありません。';
 const confirmedSeat=v.apply(seat,{condition:other+'使用に問題ありません。'},'other');
 assert.equal(confirmedSeat.condition,'左側の椅子は、背もたれの右端に表面の傷みがありますが、それ以外に目立った傷や汚れはなく、まだまだ十分にご使用いただけるお品です。');
 assert.doesNotMatch(app.buildMercariTitle(confirmedSeat),/美品/);
-assert.match(v.apply(seat,{},'other').condition,/傷みがありますが、これからも長くご愛用いただけたら嬉しいです。$/);
+assert.equal(v.apply(seat,{},'other').condition,seat.condition);
+const pair={...seat,condition:'左の椅子は座面の右手前に傷みがあります。\nお揃いでお探しの方はぜひご検討ください。'};
+assert.equal(v.apply(pair,{},'other').condition,pair.condition);
+assert.equal(v.apply(pair,{condition:other},'other').condition,'左の椅子は座面の右手前に傷みがありますが、それ以外に目立った傷や汚れはありません。');
+assert.doesNotMatch(v.apply(pair,{accessories:'ネジ欠品'},'other').condition,/お揃い/);
+assert.match(v.apply(pair,{condition:'使用可能です。'},'other').condition,/傷みがありますが、まだまだ十分にご使用/);
+const own='左側の椅子の座面前縁の中央に2箇所の色あせがあります。';
+assert.ok(v.apply(pair,{condition:own},'other').condition.includes(own));
+const boots={item:'ブーツ',condition:'つま先に擦り傷があります。\nサイズの合う方に、ぜひ履いていただきたい一足です。'};
+assert.equal(v.apply(boots,{},'other').condition,boots.condition);
 assert.doesNotMatch(v.apply(seat,{},'other').condition,/それ以外に|ご使用いただける/);
 assert.doesNotMatch(v.apply(seat,{condition:other},'other').condition,/ご使用いただける/);
 for(const notes of [{operation:'通電のみ'},{operation:'動作未確認'},{operation:'電源が入りません'},{accessories:'部品欠品'},

@@ -115,3 +115,37 @@ assert.match(long, /欠品：リモコン/);
 assert.match(long, /電源が入りません/);
 assert.doesNotMatch(long, /動作未確認|動作確認済|十分にご利用/);
 console.log('PASS genre-specific sections, checked pattern wording, size, evidence and disclosure retention');
+
+// Product guidance is a gloss on sourced specifications, never a fit promise.
+const withFeatures = (...lines) => ({...research,standard_accessories:[],features:lines.map(text=>({text,source_url:url}))});
+const bootData = {research:withFeatures('フレックスは85、ラスト幅は98mmです。')};
+const ski = render('スキーブーツ ABC-01',bootData);
+assert.match(ski.copy,/フレックスは85、ラスト幅は98mmです。/);
+assert.match(ski.copy,/硬さ.*足の前側.*目安/);
+assert.doesNotMatch(ski.title,/目安|足の前側/);
+assert.doesNotMatch(ski.copy,/初心者|上級者|足に合う|疲れにくい|【動作確認】/);
+for (const bad of [{status:'needs_review'},{model:''},{sources:[]},{sources:[{url:'https://different.example/'}]}]) {
+  assert.doesNotMatch(render('スキーブーツ ABC-01',{research:{...bootData.research,...bad}}).copy,/目安|98mm|フレックス/);
+}
+for(const item of ['スキーブーツ用ケース','スノーボード','ブーツケース','スキーブーツバッグ']) {
+  assert.doesNotMatch(render(item,bootData).copy,/目安/);
+}
+const explained = render('スキー靴',{research:withFeatures('フレックス85は硬さ、ラスト幅98mmは前足部の幅を表します。')});
+assert.doesNotMatch(explained.copy,/目安/);
+assert.match(render('スキー靴',{research:withFeatures('フレックス：８５。')}).copy,/硬さ.*目安/);
+assert.doesNotMatch(render('スキー靴',{research:withFeatures('ラスト幅98mm。')}).copy,/フレックス/);
+const decoration='本体のカラーがトレーニングスペースのアクセントになります。';
+const exercise={visual_intro:decoration,research:withFeatures('室内で足踏み運動ができます。')};
+const machine=render('ステッパー',exercise);
+assert.match(machine.copy,/室内で足踏み運動ができます。[\s\S]*家事の合間/);
+assert.doesNotMatch(machine.copy,/アクセント|脂肪燃焼/);
+for(const notes of [{operation:'動作未確認'},{operation:'電源が入りません'},{condition:'ペダルにひびがあります。'},{accessories:'ハンドル欠品'}]){
+  assert.doesNotMatch(render('ステッパー',exercise,notes).copy,/家事の合間/);
+}
+assert.doesNotMatch(render('ステッパー',{...exercise,research:withFeatures('室内で足踏みができます。空き時間にいかがでしょうか。')}).copy,/家事の合間/);
+assert.doesNotMatch(render('ステッパー',{...exercise,research:withFeatures('室内に置くタイプです。')}).copy,/家事の合間/);
+assert.doesNotMatch(render('ステッパー用ハンドル',exercise).copy,/家事の合間/);
+assert.doesNotMatch(render('ステッパー',{...exercise,research:{status:'needs_review'}}).copy,/家事の合間|アクセント/);
+assert.match(render('照明器具',{visual_intro:'落ち着いた配色がお部屋のアクセントになります。'}).copy,/アクセント/);
+assert.match(render('電動工具',{visual_intro:decoration+'本体にダイヤルが付いています。'}).copy,/本体にダイヤル/);
+console.log('PASS sourced terminology, practical uses, genre boundaries and accessory or inspection cautions');
