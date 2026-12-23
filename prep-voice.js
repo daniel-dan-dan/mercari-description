@@ -157,10 +157,14 @@
     return added.length ? '聞き取り：' + added.join('・') : '';
   }
 
-  const friendly = '気に入ってくださる方にお譲りできれば嬉しいです。';
   // Exact generated lines only. A seller's own facts may share the same
   // ending, so never strip an arbitrary sentence by suffix.
   const occasionLines = new Set([
+    '気に入ってくださる方にお譲りできれば嬉しいです',
+    'まだまだ十分に着ていただけるお品です',
+    'まだまだ十分にご利用いただけるお品です',
+    'まだまだ十分にご使用いただけるお品です',
+    'まだまだ十分にご愛用いただけるお品です',
     'サイズの合う方に、ぜひゲレンデで履いていただきたい一足です',
     '毎日の食卓に迎えていただけたら嬉しいです',
     'お揃いでお探しの方はぜひご検討ください',
@@ -174,11 +178,27 @@
     'お気に入りの食器に加えていただけたら嬉しいです',
   ]);
   const end = text => /[。！？!?]$/.test(text) ? text : text + '。';
+  function observedCondition(value) {
+    // Strip legacy generated wishes before merging notes. Neither the seller's
+    // own text nor an edited description goes through this step.
+    return String(value || '').split(/(?<=[。！？!])|(?=\n)/).map(chunk => {
+      const sentence = chunk.trim().replace(/[。！？!]$/, '');
+      if (occasionLines.has(sentence)) return '';
+      const joined = sentence.match(/^(.*(?:ます|です))が[、,]?(?:それ以外に目立った傷や汚れはなく[、,]?)?(.+)$/s);
+      if (joined && occasionLines.has(joined[2])) return chunk.slice(0,chunk.indexOf(sentence)) + end(joined[1]);
+      return chunk;
+    }).join('').trim();
+  }
+
   // Local observations never count as an assessment of the entire item.
   const goodPart = /^(?:[^。！？\n、,]{1,24}(?:に[はも]?|は|も)[、,]?)(?:(?:とても|大変)?(?:きれい|綺麗|キレイ)(?:な状態)?です|(?:状態[はが])?良好です|(?:目立(?:った|つ)|大きな)?(?:傷|キズ|きず|破れ|シミ|汚れ|ダメージ|傷み|使用感)(?:[や・](?:大きな)?(?:傷|汚れ|破れ))?(?:が|は)?(?:ありません|ございません|見当たりません|見られません|なし|無し))$/;
-  function conditionCopy(text, facts, caution) {
-    const original = String(text || '').split(/[。\n]/).map(s => s.trim()).filter(Boolean);
-    const occasion = original.find(s => occasionLines.has(s));
+  function conditionCopy(text, facts) {
+    const original = String(text || '').split(/[。\n]/).map(s => s.trim()).filter(Boolean).flatMap(s => {
+      // A seller can correct a positive detail even when the model joined it
+      // to a defect in the same sentence. Never discard the defect.
+      const pair = s.match(/^(.+あります)が、(.+)$/);
+      return pair && goodPart.test(pair[2]) ? [pair[1],pair[2]] : [s];
+    });
     const additions = facts.split(/[。\n]/).map(s => s.trim()).filter(Boolean)
       .map(s=>s.replace(/(傷|キズ|汚れ|シミ|破れ|破損|亀裂|ヒビ|ひび割れ|割れ|欠け|がたつき|ガタつき|変形|へこみ|剥がれ|ほつれ|色あせ|使用感|毛玉|擦れ|スレ|傷み)あり$/, '$1があります'));
     // A seller's specific fact wins over the same fact in a different ending.
@@ -189,12 +209,10 @@
     const genericGood=s=>/^(?:[ぁ-んァ-ヶ一-龠ー]{1,14}(?:に|には|は)[、,]?)?(?:目立(?:つ|った)|大きな)(?:傷|破れ|シミ|汚れ|傷や汚れ|破れや大きな汚れ|ダメージ)(?:は|が)?(?:ありません|見当たりません|見られません|ございません)$/.test(s)
       && !/(?:あり(?!ません)|ですが|一方|以外|除き|ものの|欠品|破損|故障|不良)/.test(s);
     const keep = original.filter(s =>
-      !occasionLines.has(s) && !factsSet.has(sameFact(s)) && !genericGood(s) && !overallGoodCondition_(s) &&
-      !/^(?:---|気に入ってくださる方にお譲りできれば嬉しいです|まだまだ十分に(?:着て|ご利用)いただけるお品です)$/.test(s) &&
+      s !== '---' && !factsSet.has(sameFact(s)) && !genericGood(s) && !overallGoodCondition_(s) &&
+      !(facts && /^(?:[左右]の)?(?:[一-龠ァ-ヶー]{1,9}|かかと|持ち手|背もたれ)(?:は|も)(?:とても|大変)?(?:きれい|綺麗|キレイ)(?:な状態)?です$/.test(s)) &&
       !/^(?:全体的に|全体に)?(?:状態は写真をご確認ください|目立(?:った|つ)(?:傷|汚れ|傷や汚れ|ダメージ)(?:は|が|の)?(?:ない美品です|ありません|なし|見当たりません|見られません)|状態は良好です|綺麗な状態です|美品です|良好です)$/.test(s));
-    const body = [...new Set([...keep,...additions].map(end))].join('');
-    if (overallGoodCondition_(body)) return body;
-    return [body,occasion && !caution ? end(occasion) : friendly].filter(Boolean).join('\n');
+    return [...new Set([...keep,...additions].map(end))].join('');
   }
 
   const confirmed = /^(?:動作(?:確認)?(?:済み?|良好|正常)|正常に動作します)(?:です)?(?:が?[、,]|が?$)/;
@@ -270,18 +288,22 @@
   // operation text nor the lack of a second defect in an image is evidence.
   function finishCondition(data, seller, audience) {
     const raw = String(data.condition || '');
-    const lines = raw.split('\n');
-    const ending = lines.at(-1).trim().replace(/。$/, '');
-    const usual = occasionLines.has(ending) || ending === friendly.slice(0,-1);
-    const previous = /^まだまだ十分に(?:着て|ご利用|ご愛用|ご使用)いただけるお品です$/.test(ending);
-    if (!usual && !previous) return raw;
-    const facts = lines.slice(0,-1).join('\n').trim();
-    if (overallGoodCondition_(facts)) return facts;
-    const lastFact = facts.split(/[。\n]/).filter(Boolean).at(-1)?.trim() || '';
-    if (!/^(?:それ以外|その他|ほか|他)/.test(lastFact) && goodPart.test(lastFact)) return facts;
-    if (!usual) return raw;
+    const facts = raw.trim();
+    if (!facts || overallGoodCondition_(facts)) return facts;
+    // Join a visible cosmetic issue only to an actual, localized observation.
+    // This does not claim that the rest is clean or that operation was tested.
+    if (!seller.condition) {
+      const sentences = facts.split(/[。\n]/).map(s=>s.trim()).filter(Boolean);
+      const [mark, detail] = sentences;
+      if (sentences.length===2 && /(?:傷|キズ|シミ|汚れ|色あせ|擦れ|スレ|傷み|剥がれ)(?:が|は)?あります$/.test(mark) &&
+          !/^(?:それ以外|その他|ほか|他|全体)/.test(detail) && goodPart.test(detail)) {
+        return mark + 'が、' + end(detail);
+      }
+    }
     const evidence = [facts, data.item, seller.operation, seller.accessories, ...getAiTitleKeywordList(data)].join('\n');
+    const observations = (Array.isArray(data.photo_notes) ? data.photo_notes : []).join('\n');
     if (seller.review || data.voiceConflict || data.other_review?.operationCaution ||
+        hasOperationProblem_(observations) || /ジャンク|破損|ひび割れ|亀裂|要修理|要交換|使用不可|ぐらつき|動作未確認|通電のみ/.test(observations) ||
         data.other_review?.choices?.includes('missing') || hasOperationProblem_(evidence) ||
         hasLimitedOperation_(evidence) || uncertain.test(evidence) ||
         /難あり|訳あり|ジャンク|欠品|欠損|破損|破れ|亀裂|ひび|ヒビ|割れ|裂け|欠け|剥がれ|はがれ|腐食|変形|劣化|ぐらつ|がたつ|ガタつ|要修理|要交換|使用不可|使えません|不安定|支障|異音|危険|大きな|ひどい|激しい|使用に問題(?:が|は)?(?:あります|あり(?!ません))|使用でき(?:ない|ません)|使用困難|使用を控え/.test(evidence) ||
@@ -299,9 +321,7 @@
     if (!/(?:傷み|傷|キズ|汚れ|シミ|色あせ|色褪せ|擦れ|スレ|毛玉|使用感)(?:が|は)?(?:あります|ございます|見られます|みられます|あり)$/.test(last)) return raw;
     if (parts.some(x => /[？！!?]|状態は写真をご確認ください/.test(x))) return raw;
     const intro = parts.join('。').replace(/([がは])あり$/, '$1あります').replace(/あり$/, 'があります');
-    // Preserve the product-specific closing instead of replacing every
-    // cosmetic mark with the same general wish. A clean remainder is an
-    // independent inspection result, not confirmation that the item works.
+    // A clean remainder is not confirmation that the item works.
     if (!works) {
       if (otherClean) return intro + 'が、それ以外に目立った傷や汚れはありません。';
       return raw;
@@ -330,18 +350,8 @@
       data.item = String(data.item||'').replace(positive,' ').trim();
       if (testing.split(/[。、,\n]/).some(part=>confirmed.test(part))) data.voiceConflict=true;
     }
-    const caution = damageReported || malfunction || absent.length || conflict ||
-      hasLimitedOperation_(testing + '\n' + condition) || hasOperationProblem_(pending) || hasLimitedOperation_(pending) ||
-      /難あり|訳あり|劣化|ぐらつ|欠品|要交換|要修理/.test(condition) ||
-      ['傷や汚れあり','全体的に状態が悪い'].includes(ai.mercari_condition);
-    if (condition || malfunction) data.condition = conditionCopy(ai.condition, condition, caution);
-    else if (caution && ai.condition) {
-      // Keep the original facts when the only edit concerns operation or
-      // accessories, and withdraw any earlier use recommendation.
-      data.condition = ai.condition.split('\n').map(line =>
-        occasionLines.has(line.trim().replace(/。$/, '')) || /^まだまだ十分に(?:着て|ご利用)いただけるお品です。?$/.test(line.trim())
-          ? friendly : line).join('\n');
-    }
+    if (ai.condition) data.condition = observedCondition(ai.condition);
+    if (condition || malfunction) data.condition = conditionCopy(data.condition, condition);
     // Negative statements override decorative claims. The seller still chooses the listing grade.
     data.voiceCaution = damageReported || malfunction;
     if (damageReported || malfunction) {

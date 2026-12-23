@@ -140,7 +140,7 @@ for (const memo of [{condition:'ペダルに亀裂あり'}, {operation:'通電�
     assert.equal(updated.condition,'本体に目立つ傷はありません。');
     assert.doesNotMatch(form(stepper,memo),/動作確認済|ぜひお役立て/);
   } else {
-    assert.equal(updated.condition.match(/お譲り/g)?.length,1);
+    assert.doesNotMatch(updated.condition,/お譲り|ぜひお役立て/);
   }
   if (memo.condition) assert.match(updated.condition,/ペダルに亀裂があります。/);
 }
@@ -154,16 +154,16 @@ const other='それ以外に目立った傷や汚れはありません。';
 const confirmedSeat=v.apply(seat,{condition:other+'使用に問題ありません。'},'other');
 assert.equal(confirmedSeat.condition,'左側の椅子は、背もたれの右端に表面の傷みがありますが、それ以外に目立った傷や汚れはなく、まだまだ十分にご使用いただけるお品です。');
 assert.doesNotMatch(app.buildMercariTitle(confirmedSeat),/美品/);
-assert.equal(v.apply(seat,{},'other').condition,seat.condition);
+assert.equal(v.apply(seat,{},'other').condition,seat.condition.split('\n')[0]);
 const pair={...seat,condition:'左の椅子は座面の右手前に傷みがあります。\nお揃いでお探しの方はぜひご検討ください。'};
-assert.equal(v.apply(pair,{},'other').condition,pair.condition);
+assert.equal(v.apply(pair,{},'other').condition,pair.condition.split('\n')[0]);
 assert.equal(v.apply(pair,{condition:other},'other').condition,'左の椅子は座面の右手前に傷みがありますが、それ以外に目立った傷や汚れはありません。');
 assert.doesNotMatch(v.apply(pair,{accessories:'ネジ欠品'},'other').condition,/お揃い/);
 assert.match(v.apply(pair,{condition:'使用可能です。'},'other').condition,/傷みがありますが、まだまだ十分にご使用/);
 const own='左側の椅子の座面前縁の中央に2箇所の色あせがあります。';
 assert.ok(v.apply(pair,{condition:own},'other').condition.includes(own));
 const boots={item:'ブーツ',condition:'つま先に擦り傷があります。\nサイズの合う方に、ぜひ履いていただきたい一足です。'};
-assert.equal(v.apply(boots,{},'other').condition,boots.condition);
+assert.equal(v.apply(boots,{},'other').condition,boots.condition.split('\n')[0]);
 assert.doesNotMatch(v.apply(seat,{},'other').condition,/それ以外に|ご使用いただける/);
 assert.doesNotMatch(v.apply(seat,{condition:other},'other').condition,/ご使用いただける/);
 for(const notes of [{operation:'通電のみ'},{operation:'動作未確認'},{operation:'電源が入りません'},{accessories:'部品欠品'},
@@ -192,3 +192,23 @@ assert.match(amended.condition,/右袖に傷があります/);
 const worn=v.apply({...good,condition:'右袖に傷があります。\n気に入ってくださる方にお譲りできれば嬉しいです。'},{condition:other+'使用に問題ありません。'},'men');
 assert.match(worn.condition,/右袖に傷がありますが、それ以外に目立った傷や汚れはなく、まだまだ十分にご愛用いただけるお品です。/);
 console.log('PASS clean condition ends once, damage and seller-confirmed closing preserved');
+
+const mark='持ち手に擦り傷があります。';
+const detail='内側に目立つ汚れはありません。';
+const observed={item:'トートバッグ',condition:mark+'\n'+detail,mercari_condition:'やや傷や汚れあり'};
+assert.equal(v.apply(observed,{},'other').condition,'持ち手に擦り傷がありますが、'+detail);
+const newEvidence={condition:other+'使用に問題ありません。'};
+const noCanned={...observed,condition:mark};
+assert.equal(v.apply(noCanned,newEvidence,'other').condition,'持ち手に擦り傷がありますが、それ以外に目立った傷や汚れはなく、まだまだ十分にご使用いただけるお品です。');
+assert.equal(v.apply(noCanned,{},'other').condition,mark);
+assert.equal(v.apply({...noCanned,condition:'持ち手に擦り傷がありますが、気に入ってくださる方にお譲りできれば嬉しいです。'}, {},'other').condition,mark);
+assert.equal(v.apply(noCanned,{condition:other},'other').condition,'持ち手に擦り傷がありますが、'+other);
+assert.doesNotMatch(v.apply(observed,{condition:'内側にシミあり'},'other').condition,/目立つ汚れはありません/);
+assert.doesNotMatch(v.apply(noCanned,{operation:'未確認'},'other').condition,/十分|嬉しい/);
+const joined={...observed,condition:'持ち手に擦り傷がありますが、内側は綺麗な状態です。'};
+const corrected=v.apply(joined,{condition:'内側にシミあり'},'other').condition;
+assert.doesNotMatch(corrected,/内側は綺麗/);
+assert.match(corrected,/持ち手に擦り傷があります。内側にシミがあります/);
+assert.equal(v.apply(joined,newEvidence,'other').condition,v.apply(noCanned,newEvidence,'other').condition);
+assert.doesNotMatch(v.apply({...noCanned,photo_notes:['要修理']},newEvidence,'other').condition,/まだまだ/);
+console.log('PASS localized observations, no canned wishes and no invented usage claims');

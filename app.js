@@ -2904,7 +2904,8 @@ const NON_APPAREL_SYSTEM_PROMPT = `メルカリ「その他（アパレル以外
 - 固定欄がある場合だけ tag_size と appeal は "---"、mercari_category_key — 必ず "unknown"。
 - title_keywords は型番・電圧・容量・数量・付属品等の確認できた特徴を1語12文字目安で2〜5個。ブランド・品名・型番や他の候補と重複させず季節・服装語を除く。正式な型番は変えない。
 - condition は目立つ傷・破損・汚れや確認できた欠品の箇所と程度。写真だけで動作確認済みとは書かない。mercari_condition は全写真で評価する。
-- 写真で確認した特徴を、買い手が使う場面や選ぶ際の利点に結びつける。運動器具・家電・工具は用途を優先し、配色を「部屋のアクセント」として勧めない。専門用語や数値は何を比べる目安かを平易に補い、効果や適性は推測しない。機能・仕様は同型番の資料、型番がない場合はメーカーと固有商品名が一致する公式資料の共通情報だけ。バーバリーのチェック柄は商品名・紹介文とも「ノバチェック」と表記。無地や明確に異なる柄には使わない。過去出品例からは語順・語尾・改行等の文体だけを参考にし、別商品の事実・評価・挨拶・割引等は流用しない。
+- 紹介は実物の特徴、使う場面、買い手の利点を合わせて自然な2〜3文を目安に。根拠が乏しければ短く。家具は「カーブした脚」など普段使う表現で、造語を検索語にしない。運動器具・家電・工具は使い方に加え、日常のどんなときに役立つかまで書く。専門用語は意味を一度だけ平易に説明し、効果や適性は推測しない。
+- 機能・仕様は同型番の資料、型番がない場合はメーカーと固有商品名が一致する公式資料の共通情報だけ。バーバリーのチェック柄は商品名・紹介文とも「ノバチェック」と表記。無地や明確に異なる柄には使わない。過去出品例からは語順・語尾・改行等の文体だけを参考にし、別商品の事実・評価・挨拶・割引等は流用しない。
 - 購入者向けの文には分析過程や出品者への指示を入れない。読み取り上の注意はphoto_checksにのみ記録。`;
 
 function buildPastListingStylePrompt(stylePrompt) {
@@ -2916,7 +2917,7 @@ function buildAppealWritingRules_(productGender = getSelectedProductGender()) {
   const nonApparel = isNonApparelProductAudience(productGender);
   return `購入者向け紹介文の書き方:
 - 類似する本人の例を優先し、最初に何を伝えるか、見た目から機能・用途へつなぐ順序、具体性、文の長さと語尾を合わせる。タイトルは語順と強調の置き方を参考にする。
-- 専門用語や数値は何を比べる目安か、使う場面に即して平易に補足する。根拠のない性能や適性を加えない。
+- 写真で確認した特徴と、具体的な着こなしや使う場面をつなぎ、選ぶ理由を伝える。専門用語は意味を一度だけ簡潔に添え、根拠のない性能や適性を加えない。
 - 自然な段落は段落のまま、並列の仕様を並べる例なら「・」で箇条書きにする。参考例がない場合は読みやすい短い段落にする。確認できることが少なければ短くまとめる。
 - 状態は今回の傷や使用感の箇所と程度を具体的に書く。例の商品名・数字・状態・付属品、希少性や美品等の評価を今回の商品に移さない。例の挨拶・割引・購入元等の定型文は追加しない。
 - ${nonApparel ? 'research.featuresの各textにもこの書き方を適用し、段落なら文章、列挙なら各textの先頭に「・」を使う。特徴・使い方は同一型番の出典に基づく。写真だけで動作を推定しない。' : '素材や仕様、付属品は今回のタグ・写真・入力で確認した範囲で書く。'}
@@ -5499,6 +5500,23 @@ function syncOtherMeasurements_(data, field) {
   updateDraftChecklist();
 }
 
+// Edit generated prose only. The model name, source records and seller's text stay intact.
+function furnitureCopy_(value) {
+  return value
+    .replace(/(?:縦の|縦に並んだ)飾り棒(?:が並ぶ|を配した|のある|が付いた)背もたれ/g, '縦のラインが美しい背もたれ')
+    .replace(/背もたれの(?:縦の)?飾り棒/g, '背もたれの縦の装飾')
+    .replace(/(?:緩やかな|ゆるやかな)?曲線脚/g, '緩やかにカーブした脚');
+}
+
+function usageCaution_(data, review, text) {
+  const checks = [data.item, data.condition, review.operation, review.extras, ...getAiTitleKeywordList(data),
+    ...(Array.isArray(data.photo_notes) ? data.photo_notes : []), text].join('\n');
+  return review.operationCaution || review.choices?.includes('missing') || data.voiceConflict || data.voiceCaution ||
+    hasOperationProblem_(checks) || hasLimitedOperation_(checks) ||
+    /使用不可|使えません|要修理|欠品|破損|割れ|ひび|ヒビ|亀裂|難あり|危険|異常|要交換|ぐらつ|がたつ|不安定|できません|できない/.test(checks) ||
+    ['傷や汚れあり','全体的に状態が悪い'].includes(data.mercari_condition);
+}
+
 // Only explain terms found in the verified, buyer-visible feature text. Never
 // turn a product number, a nominal last or the seller's default into fit advice.
 function buyerGuide_(data, research, review, intro, appeal) {
@@ -5520,15 +5538,30 @@ function buyerGuide_(data, research, review, intro, appeal) {
   // A separate note on grip condition is not proof of normal operation.
   if (!profile.functional || !/ステッパー|足踏み運動器/.test(item) ||
       /(?:ステッパー|足踏み運動器)(?:\s*用|の?部品)|専用|交換用|のみ|単品|互換|補修/.test(item) ||
-      !/(?:自宅|室内|屋内|おうち|家の中)/.test(specs) || !/足踏み|ペダルを.{0,10}踏み/.test(specs) ||
-      /空き時間|すきま時間|スキマ時間|合間|外出|散歩|雨の日|天気|天候|ながら|おすすめ|運動習慣|忙しい/.test(all)) return '';
-  const checks = [item, data.condition, review.operation, review.extras, ...getAiTitleKeywordList(data),
-    ...(Array.isArray(data.photo_notes) ? data.photo_notes : []), all].join('\n');
-  if (review.operationCaution || review.choices?.includes('missing') || data.voiceConflict || data.voiceCaution ||
-      hasOperationProblem_(checks) || hasLimitedOperation_(checks) ||
-      /使用不可|使えません|要修理|欠品|破損|割れ|ひび|亀裂|難あり|危険|異常|要交換|ぐらつ|がたつ|不安定|できません|できない/.test(checks) ||
-      ['傷や汚れあり','全体的に状態が悪い'].includes(data.mercari_condition)) return '';
-  return '雨の日も、家事の合間に少し体を動かしたい方におすすめです。';
+      !/足踏み|ペダルを.{0,12}踏み/.test(specs) ||
+      /空き時間|すきま時間|スキマ時間|合間|外出|散歩|雨の日|天気|天候|テレビ|音楽|おすすめ|運動習慣|忙しい|運動不足|短い時間|日課|取り入れ/.test(all) ||
+      /禁止|不可|別売|部品取り|非対応|施設専用|使えない/.test(specs) ||
+      usageCaution_(data,review,all)) return '';
+  // Shifting weight 「〜ながら」 describes the movement, not a use case.
+  return /自宅|室内|屋内|おうち|家の中/.test(specs)
+    ? '雨の日も、家事の合間に少し体を動かしたい方におすすめです。'
+    : 'まとまった時間が取れない日も、ちょっとした合間に体を動かしたい方におすすめです。';
+}
+
+// When a label lookup left the photo paragraph blank, only recover a detail
+// independently present in both the keywords and a clear photo observation.
+function bootDetail_(data,review,appeal) {
+  if (!review.checkedPhotos || !Array.isArray(data.photo_notes) || !otherItemProfile_(data).shoes ||
+      !/スキー用?ブーツ|スキー靴|ski boots?/i.test(data.item) || /バックル|ベルト|ストラップ/.test(appeal) ||
+      usageCaution_(data,review,appeal)) return '';
+  const words = getAiTitleKeywordList(data).join(' ').normalize('NFKC');
+  const notes = data.photo_notes.join('\n').normalize('NFKC');
+  const counts = new Set(Array.from(notes.matchAll(/(?<!\d)([2-6])(?:つの|個の)?バックル/g), m=>m[1]));
+  const [count] = counts;
+  if (counts.size !== 1 || !words.split(/\s/).includes(count+'バックル') ||
+      !/ベルト|ストラップ/.test(words) || !/(?:上部|履き口)(?:の|に)?(?:パワー)?(?:ベルト|ストラップ)/.test(notes) ||
+      /(?:バックル|ベルト|ストラップ).{0,10}(?:なし|不明|欠|ない|破れ|写ら|らしき|ような|別売|[?？])/.test(notes)) return '';
+  return '履き口にベルトを備えた、'+count+'バックルのスキーブーツです。';
 }
 
 function otherOpening_(data, research, review) {
@@ -5536,7 +5569,9 @@ function otherOpening_(data, research, review) {
   const bodyOnly=/^(?:本体のみ|付属品なし)[。]?$/.test(String(review.extras||'').trim());
   const seen=new Set();
   const practical = otherItemProfile_(data).functional && !/照明|ライト|ランプ|時計/.test(data.item || '');
+  const caution = practical && usageCaution_(data,review,'');
   const cleanLine=line=>line.split(/(?<=[。！？])/).map(s=>s.trim()).filter(s=>{
+    if (caution && /方に(?:も)?おすすめです[。！]?$/.test(s) && !/注意|不具合|故障|傷|欠品|破損|修理/.test(s)) return false;
     // Preserve useful design details and warnings. Drop decorative filler only.
     if (practical && /(?:配色|カラー|色合い|コントラスト|デザイン|フレーム|ボディ|色使い|色味).{0,28}(?:アクセント|彩り)(?:になります|を添えます|です|にぴったりです)[。！]?$/.test(s) &&
         !/傷|汚れ|破れ|欠け|不具合|割れ|故障/.test(s)) return false;
@@ -5551,8 +5586,10 @@ function otherOpening_(data, research, review) {
     return true;
   }).join('');
   const clean=value=>buyerFacingCopy_(value).split('\n').map(cleanLine).filter(Boolean).join('\n');
-  const intro=clean(data.visual_intro);
+  const furniture=/チェア|椅子|スツール|テーブル|ソファ|家具/.test(data.item);
+  const visual=clean(furniture ? furnitureCopy_(String(data.visual_intro || '')) : data.visual_intro);
   const appeal=research.features.map(x=>clean(x.text)).filter(Boolean).join('\n');
+  const intro=visual || clean(bootDetail_(data,review,appeal));
   const guide=buyerGuide_(data,research,review,intro,appeal);
   return ['ご覧いただきありがとうございます✨',intro,[appeal,guide].filter(Boolean).join('\n')].filter(Boolean).join('\n\n');
 }
@@ -6147,6 +6184,9 @@ function extractTitleAppealWords(aiData) {
 
   getAiTitleKeywordList(aiData).forEach(word => {
     const cleaned = cleanTitleSegment(word);
+    // Descriptions of parts make poor search terms. Never guess a named style such as 猫脚.
+    if (/チェア|椅子|スツール|テーブル|ソファ|家具/.test(aiData.item) &&
+        /^(?:曲線脚|縦の飾り棒|飾り棒|縦棒|カーブした脚|曲線を描く脚)$/.test(cleaned)) return;
     if (other && (/^(?:オーバーサイズ|美シルエット|大きいサイズ|裏地付き)$/.test(cleaned)
         || labels.some(label => accessoryKey_(cleaned).includes(label)))) return;
     if (isNegativeTitleClaim_(cleaned) || [...cleaned.matchAll(new RegExp(materialWords, 'g'))].some(m => !materialEvidence.includes(m[0]))) return;

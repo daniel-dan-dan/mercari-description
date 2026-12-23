@@ -149,3 +149,28 @@ assert.doesNotMatch(render('ステッパー',{...exercise,research:{status:'need
 assert.match(render('照明器具',{visual_intro:'落ち着いた配色がお部屋のアクセントになります。'}).copy,/アクセント/);
 assert.match(render('電動工具',{visual_intro:decoration+'本体にダイヤルが付いています。'}).copy,/本体にダイヤル/);
 console.log('PASS sourced terminology, practical uses, genre boundaries and accessory or inspection cautions');
+
+const chairCopy=render('チェア', {
+  title_keywords:['ハイバック','縦の飾り棒','曲線脚'],
+  visual_intro:'縦の飾り棒が並ぶ背もたれと曲線脚が特徴です。木のテーブルに合わせても素敵です。',
+});
+assert.match(chairCopy.title,/ハイバック/);
+assert.doesNotMatch(chairCopy.title+chairCopy.copy,/飾り棒|曲線脚|猫脚/);
+assert.match(chairCopy.copy,/縦のライン.*カーブした脚.*木のテーブル/);
+assert.match(render('模型',{visual_intro:'曲線脚の取り付け例です。'}).copy,/曲線脚/);
+const shifting={research:withFeatures('重心を移しながら足踏み運動ができます。')};
+const shortBreak=render('ステッパー',shifting).copy;
+assert.match(shortBreak,/足踏み運動.*\n.*合間/);
+assert.doesNotMatch(shortBreak,/室内|雨の日|屋内/);
+const suggested={research:withFeatures('足踏みができます。空き時間に運動したい方におすすめです。')};
+assert.equal(render('ステッパー',suggested).copy.match(/おすすめ/g)?.length,1);
+for(const notes of [{operation:'動作未確認'},{condition:'ペダルが破損しています。'},{accessories:'ハンドル欠品'}]){
+  for(const d of [shifting,suggested]) assert.doesNotMatch(render('ステッパー',d,notes).copy,/おすすめです|合間/);
+}
+const fasteners={...bootData,title_keywords:['3バックル','パワーベルト'],photo_notes:['3バックル、履き口のベルト']};
+assert.match(render('スキーブーツ',fasteners).copy,/履き口にベルト.*3バックル/);
+for(const d of [{photo_notes:['履き口のベルト、2バックル']},{photo_notes:['3バックル、上部ベルトはなし']},
+    {photo_count:3},{visual_intro:'ツートーンの一足です。'}]){
+  assert.doesNotMatch(render('スキーブーツ',{...fasteners,...d}).copy,/履き口にベルト/);
+}
+console.log('PASS presentation, distinct use case, cautions and photo-backed details');
