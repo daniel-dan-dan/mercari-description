@@ -3081,7 +3081,7 @@ const NON_APPAREL_SYSTEM_PROMPT = `メルカリ「その他（アパレル以外
 - brand はメーカーのカタカナ表記、brand_en は英数字の原文。item は商品の種類と型番を簡潔に。靴などの表記サイズはラベルを読めた場合だけ「サイズ43」「サイズ26.5cm」のように添え、換算しない。ブランド名は繰り返さない。
 - color はカタカナ＋漢字。光や影で不明なら推測しない。material は銘板から型番・品番・仕様。衣類のサイズ推定は不要。
 - 固定欄がある場合だけ tag_size と appeal は "---"、mercari_category_key — 必ず "unknown"。
-- title_keywords は型番・電圧・容量・数量・付属品等の確認できた特徴を1語12文字目安で2〜5個。ブランド・品名・型番や他の候補と重複させず季節・服装語を除く。正式な型番は変えない。
+- title_keywords は同じ品を比較したときに選ぶ理由になる特徴から順に、1語12文字目安で2〜5個。実物のセット数、使い方が変わる装備、見分けやすい意匠や構造を優先。付属品は現物があり付属すると言える物だけ。ブランド・品名・型番や他の候補と重複させず季節・服装語を除く。正式な型番は変えない。
 - condition は目立つ傷・破損・汚れや確認できた欠品の箇所と程度。写真だけで動作確認済みとは書かない。mercari_condition は全写真で評価する。
 - 紹介は家具なら「カーブした脚」など普段使う言葉で。造語を検索語にしない。運動器具・家電・工具は日常のどんなときに何ができるかを伝え、効果や適性は推測しない。
 - 機能・仕様は同型番の資料、型番がない場合はメーカーと固有商品名が一致する公式資料の共通情報だけ。バーバリーのチェック柄は商品名・紹介文とも「ノバチェック」と表記。無地や明確に異なる柄には使わない。過去出品例からは語順・語尾・改行等の文体だけを参考にし、別商品の事実・評価・挨拶・割引等は流用しない。
@@ -3098,6 +3098,7 @@ function buildAppealWritingRules_(productGender = getSelectedProductGender()) {
 - 目の前の一人に実物を見せながら話すつもりで、普段の丁寧な「です・ます」調で書く。近い商品の例からは語り口、タイトルは語順と強調の置き方を参考にする。
 - ${nonApparel ? '見た目と調べた機能を一続きの紹介として読む。写真ではその品ならではの形を、資料ではそれがどう役立つかを、別々に同じことを言わずに伝える。' : '見える特徴と着こなしをひと続きに。色や素材の一覧は後の欄に任せ、何と合わせるとどこが引き立つかを一つ具体的に伝える。'}
 - まず、この品を比べている購入者が一番知りたいことを考える。使う場面と、そこで役立つ具体的な形や機能を、読み手がつながりを追える順で紹介する。根拠の薄い使い方は足さない。
+- 買い手が自分で使う場面を一つ思い浮かべられるように。部品の数、色、形状の説明だけで止まったら、実際にどこをどう使い分けるか、何とどう合わせるかに書き直す。効能や体感を創作しない。
 - 商品名は別に載るので、品名や色の羅列、決まり文句の挨拶は省く。自然な段落は段落のまま、関連する話を細切れにしない。合わせる物や選ぶ理由を伝えたら、改めておすすめしない。
 - 書き終えたら紹介文全体を読み直し、同じ意味の二文は具体的な方だけにする。語尾を変えるために不自然な体言止めを入れない。推敲の過程は書かない。
 - 読み上げて「〜を備えた仕様となっております」「〜を演出します」など硬い表現を短い動詞に。「特徴です」「魅力です」「おすすめです」を決まり文句にせず、最後まで読んで新しい情報のない一文は省く。専門用語は必要なときだけ短く説明。
@@ -5545,7 +5546,11 @@ function photoAccessoryEvidence_(notes) {
   const printed = /記載|印刷|イラスト|図示|図解|掲載|カタログ|一覧|(?:外?箱|パッケージ|説明書)(?:の|に|上|表面|裏面)|の(?:写真|画像|絵|図|記述|説明|表示|表記)/;
   const uncertain = /推測|らしき|ような|と思われ|可能性|かもしれ|未確認|要確認|判読|不明|不詳|不鮮明|有無|ない|ません|見えず|写らず|確認できず|見当たらず|\?/;
   const absent = /別売|別途|欠品|欠損|不足|紛失|(?:は|が)?(?:なし|無し)|(?:付属|同梱|付帯)(?:せず|し(?:な|ません|て(?:い?な|いません|おりません)))|含まれ(?:な|ません)|[つ付]いて(?:い?な|いません|おりません)/;
-  const groups = notes.flatMap(note => note.split(/[。／/;；\n]/)).map(accessoryKey_);
+  // A mention such as 「説明書の現物あり」 identifies the booklet itself.
+  // Normalize only explicit physical evidence; keep printed-list context,
+  // negatives, unknowns and quantities for the checks below.
+  const groups = notes.flatMap(note => note.split(/[。／/;；\n]/)).map(accessoryKey_)
+    .map(line => line.replace(/(?:の|が|は)?(?:現物|実物|現品)(?:が|は|を)?(?:あり(?:ます)?|有り|確認(?:済み?|できる|できます)?|写っ(?:ている|ています)|見え(?:る|ます))(?=$|[、,])/g,'あり'));
   const bodyOnly = groups.some(line => /^(?:付属品?(?:は|が)?(?:なし|無し|ありません)|本体のみ)(?:です)?$/.test(line));
   const entries = groups.flatMap(line => printed.test(line) ? [line] : line.split(/[,、]/));
   return (name, legacy = false) => {
@@ -5553,7 +5558,8 @@ function photoAccessoryEvidence_(notes) {
     if (key.length < 2 || key.length > 60 || /[【】。\n]|^(?:-+|本体(?:のみ)?|付属品|一式)$/.test(key) ||
         printed.test(key) || uncertain.test(key) || absent.test(key) || count === '0') return false;
     const matching = entries.filter(line => line.includes(key));
-    if (!matching.length) return legacy && !bodyOnly && !count;
+    if (bodyOnly) return false;
+    if (!matching.length) return legacy && !count;
     if (matching.some(line => absent.test(line))) return false;
     const counts = new Set();
     let visible = false;
@@ -5904,7 +5910,11 @@ function hasOperationProblem_(text) {
     || /(?:音|映像|画面|液晶|風|水|お湯)[がは]?(?:(?:出|鳴ら|映ら|[つ付]か)(?:ない|ず)|(?:出|鳴り|映り|[つ付]き)ません)/.test(text);
 }
 
+// Keep detection and removal in sync. A caution that moves out of 【状態】
+// must never be replaced with the default positive operation text.
+const untestedOperation_ = /(?:動作|作動|通電)(?:の?(?:確認|チェック|テスト))?(?:について)?[はがを]?(?:未確認|未実施|未検証|未チェック|未テスト|未完了|(?:確認(?:を)?)?(?:し|行っ)て(?:いない|いません|おりません|ません|ない))/;
 function hasLimitedOperation_(text) {
+  if (untestedOperation_.test(text)) return true;
   return /(?:動作|作動|通電|電源|点灯|起動)(?:確認|チェック|テスト)?(?:は|の|が|を)?(?:未実施|未検証|未チェック|未テスト|未完了|しておらず|未確認|していない|していません|しておりません)|(?:起動|点灯|電源投入)(?:の確認)?(?:しか|のみ|だけ)(?:です|確認|チェック|[。、\n]|$)/.test(text)
     || /未確認|未チェック|未検品|(?:確認|通電)[はを]?(?:し|行っ)て(?:ない|いない|いません|おりません|ません)/.test(text)
     || /(?:^|[、,。\n]|動作の?|通電の?)確認[はが]?(?:でき|出来)(?:て(?:いない|いません|おりません|ない)|ません|ない|ず)|(?:動作|通電)確認済み?(?:では|じゃ)(?:ない|ありません)/.test(text)
@@ -5924,15 +5934,35 @@ function otherOperationText_(data, review) {
   return '動作確認済です。';
 }
 
+// Only generic operation notices belong solely in the operation section.
+// A fault, a specific part that was not tested, or a partial test are facts
+// of their own and must survive even when a general notice follows.
+function otherConditionFacts_(condition, operation) {
+  const repeated = new Set(operation.split(/[。！\n]/).map(s=>s.trim()).filter(Boolean));
+  const generic = text => {
+    const status = text.replace(/です$/,'');
+    return status.match(untestedOperation_)?.[0] === status ||
+      /^(?:動作|作動|通電)(?:の?確認)?[はが]?(?:確認済み?|済み?|良好|正常)$/.test(status) ||
+      /^(?:正常に動作します|動作品|完動品|付属品は確認中)$/.test(status) ||
+      repeated.has(text);
+  };
+  return buyerFacingCopy_(condition).split(/(?<=[。！\n])/).map(sentence=>{
+    const text=sentence.trim().replace(/[。！.]$/,'');
+    if (generic(text)) return '';
+    const joined = text.match(/^(.+(?:です|ます|ません|ました))が[、,](.+)$/);
+    if (joined && generic(joined[1])) return joined[2]+'。';
+    if (joined && generic(joined[2])) return joined[1]+'。';
+    return sentence;
+  }).join('').trim() || '状態は写真をご確認ください。';
+}
+
 function buildOtherDescription_(data, productName, measurementText = '') {
   data = withListingPattern_(data);
   const research = normalizeOtherResearch_(data.research);
   const review = data.other_review || initialOtherReview_(data.research, data);
   const accessories = otherAccessoryText_(research, review);
   const operation = otherOperationText_(data, review);
-  const facts = buyerFacingCopy_(data.condition).split(/(?<=[。！\n])/).filter(sentence=>
-    !/^(?:(?:通電|動作)(?:確認)?(?:未確認|済み?|良好|は良好|は正常)|正常に動作します|動作品|完動品|付属品は確認中)(?:です)?[。.]?$/.test(sentence.trim())
-  ).join('').trim() || '状態は写真をご確認ください。';
+  const facts = otherConditionFacts_(data.condition, operation);
   const body = [
     '【商品名】\n'+productName,
     otherSizeBlock_(data,measurementText),
@@ -6632,11 +6662,41 @@ function titleFeatureWords_(value, data) {
   return text.trim();
 }
 
+// Look beyond the model's short search keywords, but only in checked observations.
+// Never turn a catalogue illustration, an incomplete set or a seller override into a claim.
+function extraTitleEvidence_(data) {
+  const notes = data.photo_notes;
+  if (!Array.isArray(notes) || !notes.length || !notes.every(n=>typeof n==='string' && n.trim()) ||
+      (data.photo_count!=null && data.photo_count!==notes.length) || data.voiceConflict || data.modelEdited) return [];
+  const item=String(data.item||'').normalize('NFKC');
+  if (/専用|交換用|部品|単品|台座|ケース|バッグ|パーツ|(?:ブーツ|ステッパー)用/.test(item)) return [];
+  const extra=[];
+  const r=normalizeOtherResearch_(data.research);
+  const review=data.other_review || initialOtherReview_(r,data);
+  if (!review.manualAccessories && !review.sellerAccessories && !review.extras?.trim() &&
+      !review.choices?.includes('missing') && !/ハンドル/.test(item)) {
+    const parts=photoAccessoryList_(review);
+    if (parts.some(p=>/^ハンドル付き?台座$/.test(accessoryKey_(p))) &&
+        !/(?:本体のみ|ハンドル(?:付(?:き)?台座)?(?:は|が)?(?:欠品|なし|別売|不明|破損|欠損))/.test(data.condition||'')) {
+      extra.push('ハンドル付き台座');
+    }
+  }
+  if (/スキー用?ブーツ|スキー靴|ski boots?/i.test(item) && !/バックル/.test(item)) {
+    const evidence=notes.join('\n').normalize('NFKC');
+    const counts=new Set(Array.from(evidence.matchAll(/(?<!\d)([2-6])(?:つの|個の)?バックル/g), m=>m[1]));
+    const doubts=/欠(?:け|品|損)|故障|破損|割れ|紛失|折れ|壊れ|イラスト|印刷|説明書の|箱の|不明|未確認|推測|かどうか|[?？]/;
+    const mentions=[...evidence.split(/[。／/\n]/),String(data.condition||'')].filter(x=>x.includes('バックル'));
+    if (counts.size===1 && !mentions.some(x=>doubts.test(x))) extra.push([...counts][0]+'バックル');
+  }
+  return extra;
+}
+
 // Promote an existing fact, never infer origin, operation, rarity or extras.
 function titleFeatureHighlight_(words, brand) {
   const features = [
     /^(?:ノバチェック|[0-9０-９]+(?:脚|点|個|枚|台|本)セット|上下セット|ペア|リバーシブル|[23２３]way|両対面式|折りたたみ式)$/i,
-    /^(?:ハンドル付き|[1-9１-９]バックル|ハイバック|折りたたみ|回転式|高さ調節)$/,
+    /^(?:ハンドル付き|[1-9１-９]バックル)$/,
+    /^(?:ハイバック|折りたたみ|回転式|高さ調節|伸縮式|スタッキング|キャスター付き|多段階調節|リクライニング|コンパクト収納)$/,
     /^(?:ホースロゴ|ロゴ刺繍|チェック柄|厚底|スタンドカラー|ストライプ|総柄|刺繍|ロング丈|大きいサイズ|オーバーサイズ)$/,
     /^(?:綿|コットン|カシミ[ヤア]|ウール|リネン|麻|シルク|絹|本革|レザー|ツイード|デニム)(?:100[%％])?$/,
   ];
@@ -6679,7 +6739,8 @@ function buildMercariTitle(aiData = {}) {
   const brands = [brand, aiData.brand_en].filter(Boolean).join(' ');
   const item = generatedItemWords_(titleFeatureWords_(clean(removeDeniedTitleFacts_(confirmedItemName_(aiData), aiData)), aiData), brands);
   if (!brand && !item) return '';
-  const candidates = extractTitleAppealWords(aiData).map(word=>titleFeatureWords_(clean(word), aiData));
+  const candidates = [...extraTitleEvidence_(aiData), ...extractTitleAppealWords(aiData)]
+    .map(word=>titleFeatureWords_(clean(word), aiData));
   const extra = newNameWords_(candidates.join(' '), brands + ' ' + item).split(/\s+/).filter(Boolean);
   const itemWords = item.split(/\s+/).filter(Boolean);
   const highlight = condition || titleFeatureHighlight_([...(itemWords.length > 1 ? itemWords : []), ...extra], brand);
