@@ -3916,7 +3916,16 @@ button:focus-visible, summary:focus-visible, a:focus-visible {
 .inventory-hub-header .btn { width: auto; flex: 0 0 auto; padding: 8px 11px; }
 .inventory-hub-sync > .btn { width: 100%; min-height: 50px; font-size: 16px; }
 .inventory-hub-sync .note { margin-block: 8px 0; }
-#inventory-hub-last-checked { text-align: center; font-size: 12px; }
+#inventory-hub-last-checked { text-align: center; font-size: 12px; text-wrap: balance; }
+#inventory-hub-secondary { display: flex; gap: 6px; margin: -5px 0 14px; }
+#inventory-hub-secondary button {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  flex: 1 1 auto; padding: 5px 4px; min-height: 44px;
+  border-radius: 10px; border: 1px solid #dfded7; background: #faf9f6;
+  font: inherit; font-size: 12px; color: #5c5954; cursor: pointer;
+}
+#inventory-hub-secondary strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+#inventory-hub-secondary button[aria-pressed="true"] { font-weight: 700; border-color: #778c7b; color: #365843; background: #edf3eb; }
 #inventory-hub-notice { font-size: 12px; line-height: 1.65; }
 .inventory-hub #inventory-hub-status { margin-block: 14px 8px; overflow-wrap: anywhere; }
 .inventory-hub-resume { width: 100%; }

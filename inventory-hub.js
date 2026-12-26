@@ -4,8 +4,10 @@
 // collects, resets, or replaces a product's photos and measurements.
 (() => {
   const OPERATION_KEY = 'mercari_inventory_hub_pending_v1';
-  const STATES = ['unlisted', 'listed', 'review'];
-  const STATE_LABELS = { unlisted: '未納品', listed: '納品済み', review: '要確認' };
+  const MAIN_STATES = ['unlisted', 'listed', 'review'];
+  const READ_ONLY = ['waiting', 'sold'];
+  const STATES = [...MAIN_STATES, ...READ_ONLY];
+  const STATE_LABELS = { unlisted: '未納品', listed: '納品済み', review: '要確認', waiting: '照合待ち', sold: '取引中・売却済み' };
   const REVIEW_LABELS = {
     inspection: '出品済み・検品待ち', candidate: '出品の候補', relist: '再出品の確認',
     sales: '売上記録あり', unknown: 'その他の確認',
@@ -57,6 +59,7 @@
     if (data?.ok !== true || !Array.isArray(data.items)) throw new Error(text(data?.error) || '在庫一覧を取得できませんでした。');
     const delivery = data.deliveryVersion === 2;
     const current = totalsCurrent(data);
+    const states = delivery ? STATES : MAIN_STATES;
     const seen = new Set();
     const items = data.items.filter(item => {
       const uuid = text(item.inventoryUuid);
@@ -69,24 +72,28 @@
       const validIdentity = UUID.test(text(item.inventoryUuid)) && !item.holdReason;
       const validFlags = !delivery || (typeof item.inspected === 'boolean' && typeof item.delivered === 'boolean'
         && typeof item.listingChecked === 'boolean' && !item.salesConflict);
-      let state = validIdentity && validFlags && STATES.includes(item.listingState) ? item.listingState : 'review';
-      if (delivery && ((state === 'unlisted' && (!current || item.delivered || item.listingChecked || item.listingItemId
+      const validRow = validIdentity && validFlags && states.includes(item.listingState);
+      let state = validRow ? item.listingState : 'review';
+      if (delivery && ((state === 'unlisted' && (item.delivered || item.listingChecked || item.listingItemId
             || item.listing || item.candidates?.length || (item.reviewKind && item.reviewKind !== 'unknown')))
           || (state === 'listed' && !item.delivered))) state = 'review';
+      if (delivery && state === 'unlisted' && !current) state = 'waiting';
+      // A malformed or read-only row cannot gain actions from stale flags.
+      const actionable = validRow && state === item.listingState && !READ_ONLY.includes(state);
       const reviewKind = Object.hasOwn(REVIEW_LABELS, item.reviewKind) ? item.reviewKind : 'unknown';
       const rejectedIds = Array.isArray(item.rejectedIds) ? item.rejectedIds.filter(id => ITEM_ID.test(text(id))) : [];
-      const candidates = validIdentity && (!delivery || (validFlags && reviewKind === 'candidate'))
+      const candidates = actionable && state === 'review' && (!delivery || reviewKind === 'candidate')
         ? (Array.isArray(item.candidates) ? item.candidates : []).filter(candidate =>
-          ITEM_ID.test(text(candidate.itemId)) && !rejectedIds.includes(candidate.itemId)) : [];
+          ITEM_ID.test(text(candidate?.itemId)) && !rejectedIds.includes(candidate.itemId)) : [];
       return { ...item, productName: text(item.productName) || '商品名未登録', listingState: state,
         reviewKind, age: purchaseAge(item.purchaseDate), rejectedIds,
-        canFindListing: delivery && validIdentity && validFlags && item.canFindListing === true
+        canFindListing: delivery && actionable && item.canFindListing === true
           && !item.listingItemId && !item.listing && !['sales', 'relist', 'inspection'].includes(reviewKind)
           && Array.isArray(item.rejectedIds) && Array.isArray(data.unassignedListings),
-        canInspect: delivery && validIdentity && validFlags && item.canInspect === true && item.inspected === false && item.delivered === false
+        canInspect: delivery && actionable && item.canInspect === true && item.inspected === false && item.delivered === false
           && (state === 'unlisted' || (state === 'review' && reviewKind === 'inspection'
             && ITEM_ID.test(text(item.listingItemId)) && item.listing?.itemId === item.listingItemId)),
-        candidates, canList: validIdentity && item.canList === true && data.inventoryComplete === true
+        candidates, canList: actionable && item.canList === true && data.inventoryComplete === true
           && (delivery ? state === 'unlisted' && current && item.inspected && !candidates.length
             : state === 'unlisted' || canStartReviewItem({ ...item, candidates })) };
     });
@@ -96,7 +103,7 @@
     }
     items.sort((a,b) => (b.age ?? -1) - (a.age ?? -1));
     // Counts are the displayed eligible inventory, not a possibly partial source total.
-    const counts = Object.fromEntries(STATES.map(state => [state, items.filter(item => item.listingState === state).length]));
+    const counts = Object.fromEntries(states.map(state => [state, items.filter(item => item.listingState === state).length]));
     const unassigned = new Map();
     const unavailable = new Set(items.map(row => row.listingItemId).filter(Boolean));
     for (const listing of Array.isArray(data.unassignedListings) ? data.unassignedListings : []) {
@@ -222,13 +229,17 @@
           notice('照合が途中で中断しました。' + verified + '残りの商品はもう一度照合してください。', 'warn');
           return true;
         }
-        const updated = Number(result.summary?.updated);
+        const { observed, updated } = result.summary || {};
         const message = pending.action === 'reject' ? 'この候補を外しました。在庫シートは変更していません。'
           : pending.action === 'inspect' && !pending.itemId ? '検品済みにしました。出品の確認後に納品のチェックが入ります。'
           : pending.action === 'match' && result.receipt?.inspected === false ? '出品と在庫を対応付けました。検品後に納品を完了してください。'
           : pending.action ? '在庫シートの検品・販売開始・納品を確認しました。' : '在庫シートへのチェックを確認しました。';
-        notice(pending.kind === 'confirm' ? message
-          : `照合しました。${Number.isFinite(updated) ? `${updated}件のチェックを反映しました。` : ''}「要確認」もご確認ください。`, 'success');
+        if (pending.kind === 'confirm') notice(message, 'success');
+        else {
+          const count = Number.isSafeInteger(observed) && observed >= 0 ? observed + '件' : 'の商品';
+          const checked = Number.isSafeInteger(updated) && updated > 0 ? `${updated}件のチェックを反映しました。` : '';
+          notice(`販売中${count}を照合しました。${checked}`);
+        }
         return true;
       }
       if (result.status === 'error') {
@@ -278,6 +289,7 @@
       state.working = true;
       try {
         const source = kind === 'confirm' ? state.data?.items.find(value => value.inventoryUuid === payload.inventoryUuid) : null;
+        if (source && READ_ONLY.includes(source.listingState)) return false;
         remember({ operationId: id, kind, startedAt: new Date().toISOString(),
           ...(kind === 'confirm' ? { inventoryUuid: payload.inventoryUuid, itemId: payload.itemId,
             action: payload.action, inspected: source?.inspected, listingChecked: source?.listingChecked } : {}) });
@@ -562,6 +574,8 @@
         const tags = node('div', 'inventory-hub-tags');
         if (item.listingState === 'review') {
           tags.append(node('span', 'inventory-hub-tag is-attention', REVIEW_LABELS[item.reviewKind]));
+        } else if (READ_ONLY.includes(item.listingState)) {
+          tags.append(node('span', 'inventory-hub-tag', STATE_LABELS[item.listingState]));
         } else if (item.listingState === 'unlisted' && item.age !== null) {
           const ageClass = item.age >= 30 ? ' is-overdue' : item.age >= 14 ? ' is-attention' : '';
           tags.append(node('span', 'inventory-hub-tag' + ageClass, item.age === 0 ? '本日仕入れ' : `仕入れから${item.age}日経過`));
@@ -574,12 +588,13 @@
       }
       article.append(node('h2', '', item.productName));
       appendMeta(article, item);
-      const reason = item.reviewKind === 'inspection' && !item.canInspect && !item.holdReason
+      const reason = item.listingState === 'review' && item.reviewKind === 'inspection' && !item.canInspect && !item.holdReason
         ? '「メルカリと照合」で現在の出品を確認してから、検品を完了してください。'
         : item.reason;
       if (reason && !(delivery && item.listingState === 'unlisted') && reason !== REVIEW_LABELS[item.reviewKind]) {
         article.append(node('p', 'inventory-hub-reason', reason));
       }
+      if (READ_ONLY.includes(item.listingState)) return article;
       if (item.listingState === 'listed' && item.listing) appendListing(article, item.listing);
       if (item.listingState === 'review') {
         for (const candidate of item.candidates) {
@@ -617,7 +632,7 @@
     function renderSections(items, active) {
       const bar = get('inventory-hub-options');
       bar.replaceChildren();
-      bar.hidden = !active || filter === 'listed';
+      bar.hidden = !active || !['unlisted', 'review'].includes(filter);
       if (bar.hidden) return items;
       const groups = filter === 'review' ? REVIEW_LABELS : { checked: '検品済み', unchecked: '未検品' };
       const groupOf = row => filter === 'review' ? row.reviewKind : row.inspected ? 'checked' : 'unchecked';
@@ -649,15 +664,22 @@
       get('inventory-hub-resume').hidden = !state.pending;
       get('inventory-hub-resume').disabled = state.working || switching;
       get('inventory-hub-resume').textContent = '結果を再確認';
-      get('inventory-hub-last-checked').textContent = `最終照合：${dateLabel(data?.lastCheckedAt)}${awaiting ? '（確認待ち）' : ''}`;
+      const official = data?.officialCheckedAt;
+      const latest = data?.lastCheckedAt;
+      const manualNewer = Date.parse(latest) > (Date.parse(official) || 0);
+      const full = `全件照合　${dateLabel(official)}${awaiting ? '（確認待ち）' : ''}`;
+      get('inventory-hub-last-checked').textContent = manualNewer ? `${full}　販売中　${dateLabel(latest)}` : full;
       const notice = state.stale || win.navigator?.onLine === false ? '接続を確認して「更新」を押してください。'
-        : data?.notice || (awaiting ? '最新の出品状況を確認できていません。' : '未納品には未検品の商品も含みます。');
+        : awaiting ? '全件照合が済むまで、未納品の件数は確定しません。'
+          : data?.notice || '';
       get('inventory-hub-notice').textContent = state.data && !state.data.inventoryComplete
         ? '在庫の取得が途中です。更新が完了するまで出品を始められません。'
         : state.data && state.data.schemaReady !== true
           ? '在庫シートのチェック欄を確認できません。「更新」で、もう一度確認してください。'
           : notice;
-      for (const key of STATES) {
+      const secondary = data?.deliveryVersion === 2 && READ_ONLY.some(key => data.counts[key] || filter === key);
+      get('inventory-hub-secondary').hidden = !secondary;
+      for (const key of secondary ? STATES : MAIN_STATES) {
         get(`inventory-hub-count-${key}`).textContent = data && data.inventoryComplete && !(key === 'unlisted' && awaiting) ? String(data.counts[key]) : '—';
         doc.querySelector(`[data-inventory-hub-filter="${key}"]`).setAttribute('aria-pressed', String(filter === key));
       }
@@ -679,7 +701,7 @@
         get('inventory-hub-result-count').textContent = '未納品　確認待ち';
         const action = state.pending ? '「結果を再確認」で処理状況を確認できます。'
           : state.stale || !data.inventoryComplete || win.navigator?.onLine === false ? '「更新」で在庫を再取得してください。'
-          : '「メルカリと照合」で出品状況を確認してください。';
+          : '「メルカリと照合」では販売中の商品だけを確認できます。';
         list.append(node('p', 'inventory-hub-empty', state.working ? '確認中です…' : action));
         return;
       }

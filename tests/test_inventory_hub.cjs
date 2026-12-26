@@ -47,6 +47,14 @@ function fixture(handler, initial = null) {
   assert.equal(lost.values.has(h.OPERATION_KEY), false);
   assert.match(lost.controller.state.message, /1件/);
 
+  const manualOnly = fixture(async (path, options) => options.method === 'POST'
+    ? { ok:true, operationId:options.body.operationId, status:'done', summary:{observed:50, updated:0} }
+    : { ...hub(),deliveryVersion:2,snapshotFresh:false,items:[] });
+  await manualOnly.controller.start('reconcile');
+  assert.match(manualOnly.controller.state.message,/販売中50件/);
+  assert.doesNotMatch(manualOnly.controller.state.message,/「要確認」|反映しました/);
+  assert.notEqual(manualOnly.controller.state.kind,'success');
+
   // Unknown identity is retained across reload; a second write cannot begin.
   const pending = { operationId: 'inventory-hub-fixture-old', kind: 'reconcile' };
   const resumed = fixture(async path => path.includes('/result') ? { ok: true, operationId: pending.operationId, status: 'needs_review' } : hub(), pending);
@@ -163,6 +171,6 @@ function fixture(handler, initial = null) {
     assert.ok(button.includes('aria-label='), id + ' keeps its accessible name');
   }
   assert.doesNotMatch(source, /\.innerHTML\s*=/);
-  assert.match(fs.readFileSync('sw.js', 'utf8'), /inventory-hub\.js\?v=20261223f/);
+  assert.match(fs.readFileSync('sw.js', 'utf8'), /inventory-hub\.js\?v=20261226a/);
   console.log('PASS inventory hub: held rows, filters, safe links, GET-only recovery, reload, exact receipt, no double writes, storage failures and stale reads');
 })().catch(error => { console.error(error); process.exitCode = 1; });
