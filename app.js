@@ -5756,9 +5756,20 @@ function furnitureCopy_(value) {
     .replace(/(?:緩やかな|ゆるやかな)?曲線脚/g, '緩やかにカーブした脚');
 }
 
+// Only an isolated note about missing identification is irrelevant to use.
+// Leave the actual observation, seller statements and neighbouring faults intact.
+function photoUsageNotes_(notes) {
+  if (!Array.isArray(notes)) return [];
+  const identityOnly = /(^|[、,。；;／\n：:])\s*(?:(?:メーカー名?|ブランド名?|型番|品番|型式|商品名|材質|素材|サイズ表記|サイズ表示|品質表示)[・、の]?)+(?:は|も|が|を)?(?:未確認|(?:特定|判読|確認|識別|判別)(?:が|は)?でき(?:ません|ない))(?=$|[、,。；;／\n])/g;
+  return notes.map(note=>String(note ?? '').replace(identityOnly,(match,sep,offset,source)=>{
+    if (/[、,／]/.test(sep) && /(?:動作|作動|安全性?|通電|使用|故障|傷み?|不具合|欠品|破損|点検|検品)[^。；;\n]*$/.test(source.slice(0,offset))) return match;
+    return sep;
+  }));
+}
+
 function usageCaution_(data, review, text) {
   const checks = [data.item, data.condition, review.operation, review.extras, ...getAiTitleKeywordList(data),
-    ...(Array.isArray(data.photo_notes) ? data.photo_notes : []), text].join('\n');
+    ...photoUsageNotes_(data.photo_notes), text].join('\n');
   return review.operationCaution || review.choices?.includes('missing') || data.voiceConflict || data.voiceCaution ||
     hasOperationProblem_(checks) || hasLimitedOperation_(checks) ||
     /使用不可|使えません|要修理|欠品|破損|割れ|ひび|ヒビ|亀裂|難あり|危険|異常|要交換|ぐらつ|がたつ|不安定|できません|できない/.test(checks) ||

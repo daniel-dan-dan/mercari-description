@@ -57,4 +57,21 @@ assert.equal(section(copy({condition:'動作は未確認ですが、左側に欠
 assert.equal(section(copy({condition:'右側に欠けがありますが、動作は未確認です。'}),'状態'),'右側に欠けがあります。');
 assert.equal(section(copy({condition:'動作は未確認です。'},{operation:'動作確認は不要です。'}),'動作確認'),'');
 assert.doesNotMatch(copy({item:'スニーカー'}),/【動作確認】|動作は未確認/);
-console.log('PASS pictured accessory evidence and separate operation status retained once');
+const furniture = {item:'テーブル', visual_intro:'天板に丸みがあります。',
+  reviewed_intro:'丸みのある天板が、食卓に柔らかい印象を添えます。'};
+const shown = (note,extra={})=>h.buildDescription({...furniture,photo_notes:[note],...extra},'','','other')
+  .includes(furniture.reviewed_intro);
+for (const unknown of ['全体。要確認：品質表示が写っておらず、材質も特定できません。',
+  '型番は判読できない。','ブランド名・品番は未確認。','サイズ表記は確認できません。']) {
+  assert.equal(shown(unknown),true,unknown);
+  for (const problem of ['脚にひびがあります。','天板の固定ができません。','電源が入りません。','部品が欠品。','動作未確認。']) {
+    assert.equal(shown(unknown+problem),false,unknown+problem);
+  }
+  assert.equal(shown(unknown,{condition:'脚を固定できません。'}),false);
+  assert.equal(shown(unknown,{modelEdited:true}),false);
+}
+assert.equal(shown('材質が弱く使用できません。'),false);
+assert.equal(shown('動作と型番は未確認。'),false);
+assert.equal(shown('動作、型番は未確認。'),false);
+assert.equal(shown('電源の動作／型番は確認できません。'),false);
+console.log('PASS separate photo identification from actual use limitations, pictured accessories and operation');
