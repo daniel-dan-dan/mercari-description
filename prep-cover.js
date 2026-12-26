@@ -99,6 +99,10 @@
     let composing = false, textError = '', expanded = false;
     const savedOverlay = photo.textOverlay?.text ? {...overlay} : null;
     const hasSavedBackground = !!(photo.prepOriginal && photo.backgroundSource);
+    // After accepting lettering alone the seller can still adjust brightness.
+    // Its clean listing pixels differ from the source used to verify the AI edit.
+    const listingBase = photo.prepOriginal && !hasSavedBackground &&
+      (photo.base64HQ !== source.base64HQ || photo.base64 !== source.base64) ? photo : source;
     // A downloaded candidate can still be selected later. Its presence does
     // not undo a previous choice of text only or the unmodified original.
     // Earlier text-only edits have a prepOriginal but no cover receipt.
@@ -457,7 +461,7 @@
       status.textContent = '元写真を読み込んでいます…';
       controls();
       try {
-        state.image = await load(sourceUrl(source), abort.signal);
+        state.image = await load(sourceUrl(listingBase), abort.signal);
         if (document.fonts?.ready) await document.fonts.ready;
         if (!current()) return false;
         const scale = Math.min(1, 720 / Math.max(state.image.naturalWidth, state.image.naturalHeight));
@@ -474,6 +478,10 @@
           finally { URL.revokeObjectURL(url); }
           if (!current()) return false;
           const scene = root.MercariBackgroundScene;
+          // The guide, cached mask and generated background all refer to the
+          // original upload. Never compare them with the adjusted preview.
+          const maskImage = listingBase === source ? state.image : await load(sourceUrl(source), abort.signal);
+          if (!current()) return false;
           let mask = null;
           try {
             if (matchesMask(productId,source)) {
@@ -481,14 +489,14 @@
               if (!current()) return false;
               if (cached && entry===warm && matchesMask(productId,source)) mask=cached.slice();
             }
-            if (!mask) mask = await root.MercariBackgroundEngine.cutout(state.image,
+            if (!mask) mask = await root.MercariBackgroundEngine.cutout(maskImage,
               message => { if (current() && !state.busy) status.textContent = message; }, abort.signal);
           } catch (error) {
             if (!guide?.outline || !scene.prepareCover || abort.signal.aborted) throw error;
           }
           if (!current()) return false;
-          const prepared = scene.prepareCover ? await scene.prepareCover(state.image, mask, guide)
-            : scene.prepare(state.image, mask);
+          const prepared = scene.prepareCover ? await scene.prepareCover(maskImage, mask, guide)
+            : scene.prepare(maskImage, mask);
           if (!current()) return false;
           cutout = prepared;
           compose();
@@ -534,7 +542,7 @@
           try { replacement = backgroundPhoto_(copy, {...source, textOverlay:chosenText}); }
           finally { copy.width = 0; }
         } else {
-          const base = useBackground ? photo : source;
+          const base = useBackground ? photo : listingBase;
           replacement = await renderPhotoTextOutput_(base, chosenText);
         }
         if (useText && (!replacement.listingBase64 || !replacement.listingBase64HQ)) {

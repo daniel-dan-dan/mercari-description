@@ -92,8 +92,10 @@
     // Only a number next to a measurement label is eligible. In particular
     // 「右横に傷が2箇所」 is not the width. Keep decimal points and full names.
     const keys = dictionary.flatMap(x => x.keys).sort((a,b) => b.length - a.length);
-    const number = '(?:[0-9〇零一二三四五六七八九十百]+(?:[.点・][0-9〇零一二三四五六七八九]+)?)';
-    const unit = '(?:センチ(?:メートル)?|cm|㎝)?(?![0-9〇零一二三四五六七八九十百]|ミリ|メートル|mm?|インチ|箇所|か所|本|個|枚)';
+    const number = '[0-9〇零一二三四五六七八九十百]+(?:(?:[.点・]|てん)[0-9〇零一二三四五六七八九]+)?';
+    // Do not backtrack to the integer part of a rejected value such as
+    // 12.5ミリ, or silently take the first endpoint of a range.
+    const unit = '(?:センチ(?:メートル)?|cm)?(?![0-9〇零一二三四五六七八九十百.点~〜]|[・ー−-](?=[0-9〇零一二三四五六七八九十百])|てん|から|センチ|cm|ミリ|メートル|mm?|インチ|箇所|か所|本|個|枚)';
     const name = '(?:' + keys.join('|') + ')';
     const labelNumber = new RegExp(name + '(?:は|が|:)?(?:約)?' + number + unit, 'gi');
     let text = String(transcript || '').normalize('NFKC').replace(/\s+/g, '')
@@ -216,8 +218,8 @@
   }
 
   const confirmed = /^(?:動作(?:確認)?(?:済み?|良好|正常)|正常に動作します)(?:です)?(?:が?[、,]|が?$)/;
-  function operationCopy(value) {
-    const failed = hasOperationProblem_(value) || hasLimitedOperation_(value);
+  function operationCopy(value, conflicting = false) {
+    const failed = conflicting || hasOperationProblem_(value) || hasLimitedOperation_(value);
     return value.split(/[。\n]/).map(line => {
       let t = line.trim().replace(/。$/, '');
       // Speech recognition can deliver two clauses as separate final results.
@@ -344,7 +346,10 @@
     const damageReported = !overallGoodCondition_(condition) && condition.split(/[、。\n]/).some(line =>
       damage.test(line) && !/(?:傷|汚れ|キズ|使用感|シミ|ヒビ|ひび割れ|割れ|欠け|亀裂|破損|がたつき|ガタつき|変形)(?:は|が)?(?:なし|無し|ありません|のない|見られません)(?:です)?$/.test(line));
     const malfunction = hasOperationProblem_(testing) || hasOperationProblem_(condition);
-    if (testing && (malfunction || hasLimitedOperation_(testing))) {
+    // A negative can arrive in a separate utterance, or in the condition
+    // field. Keep the concrete issue, and suppress an unrelated positive.
+    const restricted = malfunction || hasLimitedOperation_(condition) || hasLimitedOperation_(testing);
+    if (restricted) {
       const positive = /(?:^|\s|【)(?:動作確認済み?|動作良好|正常動作|動作品|完動品)(?:】|(?=\s|$))/g;
       data.title_keywords = getAiTitleKeywordList(data).filter(word=>!String(word).match(positive));
       data.item = String(data.item||'').replace(positive,' ').trim();
@@ -378,7 +383,7 @@
     if (audience === 'other') {
       const review = data.other_review = initialOtherReview_(ai.research, ai);
       if (testing) {
-        review.operation = operationCopy(testing) || '動作未確認です。';
+        review.operation = operationCopy(testing, restricted) || '動作未確認です。';
         review.sellerOperation = true;
       } else if (operation.test(pending) || hasOperationProblem_(pending) || hasLimitedOperation_(pending)) {
         review.operationCaution = true;

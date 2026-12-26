@@ -34,9 +34,14 @@
       });
       byId('close').disabled = !!current?.busy;
       byId('cancel').disabled = !!current?.busy;
-      photoSelect.disabled = !!current?.busy || !current || current.photos.length < 2 || !owns(current);
+      photoSelect.disabled = composing || !!current?.busy || !current || current.photos.length < 2 || !owns(current);
       byId('clear').disabled = !ready || !!current?.busy || !text.value;
       byId('remove').disabled = !ready || !!current?.busy || !text.value;
+      // Do not export or rewrite the textarea while the IME owns its value.
+      if (composing) {
+        for (const name of ['apply','clear','remove','reset-position']) byId(name).disabled = true;
+        for (const button of styleButtons) button.disabled = true;
+      }
     }
 
     function count() {
@@ -195,7 +200,7 @@
 
     async function apply() {
       const current = state;
-      if (!current?.image || current.busy || isLocked()) return;
+      if (!current?.image || current.busy || composing || isLocked()) return;
       if (!owns(current)) { render(); return; }
       current.overlay = readForm();
       const photo = current.photo;
@@ -227,13 +232,13 @@
     byId('cancel').addEventListener('click', close);
     byId('apply').addEventListener('click', apply);
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
-    dialog.addEventListener('close', () => { if (state) cleanup(); });
+    dialog.addEventListener('close', () => { if (state && !dialog.open) cleanup(); });
     photoSelect.addEventListener('change', () => {
-      if (!state || state.busy || isLocked()) return;
+      if (!state || state.busy || composing || isLocked()) return;
       const photo = state.photos[Number(photoSelect.value)];
       if (photo) void selectPhoto(photo);
     });
-    text.addEventListener('compositionstart', () => { composing = true; });
+    text.addEventListener('compositionstart', () => { composing = true; controls(); });
     text.addEventListener('compositionend', () => { composing = false; inputChanged(); });
     text.addEventListener('input', inputChanged);
     text.addEventListener('blur', () => {

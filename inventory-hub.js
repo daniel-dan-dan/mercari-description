@@ -211,7 +211,7 @@
       if (result?.operationId !== pending.operationId) return false;
       if (result.status === 'needs_review' && result.serverStoredHold === true) {
         remember(null);
-        notice('反映を確認できない商品を「確認待ち」に残しました。他の商品の確認・出品を続けられます。', 'warn');
+        notice('反映を確認できない商品を「要確認」に残しました。他の商品の確認・出品を続けられます。', 'warn');
         return true;
       }
       if (result.status === 'done' && result.ok === true) {
@@ -457,13 +457,18 @@
       dialog.addEventListener('close', () => dialog.remove(), { once: true });
       actions.append(cancel, confirm); dialog.append(actions); doc.body.append(dialog); dialog.showModal(); cancel.focus();
     }
+    function sameStock(item, fresh) {
+      // Matching names alone do not distinguish two purchases of the same item.
+      return !!fresh && fresh.inventoryUuid === item.inventoryUuid && fresh.productName === item.productName
+        && fresh.sku === item.sku && fresh.purchaseDate === item.purchaseDate && fresh.purchaseCost === item.purchaseCost;
+    }
     async function choose(item, saveCurrent, differentProductConfirmed = false) {
       switching = true; render();
       try {
         const data = await controller.refresh();
         const fresh = data.items.find(value => value.inventoryUuid === item.inventoryUuid);
         const reviewAllowed = differentProductConfirmed && canStartReviewItem(fresh);
-        if (!fresh?.canList || fresh.productName !== item.productName || fresh.sku !== item.sku
+        if (!fresh?.canList || !sameStock(item, fresh)
             || (fresh.listingState !== 'unlisted' && !reviewAllowed)) throw new Error('この商品の状態が変わりました。一覧を確認してください。');
         const candidateKey = value => JSON.stringify((value.candidates || []).map(candidate => [candidate.itemId, candidate.title]));
         if (reviewAllowed && candidateKey(item) !== candidateKey(fresh)) throw new Error('候補が変わりました。一覧でもう一度確認してください。');
@@ -493,8 +498,8 @@
       if (!canUpdate()) throw Error('在庫を更新してからもう一度確認してください。');
       const data = await controller.refresh();
       const fresh = data.items.find(value => value.inventoryUuid === item.inventoryUuid);
-      if (!canUpdate() || !fresh || fresh.holdReason || fresh.productName !== item.productName
-        || fresh.sku !== item.sku || fresh.purchaseCost !== item.purchaseCost || fresh.listingChecked !== item.listingChecked
+      if (!canUpdate() || !sameStock(item, fresh) || fresh.holdReason || fresh.listingChecked !== item.listingChecked
+        || fresh.listing?.title !== item.listing?.title || fresh.listing?.price !== item.listing?.price
         || fresh.listingState !== item.listingState || fresh.reviewKind !== item.reviewKind
         || fresh.listingItemId !== item.listingItemId || fresh.inspected !== item.inspected || fresh.delivered !== item.delivered) {
         throw Error('在庫の状態が変わりました。一覧をもう一度確認してください。');

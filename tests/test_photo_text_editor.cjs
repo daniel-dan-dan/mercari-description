@@ -61,5 +61,19 @@ async function load(){const image=pending.shift();assert(image);image.onload();a
  editor.open();await load();fail=true;nodes.get('photo-text-apply').fire('click');await tick();assert.equal(editor.isOpen(),true);assert.equal(nodes.get('photo-text-status').textContent,'sample failure');assert.equal(nodes.get('photo-text-apply').disabled,false);editor.close();fail=false;
  editor.open();await load();photos=photos.slice();nodes.get('photo-text-value').value='Stale';nodes.get('photo-text-value').fire('input');assert.equal(nodes.get('photo-text-apply').disabled,true);nodes.get('photo-text-apply').fire('click');await tick();assert.equal(applied,2);editor.close();
  editor.open();const old=pending.shift();editor.close();editor.open();const fresh=pending.shift();fresh.onload();await tick();old.onload();await tick();assert.equal(editor.isOpen(),true);assert.equal(nodes.get('photo-text-value').value,'Applied');editor.close();
- console.log('editor cancel, commit replacement, failure recovery, stale photo array, late image completion: passed');
+ const field=nodes.get('photo-text-value'),apply=nodes.get('photo-text-apply');
+ editor.open();await load();
+ field.fire('compositionstart');field.value='へんかん';field.fire('input');
+ assert.equal(apply.disabled,true,'a pending conversion is not ready to export');
+ apply.fire('click');await tick();assert.equal(applied,2);
+ assert.equal(photos[0].textOverlay.text,'Applied');
+ field.value='変換';field.fire('compositionend');assert.equal(apply.disabled,false);
+ apply.fire('click');await tick();assert.equal(applied,3);assert.equal(photos[0].textOverlay.text,'変換');
+ // Browsers queue a close event after .close(). A new session may have
+ // opened by the time that notification from the previous one arrives.
+ editor.open();await load();dialog.fire('close');
+ assert.equal(editor.isOpen(),true);
+ assert.equal(field.value,'変換');
+ editor.close();
+ console.log('editor cancel, commit replacement, failure recovery, stale photo array, late events and IME guard: passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

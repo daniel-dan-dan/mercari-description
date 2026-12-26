@@ -5611,13 +5611,15 @@ function limitDescriptionOpening_(opening, body) {
 // takes precedence when reported in the condition field instead.
 function hasOperationProblem_(text) {
   return /(?:故障|不良|不具合|異音|水漏れ)(?![はが]?(?:なし|無し|ありません|見られません))|ジャンク|動作[はが]?不安定/.test(text)
-    || /電源[がは]?(?:入(?:ら|りません)|[つ付]かない)|動か(?:な|ず)|動きません|反応[はが]?(?:ない|なし|ありません|悪い)/.test(text)
-    || /(?:通電|動作|作動|起動|反応|充電|点灯|接続|印刷|再生|回転|保存)(?:し(?:な|ませ|づら|にく)|でき(?:ない|ません|ず))|(?:ボタン|スイッチ|リモコン|ブレーキ)[がは]?[効利](?:かない|きません|きづらい)/.test(text)
+    || /電源[がは]?(?:入(?:ら|りません)|[つ付](?:かない|かず|きません))|動か(?:な|ず)|動きません|反応[はが]?(?:ない|なし|ありません|悪い)/.test(text)
+    || /(?:使え(?:ません|ない|ず)|使用(?:不可|不能)|使用[がは]?でき(?:ない|ません|ず))(?!ことは(?:ない|ありません))/.test(text)
+    || /(?:通電|動作|作動|起動|反応|充電|点灯|接続|印刷|再生|回転|保存)[がは]?(?:し(?:な|ませ|づら|にく)|でき(?:ない|ません|ず))|(?:ボタン|スイッチ|リモコン|ブレーキ)[がは]?[効利](?:かない|かず|きません|きづらい)/.test(text)
     || /(?:音|映像|画面|液晶|風|水|お湯)[がは]?(?:(?:出|鳴ら|映ら|[つ付]か)(?:ない|ず)|(?:出|鳴り|映り|[つ付]き)ません)/.test(text);
 }
 
 function hasLimitedOperation_(text) {
   return /未確認|未チェック|未検品|(?:確認|通電)[はを]?(?:し|行っ)て(?:ない|いない|いません|おりません|ません)/.test(text)
+    || /(?:^|[、,。\n]|動作の?|通電の?)確認[はが]?(?:でき|出来)(?:て(?:いない|いません|おりません|ない)|ません|ない|ず)|(?:動作|通電)確認済み?(?:では|じゃ)(?:ない|ありません)/.test(text)
     || /(?:通電|電源)[^。、\n]{0,10}(?:だけ|のみ|しか)|(?:動作|通電)(?:確認)?[はが]?(?:不明|未実施|未検証|未テスト|不可|できません|できない|なし|しておらず)/.test(text);
 }
 
@@ -7297,10 +7299,16 @@ async function pruneExpiredTemporaryDrafts_() {
 }
 
 async function deleteTemporaryDraft_(id, expectedUpdatedAt) {
+  const prep = globalThis.MercariPrep;
+  const key = prep?.receiptKey?.(id);
+  const mayDelete = prep?.deletionGuard?.(id);
+  if ((!key || !mayDelete) && globalThis.document?.querySelector?.('script[src^="prep-flow.js"]')?.src) {
+    throw new Error('保存状況を確認できません。画面を開き直してください。');
+  }
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(
-      [DB_TEMPORARY_DRAFT_STORE, DB_TEMPORARY_DRAFT_SUMMARY_STORE],
+      [DB_TEMPORARY_DRAFT_STORE, DB_TEMPORARY_DRAFT_SUMMARY_STORE, DB_STORE],
       'readwrite'
     );
     const store = tx.objectStore(DB_TEMPORARY_DRAFT_STORE);
@@ -7313,9 +7321,16 @@ async function deleteTemporaryDraft_(id, expectedUpdatedAt) {
           && Number(current.updatedAt || 0) > Date.now() - TEMPORARY_DRAFT_GENERATION_STALE_MS) {
         return;
       }
-      store.delete(id);
-      tx.objectStore(DB_TEMPORARY_DRAFT_SUMMARY_STORE).delete(id);
-      deleted = true;
+      const remove = () => {
+        store.delete(id);
+        tx.objectStore(DB_TEMPORARY_DRAFT_SUMMARY_STORE).delete(id);
+        deleted = true;
+      };
+      if (!key) return remove();
+      const receipt = tx.objectStore(DB_STORE).get(key);
+      receipt.onsuccess = () => {
+        if (mayDelete?.(receipt.result)) remove();
+      };
     };
     request.onerror = (e) => reject(e.target.error);
     tx.oncomplete = () => {
@@ -7787,6 +7802,7 @@ async function handleTemporaryDraftAction_(event) {
       const deleted = await deleteTemporaryDraft_(id, record.updatedAt);
       if (deleted) await globalThis.MercariPrep?.forget(id);
       if (!deleted) {
+        await globalThis.MercariPrep?.refreshReceipt?.(id);
         await refreshTemporaryDrafts_();
         showStatus('temporary-draft-status', '別の画面で商品が更新されました。一覧で最新の内容を確認してください。', 'warn');
         return;
@@ -8405,39 +8421,22 @@ function resolveFieldKey(baseKey, cat) {
 // 日本語音声から数値を抽出（整数・小数対応）
 function parseSpokenNumber(text) {
   if (!text) return null;
-  // 全角→半角、読点除去
-  const normalized = text
-    .replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
-    .replace(/[,，、]/g, '')
-    .replace(/てん|[・．]/g, '.');
-  // 通常数字: 48 / 48.5
-  const m = normalized.match(/(\d+(?:\.\d+)?)/);
-  if (m) return parseFloat(m[1]);
-  // 簡易漢数字（2桁まで）
-  const digits = { 〇:0,零:0,一:1,二:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9 };
-  let s = text.replace(/\s/g, '');
-  // 「百」対応
-  let hundreds = 0;
-  const hm = s.match(/([一二三四五六七八九])?百/);
-  if (hm) { hundreds = (hm[1] ? digits[hm[1]] : 1) * 100; s = s.replace(hm[0], ''); }
-  // 「十」対応
-  let tens = 0;
-  const tm = s.match(/([一二三四五六七八九])?十/);
-  if (tm) { tens = (tm[1] ? digits[tm[1]] : 1) * 10; s = s.replace(tm[0], ''); }
-  // 一の位
-  let ones = 0;
-  const om = s.match(/[一二三四五六七八九〇零]/);
-  if (om) { ones = digits[om[0]]; s = s.replace(om[0], ''); }
-  // 小数部（点以降の漢数字）
-  let frac = '';
-  const fm = s.match(/[点．.]([一二三四五六七八九〇零]+)/);
-  if (fm) {
-    frac = fm[1].split('').map(c => digits[c] ?? '').join('');
+  // Convert the entire value before reading its decimal part. A digit in
+  // the fraction alone must never become the measurement (e.g. 二十点5).
+  const normalized = text.normalize('NFKC').replace(/\s+/g, '').replace(/てん|[点・]/g, '.')
+    .replace(/[〇零一二三四五六七八九]/g, c => String('零一二三四五六七八九'.indexOf(c === '〇' ? '零' : c)));
+  const token = normalized.match(/[\d十百.]+/g);
+  if (token?.length !== 1) return null;
+  const parsed = token[0].match(/^(\d+|(?:[1-9]?百)?(?:[1-9]?十)?\d?)(?:\.(\d+))?$/);
+  if (!parsed?.[1]) return null;
+  let whole = parsed[1];
+  if (/[百十]/.test(whole)) {
+    const [,hundreds,tens,ones] = whole.match(/^(?:([1-9]?)百)?(?:([1-9]?)十)?(\d?)$/);
+    const place = digit => digit === undefined ? 0 : Number(digit || 1);
+    whole = 100 * place(hundreds) + 10 * place(tens) + Number(ones);
   }
-  const intPart = hundreds + tens + ones;
-  if (intPart === 0 && !om && !tm && !hm) return null;
-  const out = parseFloat(frac ? `${intPart}.${frac}` : String(intPart));
-  return isNaN(out) ? null : out;
+  const value = Number(String(whole) + (parsed[2] ? '.' + parsed[2] : ''));
+  return Number.isFinite(value) ? value : null;
 }
 
 // ----- サイズ推定（S/M/L相当） -----

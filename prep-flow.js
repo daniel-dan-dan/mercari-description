@@ -20,10 +20,23 @@ globalThis.MercariPrep = (() => {
   const saved = j => j?.draftStatus === 'done';
   const drafting = j => ['sending','pending','running','unknown','needs_review'].includes(j?.draftStatus);
   const pending = () => running(jobs.get(activeTemporaryDraftId)?.status);
-  const protectedItem = id => {
-    const j = jobs.get(id);
-    return !!j && (unresolved(j.status) || unresolved(j.backgroundStatus) || drafting(j));
-  };
+  const protectedReceipt = j => !!j && (unresolved(j.status) || unresolved(j.backgroundStatus) || drafting(j));
+  const protectedItem = id => protectedReceipt(jobs.get(id));
+  // Photo timestamps do not change when a second tab receives a Mac result.
+  // Only a settled receipt that was already visible can be removed.
+  function deletionGuard(id) {
+    const seen = jobs.get(id);
+    return current => {
+      if (!current || !seen) return !current && !seen;
+      return current.productId===id && !protectedReceipt(current) && !protectedReceipt(seen) &&
+        ['operationId','status','backgroundStatus','draftId','draftStatus','touched'].every(k=>current[k]===seen[k]);
+    };
+  }
+  async function refreshReceipt(id) {
+    // Read the existing receipt without touching the full photo record.
+    const current=await modify(id,()=>null);
+    if (current) {paint();resume();schedulePoll(100);}
+  }
   const review = j => !!j && (['unknown','failed'].includes(j.status) ||
     ['unknown','needs_review','error'].includes(j.draftStatus) || j.conflict ||
     (!saved(j) && ['unknown','failed'].includes(j.backgroundStatus)) || j.attention);
@@ -153,6 +166,7 @@ globalThis.MercariPrep = (() => {
   }
   function detail(j) {
     if (!j) return '';
+    if (j.unsentChanges && drafting(j)) return '前回の保存を確認中です。今回の変更は未送信です。';
     if (j.draftStatus) return j.draftNote || progress(j);
     if (j.conflict || j.message) return j.conflict || j.message;
     if (j.status === 'sending') return 'Macへ送信中…';
@@ -176,7 +190,7 @@ globalThis.MercariPrep = (() => {
       drafting(j) ? progress(j) : 'メルカリに保存';
     note.textContent = detail(j);
     note.dataset.warn = String(!!review(j));
-    note.hidden = !note.textContent || (saved(j) && !j.attention) || (drafting(j) && !review(j));
+    note.hidden = !note.textContent || (saved(j) && !j.attention) || (drafting(j) && !review(j) && !j.unsentChanges);
     check.hidden = !(j && !saved(j) && (j.conflict || j.status==='unknown'||j.backgroundStatus==='unknown'||['unknown','needs_review'].includes(j.draftStatus)));
     check.disabled=busy;
     check.textContent = j?.conflict ? '編集内容を残す' : j?.draftStatus==='needs_review' ? '下書きを確認' : '受付状況を確認';
@@ -881,6 +895,10 @@ globalThis.MercariPrep = (() => {
     },0);
   }
   function draftPatch(data,j) {
+    // A workflow ID prevents duplicate submissions. Only the payload that
+    // actually went to the Mac can be archived as a successful save.
+    if (j.unsentChanges) return {draftStatus:'error',attention:false,
+      draftNote:'前回の内容はメルカリに保存済みです。今回の変更は未送信です。メルカリの下書きで編集してください。'};
     const note=[];
     if (data.inventoryLink?.status==='needs_review') note.push('在庫との対応を確認してください。');
     if(j.manualCategory)note.push('カテゴリなどをメルカリで選択してください。');
@@ -974,15 +992,15 @@ globalThis.MercariPrep = (() => {
       const upload=!entry.completed && (created || retry) ? buildPhotoUpload_(url,payload,'photos') : null;
       const j=await modify(row.id,old=>{
         if(saved(old)||drafting(old)||unresolved(old?.status))throw Error('この商品は処理済みか確認待ちです。');
-        return {draftId:op,workflow,draftStatus:'sending',draftMisses:0,draftNote:'メルカリに保存中',attention:false,
+        return {draftId:op,workflow,unsentChanges:!!entry.changedPayload,draftStatus:'sending',draftMisses:0,draftNote:'メルカリに保存中',attention:false,
           manualCategory:!payload.mercari_category.length,draftStarted:Date.now()};
       },row.updatedAt);
       if(entry.completed) {
         await modify(row.id,()=>draftPatch(entry.completedResult||{},j));
-        accepted=true;
+        accepted=!entry.changedPayload;
       } else if(entry.reused && !retry) {
         await readDraft(url,j);
-        accepted=['pending','running','done'].includes(byId(row.id)?.draftStatus);
+        accepted=!entry.changedPayload && ['pending','running','done'].includes(byId(row.id)?.draftStatus);
       } else {
         started=true;
         const result=await startDraftJob_(url,payload,{
@@ -1062,7 +1080,7 @@ globalThis.MercariPrep = (() => {
       schedulePoll(100);
     } catch(e) {fail(e);}
   }
-  return {init,generate,submitDraft,decorate,ordered,resume,protectedItem,forget,buttons,photoSelection,pending,resolved,
+  return {init,generate,submitDraft,decorate,ordered,resume,protectedItem,deletionGuard,refreshReceipt,forget,buttons,photoSelection,pending,resolved,
     restorePrompt,savedCopies,receiptKey:id=>prefix+id,frozenDraft,frozenItem:id=>frozenDraft(byId(id)),
     ping:(url,version,coverMode)=>{
       versions.set(url,version);

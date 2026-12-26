@@ -212,3 +212,34 @@ assert.match(corrected,/持ち手に擦り傷があります。内側にシミ�
 assert.equal(v.apply(joined,newEvidence,'other').condition,v.apply(noCanned,newEvidence,'other').condition);
 assert.doesNotMatch(v.apply({...noCanned,photo_notes:['要修理']},newEvidence,'other').condition,/まだまだ/);
 console.log('PASS localized observations, no canned wishes and no invented usage claims');
+
+// Measurements must be a single unambiguous centimetre value.
+for (const sample of ['高さ5.5インチ','縦12.5ミリ','横2.5mm','横30〜32センチ','横30cmから32cm','横2.5箇所','横二十点五ミリ']) {
+  const entry=read(sample);
+  assert.equal(entry.measurementText,'',sample);
+  assert.ok(entry.review, sample);
+}
+for (const [sample,expected] of [['縦二十・五センチ',20.5],['縦四二点五',42.5],['縦二十点5',20.5],['縦20点五',20.5],
+  ['横百二十点五',120.5],['縦一〇五センチ',105],['横30.5cm',30.5],['高さ四十てん五',40.5]]) {
+  assert.equal(ctx.parseMeasurementUtterances(read(sample).measurementText)[0]?.value,expected,sample);
+}
+assert.equal(read('横30.5ミリ 高さ50センチ').measurementText,'高さ50センチ');
+for (const note of ['充電ができません','電源がつきません','使用できません','点灯しない','ボタンが効かず','確認はできていません','動作の確認ができず','使えません']) {
+  const text=form(machine,read(note));
+  assert.doesNotMatch(text,/動作確認済|動作良好/,note);
+  assert.ok(text.includes(note) || text.includes('動作未確認です。'),note);
+  const fromCondition=form(machine,{condition:note});
+  assert.doesNotMatch(fromCondition,/動作確認済/,note);
+}
+const contradictory=v.apply({...machine, title_keywords:['動作確認済み','完動品']},
+  {condition:'充電ができません。',operation:'動作確認済み'},'other');
+assert.equal(contradictory.voiceConflict,true);
+assert.doesNotMatch(app.buildMercariTitle(contradictory),/完動品|動作確認済/);
+assert.doesNotMatch(app.buildDescription(contradictory,'','','other'),/動作確認済/);
+assert.match(app.buildDescription(contradictory,'','','other'),/充電ができません/);
+assert.match(form(machine,read('動作確認済み、充電ができません')),/充電ができません/);
+assert.doesNotMatch(form(machine,read('動作確認済み、充電ができません')),/動作確認済/);
+assert.match(form(machine,{},'other'),/動作確認済です。/);
+assert.match(form(machine,{condition:'異音はありません。'}),/動作確認済です。/);
+assert.doesNotMatch(form({item:'スニーカー'},{}),/動作確認/);
+console.log('PASS voice measurements and operation exceptions');

@@ -220,6 +220,23 @@ class Element {
   filters[0].click();
   data = fixture(); await field('refresh').click();
   assert.equal(field('secondary').hidden,true);
+  for (const change of [{purchaseDate:'2025/03/14'}, {purchaseCost:9876}]) {
+    data = fixture(); await field('refresh').click();
+    Object.assign(data.items[0], change);
+    field('list').find('出品準備を始める').click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(starts.length,0,'changed purchase details cannot silently replace the selected stock');
+    assert.match(controller.state.message,/状態が変わりました/);
+  }
+  data = fixture(); await field('refresh').click();
+  data.items[1].purchaseDate = '2025/03/14';
+  await field('list').find('検品済みにする').click();
+  assert.equal(posts.length,5,'changed purchase date requires another inspection review');
+  filters[2].click();
+  data.items[2].listing = { ...listing, title:'架空 別商品' };
+  await field('list').find('検品済みとして納品を完了する').click();
+  assert.equal(posts.length,5,'a changed listing must be reviewed before completing delivery');
+  filters[0].click();
   data.items = []; await field('refresh').click();
   assert.equal(field('badge').textContent,'0');
   assert.equal(field('badge').hidden,false);

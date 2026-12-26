@@ -146,7 +146,7 @@ function fixture(handler, initial = null) {
   assert.equal(queuedConfirm.calls.filter(call => call.options.method === 'POST').length, 1);
   assert.match(queuedConfirm.controller.state.message, /チェックを確認/);
   const held = fixture(async path => path.includes('/result') ? { ok: true, operationId: pending.operationId, status: 'needs_review', serverStoredHold: true } : hub(), pending);
-  await held.controller.resume(); assert.equal(held.controller.state.pending, null); assert.match(held.controller.state.message, /確認待ち/);
+  await held.controller.resume(); assert.equal(held.controller.state.pending, null); assert.match(held.controller.state.message, /「要確認」/);
 
   // While POST is outstanding, double click cannot enqueue a second write.
   let release;
@@ -171,6 +171,6 @@ function fixture(handler, initial = null) {
     assert.ok(button.includes('aria-label='), id + ' keeps its accessible name');
   }
   assert.doesNotMatch(source, /\.innerHTML\s*=/);
-  assert.match(fs.readFileSync('sw.js', 'utf8'), /inventory-hub\.js\?v=20261226a/);
+  assert.match(fs.readFileSync('sw.js', 'utf8'), /inventory-hub\.js\?v=20261226b/);
   console.log('PASS inventory hub: held rows, filters, safe links, GET-only recovery, reload, exact receipt, no double writes, storage failures and stale reads');
 })().catch(error => { console.error(error); process.exitCode = 1; });

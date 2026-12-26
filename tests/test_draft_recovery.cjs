@@ -119,6 +119,37 @@ function response(status,body) {
     assert.deepEqual(calls,['POST']);
   }
 
+  // A previous receipt can identify the same workflow even when its price
+  // is different. Acknowledging that old request must not archive this edit.
+  for (const status of ['local','done','pending','same']) {
+    const tab=await load();
+    const {ctx,prep,calls,job,run}=tab;
+    const older={...ctx.payload,price:status==='same'?'4200':'3500'};
+    const prior=ctx.getOrCreateDraftOperation_(older,1,'workflow');
+    if (status==='local'||status==='same') ctx.markDraftOperationResolved_(prior.operationId,'saved');
+    ctx.next=status;
+    await prep.submitDraft();
+    if (status==='same') {
+      assert.equal(prep.savedCopies().length,1);
+      assert.deepEqual(calls,[]);
+      continue;
+    }
+    assert.equal(run('activeTemporaryDraftId'),'a','keep unsent edits open');
+    if (status==='pending') {
+      assert.equal(job().draftStatus,'pending');
+      const resumed=await load(tab.data);
+      resumed.ctx.next='done';
+      await resumed.prep.test.poll();
+      tab.job=resumed.job;
+      tab.prep=resumed.prep;
+    }
+    assert.equal(tab.prep.savedCopies().length,0);
+    assert.equal(tab.prep.ordered().length,1);
+    assert.match(tab.job().draftNote,/未送信/);
+    assert.equal(calls.includes('POST'),false);
+    assert.equal(ctx.readDraftOperations_()[0].completed,true);
+  }
+
   const first=await load();
   await first.prep.submitDraft();
   await first.prep.test.poll();
@@ -149,6 +180,25 @@ function response(status,body) {
   assert.equal((await ctx.putTemporaryDraft_(update,10)).reason,'submitted');
   assert.equal(data.stores.inputDrafts.get('a').snapshot.price,'4200');
   assert.equal(data.stores.inputDraftSummaries.get('a').updatedAt,10);
+  assert.equal(await ctx.deleteTemporaryDraft_('a',10),false,'another tab has just saved the draft');
+  assert.equal(data.stores.inputDrafts.has('a'),true);
+  assert.equal(data.stores.inputDraftSummaries.has('a'),true);
+  await ctx.document.visibilitychange();
+  assert.equal(job().draftStatus,'done');
+  assert.equal(await ctx.deleteTemporaryDraft_('a',10),true,'explicit removal of a known saved copy is allowed');
+  for (const state of [{status:'processing'},{status:'unknown'},{backgroundStatus:'queued'},
+    {draftStatus:'pending'},{draftStatus:'unknown'},{draftStatus:'needs_review'}]) {
+    const tab=await load();
+    const key=tab.prep.receiptKey('a');
+    const receipt={productId:'a',id:key,touched:11,...state};
+    tab.data.stores.session.set(key,receipt);
+    assert.equal(await tab.ctx.deleteTemporaryDraft_('a',10),false,'stale tab cannot erase a newer receipt');
+    tab.prep.test.jobs.set('a',receipt);
+    assert.equal(await tab.ctx.deleteTemporaryDraft_('a',10),false,'a pending operation remains protected');
+    assert.equal(tab.data.stores.inputDrafts.has('a'),true);
+    assert.equal(tab.data.stores.inputDraftSummaries.has('a'),true);
+    assert.equal(tab.calls.length,0);
+  }
   run("activeTemporaryDraftId='other'");
   prep.buttons();
   assert.equal(get('price-input').readOnly,false);

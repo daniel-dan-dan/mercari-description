@@ -245,6 +245,26 @@ if (require.main === module) (async () => {
   const colour = await saveChoice(corrected,ui=>ui.swatches['red-white'].click());
   assert.equal(colour.textOverlay.style,'red-white');
   assert.ok(!colour.backgroundSource);
+  // A brightness edit made after adopting text changes the listing image,
+  // not the original photo already submitted for analysis and AI editing.
+  const brighter = hydrate(compact({...corrected, base64:bytes('bright'),
+    base64HQ:bytes('bright HQ'),adjust:{...corrected.adjust,brightness:20}}));
+  for (const plate of [null,backgroundBlob]) {
+    const relabelled = await saveChoice(brighter,ui=>{
+      assert.equal(ui.canvas.draws[0].image.url,'data:image/jpeg;base64,'+brighter.base64HQ);
+      ui.type('訂正した型番');
+    },{backgroundBlob:plate});
+    assert.equal(relabelled.adjust.brightness,20);
+    assert.equal(relabelled.base64,brighter.base64);
+    assert.equal(relabelled.base64HQ,brighter.base64HQ);
+    assert.equal(relabelled.textOverlay.text,'訂正した型番');
+    assert.equal(original(relabelled).base64HQ,photo.base64HQ);
+    assert.equal(original(relabelled).prepOriginal,undefined);
+    const noText=await saveChoice(relabelled,ui=>ui.text.click(),{backgroundBlob:plate});
+    assert.equal(noText.adjust.brightness,20);
+    assert.equal(payload({photos:[noText]}).photos[0].base64,brighter.base64HQ);
+    assert.equal(original(noText).base64HQ,photo.base64HQ);
+  }
   const positioned = await saveChoice(colour,ui=>{
     for (const [type,x] of [['pointerdown',24],['pointermove',58],['pointerup',58]]) {
       ui.canvas.handlers[type]({type,clientX:x,clientY:30,pointerId:1,button:0,preventDefault(){}});
