@@ -197,6 +197,8 @@ const mark='持ち手に擦り傷があります。';
 const detail='内側に目立つ汚れはありません。';
 const observed={item:'トートバッグ',condition:mark+'\n'+detail,mercari_condition:'やや傷や汚れあり'};
 assert.equal(v.apply(observed,{},'other').condition,'持ち手に擦り傷がありますが、'+detail);
+const separatePair='左の椅子は背もたれに傷があります。右の椅子の座面には目立つ汚れはありません。';
+assert.equal(v.apply({...observed,item:'チェア',condition:separatePair},{},'other').condition,separatePair);
 const newEvidence={condition:other+'使用に問題ありません。'};
 const noCanned={...observed,condition:mark};
 assert.equal(v.apply(noCanned,newEvidence,'other').condition,'持ち手に擦り傷がありますが、それ以外に目立った傷や汚れはなく、まだまだ十分にご使用いただけるお品です。');

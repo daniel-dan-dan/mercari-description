@@ -447,13 +447,91 @@ function polishAppealText_(value) {
     .replace(/\r\n?/g, '\n')
     .replace(APPEAL_ASCII_SENTENCE_BOUNDARY_PATTERN, '。')
     .trim();
-  if (!text) return '';
+  if (!text || /^---[。.]?$/.test(text)) return '';
 
   return text.split(/\n/).map(line => {
     const marker = /^[ \t]*[・●•]/.test(line) ? '・' : '';
     const body = line.replace(/^[ \t]*[・●•]\s*/, '');
     return marker + splitAppealSentences_(body).map(polishAppealSentence_).filter(Boolean).join('');
   }).join('\n').trim();
+}
+
+// Only the generated introduction passes through here, after the checks for
+// evidence and unavailable accessories. Never edit the description textarea,
+// photo notes, condition, measurements, or the seller's voice input.
+const INTRO_VERBS = {
+  'する':'できます', '楽しむ':'楽しめます', '持ち運ぶ':'持ち運べます',
+  '使う':'使えます', '選ぶ':'選べます', '変える':'変えられます',
+  '折りたたむ':'折りたためます', '折り畳む':'折り畳めます',
+  '取り外す':'取り外せます', '外す':'外せます', '取り付ける':'取り付けられます',
+  '収める':'収められます', '重ねる':'重ねられます', '着る':'着られます',
+  '羽織る':'羽織れます', '合わせる':'合わせられます', '取り出す':'取り出せます',
+  'しまう':'しまえます', 'たたむ':'たためます', '畳む':'畳めます',
+  '開ける':'開けられます', '広げる':'広げられます', '使い分ける':'使い分けられます',
+};
+const INTRO_VERB_END = new RegExp('(' + Object.keys(INTRO_VERBS).join('|') +
+  ')ことが(?:できます|可能です|可能となって(?:います|おります))(?=。?$)');
+const INTRO_SPEC_END = {
+  '付き':'付きです','つき':'つきです','対応':'対応です',
+  '選べる':'選べます','取り外せる':'取り外せます','調節できる':'調節できます',
+  '折りたためる':'折りたためます','使える':'使えます','変えられる':'変えられます',
+  '付いている':'付いています','を備えた':'を備えています','を採用した':'を採用しています',
+};
+const INTRO_SPEC_PATTERN = new RegExp('(' + Object.keys(INTRO_SPEC_END).join('|') +
+  ')仕様(?:となって(?:います|おります)|です)(?=。?$)');
+// Match whole sentences only. An actual use case, condition or restriction
+// elsewhere in a sentence always takes precedence over trimming boilerplate.
+const INTRO_BOILERPLATE = [
+  /^(?:商品(?:の(?:紹介|説明|特徴))?[：:]?|(?:こちらの)?商品の(?:特徴|詳細)は以下の通りです)$/,
+  /^(?:ご覧いただきありがとうございます[✨！!]*|よろしくお願い(?:し|いたし)ます|(?:ぜひ|是非)(?:この機会に)?ご検討ください)$/,
+  /^(?:(?:大変)?人気の(?:商品|アイテム)(?:のため|ですので)、?気になる方はお早めに|(?:使い勝手|着回し力)(?:は|が|も)?抜群(?:です)?)$/,
+  /^(?:普段使いから(?:お出かけ|特別な日)まで、?)?(?:さまざまな|様々な|幅広い|いろいろな)(?:シーン|場面|用途)(?:で|に)(?:も)?(?:幅広く)?(?:活躍(?:してくれ|し)ます|お使いいただけます|活躍する(?:一品|お品|アイテム)です)$/,
+];
+
+function sellerIntroSentence_(sentence) {
+  const text = sentence.trim().replace(/^[・●•]\s*/, '');
+  if (!text || /^---[。.]?$/.test(text) || INTRO_BOILERPLATE.some(pattern => pattern.test(text.replace(/[。！!]$/, '')))) return '';
+  // Replace only complete, affirmative endings. A condition, limitation,
+  // quoted description or qualified claim must not become a promise.
+  if (/[「」『』]|(?:別売|別途|のみ|必要|不具合|故障|欠品|未確認|不可|要交換|注意|破損|保証|場合|限り|できません|かもしれません|とすることが)/.test(text)) return text;
+  if (/^(?:私|私自身|当方)(?:は|が|も)、?[^。！？]{1,50}(?:愛用|使用|着用|購入|重宝)(?:していました|しておりました|しました|しています|しております)[。！]?$/.test(text)
+      && !/傷|シミ|破れ|汚れ|不良|修理|補修|交換|欠け|劣化/.test(text)) return '';
+  return text
+    .replace(INTRO_VERB_END, (_, verb) => INTRO_VERBS[verb])
+    .replace(INTRO_SPEC_PATTERN, (_, ending) => INTRO_SPEC_END[ending])
+    .replace(/([はもをでに])(調整|調節|収納|開閉|着脱|交換|選択)が?可能(?:です|となって(?:います|おります))(?=。?$)/, '$1$2できます')
+    .replace(/([はもをでに])(?:取り外し|取外し)が?可能(?:です|となって(?:います|おります))(?=。?$)/, '$1取り外せます')
+    .replace(/(付いて|ついて|入って|備えて|付けて|分かれて|並んで|施されて|使われて)おります(?=。?$)/, '$1います')
+    .replace(/(デザイン|タイプ|サイズ|仕様|セット|作り|仕上がり|特徴|ポイント|魅力|モデル|カラー)となって(?:おります|います)(?=。?$)/, '$1です')
+    .replace(/(^|、)((?:(?:前に曲げる|前に曲げた)ときの|足の前側の|前足部の)?(?:硬さ|固さ|幅)の目安)(?:となる|を表す|を示す)(フレックス|ラスト幅)(は[0-9０-９.．]+(?:mm|ミリ|㎜)?です。?)$/, '$1$3（$2）$4')
+    .replace(/との重ね着に合わせやすく、([^、。]{2,20})にも取り入れやすい(?:デザイン|一着)です(?=。?$)/, 'と重ねると、$1にもよく合います');
+}
+
+function sellerIntroText_(value, seen = new Set()) {
+  const result = [];
+  for (const line of String(value || '').split('\n')) {
+    if (!line.trim()) {
+      if (result.length && result.at(-1)) result.push('');
+      continue;
+    }
+    const bullet = /^\s*[・●•]/.test(line) ? '・' : '';
+    const parts = [];
+    for (const sentence of splitAppealSentences_(line)) {
+      let text = sellerIntroSentence_(sentence);
+      if (!text) continue;
+      if (!seen.size) text = text.replace(/^(?:また|さらに|加えて|そして)、/, '');
+      // Keep decimal points, units, signs and qualifications. Do not match
+      // merely similar descriptions of different sides or different items.
+      const key = text.replace(/[。！!]$/, '').replace(/(ので|ため|ときは|には)、/g, '$1').replace(/[ \t]+/g, ' ').trim();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      parts.push(text);
+    }
+    // Give long, unbroken paragraphs a breathing space on small screens.
+    // Keep a bullet and its continuation together, and never split a clause.
+    if (parts.length) result.push(bullet + parts.join(!bullet && parts.join('').length > 60 ? '\n' : ''));
+  }
+  return result.join('\n').trim();
 }
 
 function sanitizeAiTagSize_(value) {
@@ -2895,7 +2973,7 @@ function updateGenerateButton() {
 }
 
 // ----- AIコール -----
-const SYSTEM_PROMPT = `あなたはメルカリ出品のプロです。
+const SYSTEM_PROMPT = `メルカリで実物を手元に置いて、購入を考えている方に丁寧に紹介する出品者として書いてください。
 アップロードされた商品の写真を分析し、以下の情報をJSON形式で返してください。
 
 抽出する情報:
@@ -2916,17 +2994,15 @@ const SYSTEM_PROMPT = `あなたはメルカリ出品のプロです。
    - 暗い色や照明の色かぶりは慎重に扱い、複数枚の写真を比較する
    - 黒・紺などを区別できない場合は断定せず "---" とする。訴求文・商品名でも色を推測しない
 5. material — 素材（タグから読み取る。表地/裏地がある場合は分ける。読み取れなければ "---"）
-6. condition — 状態。ダメージがなければ "目立った傷や汚れのない美品です。詳細は写真をご確認ください"。ダメージがあれば具体的に記載
-7. appeal — 商品の特徴・訴求ポイントを、本人の類似商品の段落または箇条書きの形で書く。以下を自然に含める:
-   - デザイン、素材、機能、用途など商品の特徴
-   - 季節感は衣類の場合のみ、現在の販売時期に合う言葉を使う
-   - 衣類は着用場面、アパレル以外は用途や使い方
+6. condition — 状態。実物で確認できた目立つ傷や汚れ、故障や欠品を率直に。外観から美品や動作を決めつけない。
+7. appeal — 実物のどこに目が留まるかを一つ選ぶ。服ならその形や柄をどう着こなすか、小物なら合わせ方や使う場面へつなげる。
+   - 季節に触れるのはその服に合う場合だけ。季節の挨拶は不要
    - 個体のタグの素材・混率・サイズを優先。裏地・中綿・装飾の素材を表地の特徴にせず、色違い・別サイズの情報を混ぜない。実物の着心地や肌触りは写真で断定しない
-   - ウール・カシミヤ・リネン・シルク・コーデュロイ・綿100％などアピールできる素材であれば、その質感や着心地にも触れる。素材の訴求力はアイテムや文脈で判断すること（例：綿100％はトレンチコートでは高品質の証として積極的に触れる）。ポリエステルが主体など訴求力の低い素材は触れなくてよい
+   - 素材はタグで確認でき、編み地や風合いの見え方を伝えるのに役立つときだけ。混率から品質・保温性・肌触りを推測しない
    - ただし「ぜひ」「いかがでしょうか」「手放せない」「激レア」「一着」のような過剰なセールストーク・定型文は使わない
-   - 「なかなか出回らない」は商品・モデルの希少性に使う場合のみ。雰囲気・質感など抽象的なものにかけない
+   - 人気や希少性をうたったり、購入を急かしたりしない
    - ブランド名・アイテム名は含めない（直後の【商品名】欄に記載されるため）
-   - 衣類がトレンチコートで、ライナー（取り外し可能な裏地）が付いている場合は必ず触れる（着回しの幅が広がる重要な訴求ポイントのため）
+   - トレンチコートのライナーが実際に付いていれば触れる。取り外し可否は実物で確認できた場合のみ
 8. mercari_condition — 商品の状態（メルカリUI用）。以下の6択から1つ選ぶ: "新品、未使用" / "未使用に近い" / "目立った傷や汚れなし" / "やや傷や汚れあり" / "傷や汚れあり" / "全体的に状態が悪い"
 9. mercari_category_key — メルカリ詳細カテゴリ。写真・タグ・商品種別から次の候補のキーを1つ選ぶ。性別やアイテムが判断できない場合は "unknown" を選ぶ。
    候補:
@@ -2954,7 +3030,7 @@ const NON_APPAREL_SYSTEM_PROMPT = `メルカリ「その他（アパレル以外
 - 固定欄がある場合だけ tag_size と appeal は "---"、mercari_category_key — 必ず "unknown"。
 - title_keywords は型番・電圧・容量・数量・付属品等の確認できた特徴を1語12文字目安で2〜5個。ブランド・品名・型番や他の候補と重複させず季節・服装語を除く。正式な型番は変えない。
 - condition は目立つ傷・破損・汚れや確認できた欠品の箇所と程度。写真だけで動作確認済みとは書かない。mercari_condition は全写真で評価する。
-- 紹介は実物の特徴、使う場面、買い手の利点を合わせて自然な2〜3文を目安に。根拠が乏しければ短く。家具は「カーブした脚」など普段使う表現で、造語を検索語にしない。運動器具・家電・工具は使い方に加え、日常のどんなときに役立つかまで書く。専門用語は意味を一度だけ平易に説明し、効果や適性は推測しない。
+- 紹介は家具なら「カーブした脚」など普段使う言葉で。造語を検索語にしない。運動器具・家電・工具は日常のどんなときに何ができるかを伝え、効果や適性は推測しない。
 - 機能・仕様は同型番の資料、型番がない場合はメーカーと固有商品名が一致する公式資料の共通情報だけ。バーバリーのチェック柄は商品名・紹介文とも「ノバチェック」と表記。無地や明確に異なる柄には使わない。過去出品例からは語順・語尾・改行等の文体だけを参考にし、別商品の事実・評価・挨拶・割引等は流用しない。
 - 購入者向けの文には分析過程や出品者への指示を入れない。読み取り上の注意はphoto_checksにのみ記録。`;
 
@@ -2966,12 +3042,12 @@ function buildPastListingStylePrompt(stylePrompt) {
 function buildAppealWritingRules_(productGender = getSelectedProductGender()) {
   const nonApparel = isNonApparelProductAudience(productGender);
   return `購入者向け紹介文の書き方:
-- 類似する本人の例を優先し、最初に何を伝えるか、見た目から機能・用途へつなぐ順序、具体性、文の長さと語尾を合わせる。タイトルは語順と強調の置き方を参考にする。
-- 写真で確認した特徴と、具体的な着こなしや使う場面をつなぎ、選ぶ理由を伝える。専門用語は意味を一度だけ簡潔に添え、根拠のない性能や適性を加えない。
-- 自然な段落は段落のまま、並列の仕様を並べる例なら「・」で箇条書きにする。参考例がない場合は読みやすい短い段落にする。確認できることが少なければ短くまとめる。
-- 状態は今回の傷や使用感の箇所と程度を具体的に書く。例の商品名・数字・状態・付属品、希少性や美品等の評価を今回の商品に移さない。例の挨拶・割引・購入元等の定型文は追加しない。
-- ${nonApparel ? 'research.featuresの各textにもこの書き方を適用し、段落なら文章、列挙なら各textの先頭に「・」を使う。特徴・使い方は同一型番の出典に基づく。写真だけで動作を推定しない。' : '素材や仕様、付属品は今回のタグ・写真・入力で確認した範囲で書く。'}
-- 文意に応じて読点を置き、購入者に向けて自然な日本語で書く。`;
+- お店の広告や鑑定書ではなく、目の前の一人にこの品のどこがいいかを話すつもりで。丁寧な「です・ます」調で、普段の言葉を使う。本人に近い例の語り口を参考にする。タイトルは語順と強調の置き方を参考にする。
+- ${nonApparel ? '見た目と調べた機能を一続きの紹介として読む。写真ではその品ならではの形を、資料ではそれがどう役立つかを、別々に同じことを言わずに伝える。' : '見える特徴と着こなしをひと続きに。色や素材の一覧は後の欄に任せ、何と合わせるとどこが引き立つかを一つ具体的に伝える。'}
+- 一文に一つ。短い文と少し長い文を組み合わせる。自然な段落は段落のまま、独立した特徴を並べるときだけ「・」で区切る。一つの文に接続詞、形容詞や「〜で、〜で」を重ねない。
+- 先に目に留まるところを伝え、続く文はその部分を受けて使う場面が浮かぶように。「こちらの商品は」「本製品は」を繰り返さない。最初と最後が同じ意味なら、具体的な方を残す。
+- 読み上げて「〜を備えた仕様となっております」「〜を演出します」など硬い表現を短い動詞に。「特徴です」「魅力です」「おすすめです」を決まり文句にせず、最後まで読んで新しい情報のない一文は省く。専門用語は必要なときだけ短く説明。
+- 例の商品名・数字・状態・付属品や評価を移さない。自分で着た感想、購入理由、使用歴を創作しない。挨拶・見出し・割引・購入元は別欄。情報が少なければ一文でよい。`;
 }
 
 const AUTO_TITLE_RULE = '商品名用のitem・title_keywordsは品名・型番と、確認できた魅力を優先。「肘掛けなし」「箱なし」「傷あり」「動作未確認」等、ないものやマイナス点はタイトル候補に入れない。欠品・故障・目立つ傷等の重要な事実は必ずconditionや付属品の情報に残す。状態を良く言い換えない。';
@@ -2988,7 +3064,8 @@ function buildDescriptionSystemPrompt(
   productGender = getSelectedProductGender(),
 ) {
   if (isNonApparelProductAudience(productGender)) {
-    return NON_APPAREL_SYSTEM_PROMPT + '\n' + LISTING_EVIDENCE_RULE + '\n- ' + AUTO_TITLE_RULE + buildPastListingStylePrompt(stylePrompt);
+    return NON_APPAREL_SYSTEM_PROMPT + '\n' + LISTING_EVIDENCE_RULE + '\n- ' + AUTO_TITLE_RULE
+      + buildPastListingStylePrompt(stylePrompt) + '\n' + buildAppealWritingRules_(productGender);
   }
   const audiencePrompt = buildProductAudiencePrompt_(productGender);
   const basePrompt = SYSTEM_PROMPT.replace('@@CATEGORY_CHOICES@@', () => formatMercariCategoryPrompt(productGender));
@@ -5638,9 +5715,9 @@ function buyerGuide_(data, research, review, intro, appeal) {
       !/硬さ|固さ|硬め|硬い|柔らか|やわらか|しなり|曲げやす|曲がりやす|曲げたとき/.test(all);
     const last = /(?:ラスト(?:幅)?|\blast(?: width)?)\s*[:はが]?\s*\d+(?:\.\d+)?\s*(?:mm|ミリ)/i.test(specs) &&
       !/足幅|足の幅|足の前|前足部|幅広|幅の目安|幅を選|幅を比べ/.test(all);
-    if (flex && last) return '硬さを比べるときはフレックス、足の前側の幅を比べるときはラスト幅が目安です。';
-    if (flex) return 'フレックスはブーツの硬さを比べるときの目安になります。';
-    if (last) return 'ラスト幅は足の前側の幅を比べるときの目安になります。';
+    if (flex && last) return 'フレックスはブーツの硬さ、ラスト幅は足の前側の幅の目安です。';
+    if (flex) return 'フレックスはブーツの硬さの目安です。';
+    if (last) return 'ラスト幅は足の前側の幅の目安です。';
   }
   // A concrete use case only when supported by the same product's instructions.
   // A separate note on grip condition is not proof of normal operation.
@@ -5652,8 +5729,8 @@ function buyerGuide_(data, research, review, intro, appeal) {
       usageCaution_(data,review,all)) return '';
   // Shifting weight 「〜ながら」 describes the movement, not a use case.
   return /自宅|室内|屋内|おうち|家の中/.test(specs)
-    ? '雨の日も、家事の合間に少し体を動かしたい方におすすめです。'
-    : 'まとまった時間が取れない日も、ちょっとした合間に体を動かしたい方におすすめです。';
+    ? '雨の日や、家事の合間に少し体を動かしたいときにも便利です。'
+    : 'ちょっとした合間に体を動かしたいときにも便利です。';
 }
 
 // When a label lookup left the photo paragraph blank, only recover a detail
@@ -5686,29 +5763,31 @@ function otherOpening_(data, research, review) {
   const cleanLine=line=>line.split(/(?<=[。！？])/).map(s=>s.trim()).filter(s=>{
     if (!hasOperationProblem_(s) && !hasLimitedOperation_(s) && !/故障|修理|傷|欠品|破損|注意|必要|ません|できない|不可/.test(s)) {
       if (/(?:動作|作動|稼働)(?:は|も|が)?(?:良好|正常|快調|バッチリ|問題(?:なし|ありません))|(?:完動品|動作品)(?:です|で[、す]|の|[。！]|$)|(?:すぐに?|届いてすぐ)(?:お)?(?:使い|使え|使って|使用|利用|利用いただけ)/.test(s)) return false;
-      if (powerRisk && /(?:できます|可能です|使えます|使え[るて]|お使い|いただけます|楽しめます|に最適|にぴったり|に便利|おすすめ|活躍|電池持ち|長持ち|長時間|問題なく|安心して)/.test(s)) return false;
+      if (powerRisk && /(?:できます|できる仕様|可能です|可能となって|使えます|使え[るて]|お使い|いただけます|楽しめます|に最適|にぴったり|に便利|おすすめ|活躍|電池持ち|長持ち|長時間|問題なく|安心して)/.test(s)) return false;
     }
     if (caution && /方に(?:も)?おすすめです[。！]?$/.test(s) && !/注意|不具合|故障|傷|欠品|破損|修理/.test(s)) return false;
     // Preserve useful design details and warnings. Drop decorative filler only.
     if (practical && /(?:配色|カラー|色合い|コントラスト|デザイン|フレーム|ボディ|色使い|色味).{0,28}(?:アクセント|彩り)(?:になります|を添えます|です|にぴったりです)[。！]?$/.test(s) &&
         !/傷|汚れ|破れ|欠け|不具合|割れ|故障/.test(s)) return false;
     const key=accessoryKey_(s).replace(/[。！？]+$/,'');
-    if (!key || seen.has(key) || /^(?:動作未確認|付属品なし|動作確認は不要)(?:です)?[。！]?$/.test(s)) return false;
+    if (!key || /^(?:動作未確認|付属品なし|動作確認は不要)(?:です)?[。！]?$/.test(s)) return false;
     // Research describes this model, not the contents or tests of this unit.
     if (blocked.some(name=>key.includes(name)) ||
         (bodyOnly && /(?:リモコン|ケーブル|充電器|ケース|取扱説明書|アダプタ[ー]?)(?:付き|付|が付属|を同梱|がセット)/.test(s)) ||
         /(?:通電|動作|作動)(?:を)?確認(?:済|しました)|正常に(?:作動|動作)します|付属品は(?:全て|すべて)揃/.test(s) ||
         /^(?:・\s*)?(?:詳し(?:く|い操作方法)は|洗濯方法は)?(?:メーカーの?)?取扱説明書(?:に記載されています|をご(?:覧|確認)ください)[。！]?$/.test(s)) return false;
-    seen.add(key);
     return true;
   }).join('');
-  const clean=value=>buyerFacingCopy_(value).split('\n').map(cleanLine).filter(Boolean).join('\n');
+  const clean=value=>sellerIntroText_(buyerFacingCopy_(value).split('\n').map(cleanLine).filter(Boolean).join('\n'), seen);
   const furniture=/チェア|椅子|スツール|テーブル|ソファ|家具/.test(data.item);
   const visual=clean(furniture ? furnitureCopy_(String(data.visual_intro || '')) : data.visual_intro);
   const appeal=research.features.map(x=>clean(x.text)).filter(Boolean).join('\n');
   const intro=visual || clean(bootDetail_(data,review,appeal));
   const guide=buyerGuide_(data,research,review,intro,appeal);
-  return ['ご覧いただきありがとうございます✨',intro,[appeal,guide].filter(Boolean).join('\n')].filter(Boolean).join('\n\n');
+  const details=[appeal,guide].filter(Boolean).join('\n');
+  const flow=intro.length + details.length <= 80 && !/[\n・]/.test(intro + details);
+  const paragraph=[intro,details].filter(Boolean).join(flow ? '\n' : '\n\n');
+  return ['ご覧いただきありがとうございます✨',paragraph].filter(Boolean).join('\n\n');
 }
 
 // Spend any remaining space on the introduction. Do not truncate inspection
@@ -5952,9 +6031,9 @@ function buildDescription(
   const color = buyerFacingCopy_(aiData.color) || '---';
   const material = buyerFacingCopy_(aiData.material) || '---';
   const condition = buyerFacingCopy_(aiData.condition) || '状態は写真をご確認ください。';
-  const appeal = polishAppealText_(String(aiData.appeal || '').split(/\n\s*\n/).map(buyerFacingCopy_).filter(Boolean).join('\n\n'));
   const nonApparel = isNonApparelProductAudience(productGender);
   if (nonApparel) return buildOtherDescription_(aiData, productName, measurementText);
+  const appeal = sellerIntroText_(polishAppealText_(String(aiData.appeal || '').split(/\n\s*\n/).map(buyerFacingCopy_).filter(Boolean).join('\n\n')));
   const sizeBlock = apparelSizeBlock_(tagSize, measurementText);
   const materialLabel = '素材';
   const closingBlock = `${INSTANT_PURCHASE}

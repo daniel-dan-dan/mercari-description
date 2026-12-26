@@ -156,7 +156,7 @@ console.log(JSON.stringify({
   ok: true,
   punctuationFallback: true,
   sampleStyle: 'paragraph-or-bullets',
-  version: 'v20261226c',
+  version: 'v20261226d',
 }));
 
 const bulletInput = '・素材が特徴です。軽く羽織れます。\n・型番3.5です。';
@@ -168,3 +168,44 @@ assert.equal(hooks.cleanSeasonMarketingSentences('・夏向けです。\n・付�
 const paragraphs = '柄が映えるデザイン。\n\n肩にゆとりがあります。';
 assert.equal(hooks.sanitizeAiDataForSeason({appeal:paragraphs}, 'men').appeal, paragraphs);
 assert.ok(hooks.buildDescription({item:'上着', appeal:paragraphs}, '', '', 'men').includes(paragraphs));
+
+for (const audience of ['men','women','other']) {
+  const rule=hooks.buildDescriptionSystemPrompt('',audience);
+  assert.match(rule,/目の前の一人/);
+  assert.match(rule,/使用歴を創作しない/);
+  assert.match(rule,/新しい情報のない一文は省く/);
+  assert.doesNotMatch(rule,/高品質の証|着心地にも触れる|目立った傷や汚れのない美品です/);
+}
+const intro = appeal => hooks.buildDescription({item:'ジャケット',appeal},'','','men')
+  .split('ご覧いただきありがとうございます✨')[1].split('【商品名】')[0].trim();
+for (const [text, expected] of [
+  ['---',''], ['---。',''],
+  ['襟元にボタンが付いております。','襟元にボタンが付いています。'],
+  ['前は上下から開けることができます。','前は上下から開けられます。'],
+  ['裏地を取り外すことが可能となっております。','裏地を取り外せます。'],
+  ['前を開けて羽織ることができます。','前を開けて羽織れます。'],
+  ['袖口は2段階で調節が可能です。','袖口は2段階で調節できます。'],
+  ['フードは取り外しが可能となっております。','フードは取り外せます。'],
+  ['フードの取り外しが可能です。','フードの取り外しが可能です。'],
+  ['袖口の調節が可能です。','袖口の調節が可能です。'],
+  ['着丈を比較の目安とすることができます。','着丈を比較の目安とすることができます。'],
+  ['フードは専用ボタンが必要な場合のみ取り外し可能です。','フードは専用ボタンが必要な場合のみ取り外し可能です。'],
+  ['長さを調節できる仕様となっております。','長さを調節できます。'],
+  ['内側にポケットを備えた仕様です。','内側にポケットを備えています。'],
+  ['ご覧いただきありがとうございます✨\nまた、フードは取り外せます。ぜひご検討ください。','フードは取り外せます。'],
+  ['・肩ひもの長さを調節することが可能です。\n・肩ひもの長さを調節できます。','・肩ひもの長さを調節できます。'],
+  ['私はよく愛用していました。襟を立てても着られます。幅広いシーンで活躍します。','襟を立てても着られます。'],
+  ['条件を満たす場合のみ、交換することができます。','条件を満たす場合のみ、交換することができます。'],
+  ['付属のボタンは別売品と交換することができます。','付属のボタンは別売品と交換することができます。'],
+  ['袖は外すことができません。外側に破れがあります。','袖は外すことができません。外側に破れがあります。'],
+  ['右は1.5cmです。左は15cmです。','右は1.5cmです。左は15cmです。'],
+  ['「取り外すことができます」と記載されています。','「取り外すことができます」と記載されています。'],
+]) {
+  assert.equal(intro(text),expected,text);
+  assert.equal(intro(expected),expected,'stable: '+text);
+}
+const longA='前を閉じるとボタンが隠れて、襟元まですっきりと見えるデザインです。';
+const longB='袖をひと折りすると、裏地のストライプが手元から少しのぞきます。';
+assert.equal(intro(longA+longB),longA+'\n'+longB);
+assert.equal(intro('・'+longA+longB),'・'+longA+longB);
+console.log('PASS seller voice, natural endings, dimensions, paragraph breaks and disclosure protection');

@@ -195,3 +195,22 @@ for (const operation of ['電源は入るが吸い込みません。','電源が
 assert.match(render('カメラ',{photo_notes:['動作未確認のラベル']}).copy,/動作未確認です。/);
 assert.match(render('掃除機',{}, {condition:'バッテリーの劣化はありません。'}).copy,/動作確認済です。/);
 console.log('PASS appliance vs. accessories and contradictory usage claims');
+
+// Walk through both the photo introduction and verified model lookup.
+const natural=render('照明器具',{
+  visual_intro:'支柱の高さを調節することができます。様々なシーンで活躍します。',
+  research:withFeatures('支柱の高さを調節できます。','光の向きを変えることが可能です。')
+});
+assert.equal(natural.copy.match(/支柱の高さ/g)?.length,1);
+assert.match(natural.copy,/支柱の高さを調節できます。\n光の向きを変えられます。/);
+assert.doesNotMatch(natural.copy,/様々なシーン|ことが可能/);
+assert.match(render('照明器具',{visual_intro:'外側は白です。',research:withFeatures(
+  '電球は別売です。指定の電球のみ使用することができます。')}).copy,/別売です。指定の電球のみ使用することができます。/);
+const noGuarantee=render('扇風機',{visual_intro:'風量を変更することが可能となっております。側面にスイッチが付いています。'},{operation:'通電のみ確認しました。'});
+assert.doesNotMatch(noGuarantee.copy,/風量を変更|動作確認済/);
+assert.match(noGuarantee.copy,/側面にスイッチ|通電のみ/);
+const measure=render('スキー靴',{research:withFeatures('前に曲げたときの硬さの目安となるフレックスは85です。')});
+assert.match(measure.copy,/フレックス（前に曲げたときの硬さの目安）は85です。/);
+assert.equal(measure.copy.match(/目安/g)?.length,1);
+assert.match(render('照明器具',{research:withFeatures('長さは1.5mです。','長さは15mです。')}).copy,/1\.5m[\s\S]*15m/);
+console.log('PASS buyer copy shared across visual and sourced text without losing constraints');

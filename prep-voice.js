@@ -310,6 +310,10 @@
     if (!seller.condition) {
       const sentences = facts.split(/[。\n]/).map(s=>s.trim()).filter(Boolean);
       const [mark, detail] = sentences;
+      // Separate items have separate observations. Connecting them with が
+      // can make a positive note sound as if it describes the damaged one.
+      if (sentences.length===2 && /^(?:右|左)側?の/.test(mark) && /^(?:右|左)側?の/.test(detail)
+          && mark[0]!==detail[0]) return raw;
       if (sentences.length===2 && /(?:傷|キズ|シミ|汚れ|色あせ|擦れ|スレ|傷み|剥がれ)(?:が|は)?あります$/.test(mark) &&
           !/^(?:それ以外|その他|ほか|他|全体)/.test(detail) && goodPart.test(detail)) {
         return mark + 'が、' + end(detail);
