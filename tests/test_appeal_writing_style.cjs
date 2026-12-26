@@ -156,7 +156,7 @@ console.log(JSON.stringify({
   ok: true,
   punctuationFallback: true,
   sampleStyle: 'paragraph-or-bullets',
-  version: 'v20261226d',
+  version: 'v20261226e',
 }));
 
 const bulletInput = '・素材が特徴です。軽く羽織れます。\n・型番3.5です。';
@@ -209,3 +209,36 @@ const longB='袖をひと折りすると、裏地のストライプが手元か�
 assert.equal(intro(longA+longB),longA+'\n'+longB);
 assert.equal(intro('・'+longA+longB),'・'+longA+longB);
 console.log('PASS seller voice, natural endings, dimensions, paragraph breaks and disclosure protection');
+
+// Regression cases for generated introductions. No edit to a seller's own text.
+for (const unbroken of [
+  'フードをしまうためのポケットが襟元に付いています。',
+  '小さく折りたためるデザインで家の中でも場所を取りません。',
+  'すっきりとした見た目ながらも内側に大きなポケットが付いています。',
+  '昔ながらのデザインで落ち着いた印象の一着です。',
+  'または白いシャツに合わせると襟の柄がよく映えます。',
+  '裏地の柄が見えるのですが表側は無地になっています。',
+  'フードは別売のパーツを使用することで取り付けることができます。',
+  '「袖を折り返すと内側のラインが見えるのが特徴です」と記載されています。',
+  '革靴と合わせて、雨の日も足がぬれないようにしたい方におすすめです。',
+  '右側は幅1.5cmです。左側は幅15cmです。',
+]) assert.equal(intro(unbroken),unbroken);
+for (const [source, wanted] of [
+  ['使わないときは小さく折りたためるので旅行にも便利です。','使わないときは小さく折りたためるので、旅行にも便利です。'],
+  ['こちらの商品は、袖を折り返すと裏地の柄がのぞくのが特徴です。','袖を折り返すと、裏地の柄がのぞきます。'],
+  ['中にシャツを着ることができるので肌寒い日の重ね着にも使えます。','中にシャツを着られるので、肌寒い日の重ね着にも使えます。'],
+  ['ベルトで長さの調節をすることができます。','ベルトで長さを調節できます。'],
+  ['本製品は、ファスナーを開けることで内側の柄が見えます。','ファスナーを開けると、内側の柄が見えます。'],
+  ['大きめのポケットが付いているのが特徴です。スマホも収納することが可能です。','大きめのポケットが付いています。スマホも収納できます。'],
+  ['黒のパンツと合わせて、上品な装いにまとめたい方にもおすすめです。','黒のパンツと合わせると、装いが上品な印象にまとまります。'],
+  ['シャツの上からでも羽織れます。普段使いにおすすめの一枚です。ぜひご検討くださいませ。','シャツの上からでも羽織れます。'],
+  ['小さく折りたためます。さらに、コンパクトに折りたたむことができます。','小さく折りたためます。'],
+  ['内側にポケットが付いています。また、内側にポケットが付いています。','内側にポケットが付いています。'],
+  ['また,胸元の刺繍がアクセントです。胸元の刺繍がポイントです。','胸元の刺繍がアクセントです。'],
+]) {
+  assert.equal(intro(source),wanted,source);
+  assert.equal(intro(wanted),wanted,'stable: '+source);
+  assert.ok(hooks.buildDescription({item:'トップス',appeal:source},'','','women').includes(wanted),source);
+}
+assert.equal(hooks.cleanSeasonMarketingSentences('夏向けにぴったりな一枚です。', {disallowedPatterns:[/夏向け/g]}), '');
+console.log('PASS intact words, actual use, concise details and stable seller introductions');

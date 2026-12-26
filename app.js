@@ -403,12 +403,15 @@ function cleanSeasonMarketingSentences(value, rule = getSeasonMarketingRule()) {
         : cleaned;
     })
     .filter(Boolean);
-  return kept.length ? kept.join('') : cleanSeasonMarketingText(text, rule);
+  // A removed seasonal sentence must not come back missing its subject
+  // ("にぴったりな一枚です"). This filter is for the generated pitch only.
+  return kept.join('');
 }
 
-const APPEAL_LEADING_CONNECTIVE_PATTERN = /^(その一方で|そのため|そのうえ|さらに|加えて|一方で|そして|ただし|特に|例えば|また(?!ぎ|ぐ|が|い|た(?:び|く|き|か|け|こ|っ|た))|なお(?!す|し|せ|そ|っ|り|る|れ|ろ))(?![、，,])/;
-const APPEAL_LEADING_ASCII_COMMA_PATTERN = /^((?:その一方で|そのため|そのうえ|さらに|加えて|一方で|そして|ただし|特に|例えば|また(?!ぎ|ぐ|が|い|た(?:び|く|き|か|け|こ|っ|た))|なお(?!す|し|せ|そ|っ|り|る|れ|ろ)))[，,]/;
-const APPEAL_SUBORDINATE_CLAUSE_PATTERN = /^([^、。！？!?]{2,30}(?:ため|ので|ながら|つつ))(?![、，,])/;
+const APPEAL_LEADING_CONNECTIVE_PATTERN = /^(その一方で|そのため(?!の|に)|そのうえ|さらに|加えて|一方で|そして|ただし|特に|例えば|また(?!は|も|ぎ|ぐ|が|い|た(?:び|く|き|か|け|こ|っ|た))|なお(?!す|し|せ|そ|っ|り|る|れ|ろ))(?:[，,]|(?![、，,]))/;
+// A missing comma is preferable to splitting words such as 折りたためる,
+// 収納のための, 昔ながらの, 〜ながらも and 〜のですが.
+const APPEAL_SUBORDINATE_CLAUSE_PATTERN = /^([^、。！？!?「」『』]{2,30}(?:(?<!た)ため(?![のにはもでだなるれらまてたいよず])|(?<!も)ので(?![すしはあきも])|(?:ながら|つつ)(?![ものにではみむ])))(?![、，,。！？!?])/;
 const APPEAL_ASCII_SENTENCE_BOUNDARY_PATTERN = /\.(?=\s+(?:その一方で|そのため|そのうえ|また|さらに|加えて|一方で|そして|なお|ただし|特に|例えば))/g;
 
 function splitAppealSentences_(value) {
@@ -427,9 +430,7 @@ function polishAppealSentence_(value) {
     .trim();
   if (!sentence) return '';
 
-  sentence = sentence
-    .replace(APPEAL_LEADING_ASCII_COMMA_PATTERN, '$1、')
-    .replace(APPEAL_LEADING_CONNECTIVE_PATTERN, '$1、');
+  sentence = sentence.replace(APPEAL_LEADING_CONNECTIVE_PATTERN, '$1、');
   if (!sentence.includes('、') && sentence.length >= 20) {
     sentence = sentence.replace(APPEAL_SUBORDINATE_CLAUSE_PATTERN, '$1、');
   }
@@ -470,41 +471,87 @@ const INTRO_VERBS = {
   '開ける':'開けられます', '広げる':'広げられます', '使い分ける':'使い分けられます',
 };
 const INTRO_VERB_END = new RegExp('(' + Object.keys(INTRO_VERBS).join('|') +
-  ')ことが(?:できます|可能です|可能となって(?:います|おります))(?=。?$)');
+  ')ことが(?:できます|可能です|可能となって(?:います|おります)|できる(?:仕様です|のが特徴です))(?=。?$)');
+const INTRO_REASON = new RegExp('(' + Object.keys(INTRO_VERBS).join('|') +
+  ')ことができる(?=ので、?[^。！？]+[。]?$)');
 const INTRO_SPEC_END = {
   '付き':'付きです','つき':'つきです','対応':'対応です',
   '選べる':'選べます','取り外せる':'取り外せます','調節できる':'調節できます',
   '折りたためる':'折りたためます','使える':'使えます','変えられる':'変えられます',
+  '調整できる':'調整できます','収納できる':'収納できます','持ち運べる':'持ち運べます',
+  '開けられる':'開けられます','外せる':'外せます','取り付けられる':'取り付けられます',
+  '取り出せる':'取り出せます','分かれている':'分かれています',
   '付いている':'付いています','を備えた':'を備えています','を採用した':'を採用しています',
 };
 const INTRO_SPEC_PATTERN = new RegExp('(' + Object.keys(INTRO_SPEC_END).join('|') +
   ')仕様(?:となって(?:います|おります)|です)(?=。?$)');
+const INTRO_POINT_END = {
+  ...Object.fromEntries(Object.entries(INTRO_SPEC_END).filter(([s]) => s.endsWith('る'))),
+  '見える':'見えます','のぞく':'のぞきます','覗く':'覗きます','映える':'映えます',
+  '引き立つ':'引き立ちます','隠れる':'隠れます','現れる':'現れます',
+};
+const INTRO_POINT = new RegExp('(' + Object.keys(INTRO_POINT_END).join('|') +
+  ')(?:の|点|ところ)が(?:特徴|特長|ポイント)です(?=。?$)');
 // Match whole sentences only. An actual use case, condition or restriction
 // elsewhere in a sentence always takes precedence over trimming boilerplate.
 const INTRO_BOILERPLATE = [
   /^(?:商品(?:の(?:紹介|説明|特徴))?[：:]?|(?:こちらの)?商品の(?:特徴|詳細)は以下の通りです)$/,
   /^(?:ご覧いただきありがとうございます[✨！!]*|よろしくお願い(?:し|いたし)ます|(?:ぜひ|是非)(?:この機会に)?ご検討ください)$/,
+  /^(?:こちら(?:の商品|のお品)?は)?(?:普段使い|日常使い|デイリーユース|毎日の暮らし)(?:に|にも)(?:最適|ぴったり|ピッタリ|おすすめ)(?:な|の)(?:一品|お品|アイテム|一枚|一着)です$/,
+  /^(?:ぜひ|是非)?(?:この機会に)?(?:ご検討いただければ幸いです|いかがでしょうか|お見逃しなく|ご検討くださいませ)$/,
   /^(?:(?:大変)?人気の(?:商品|アイテム)(?:のため|ですので)、?気になる方はお早めに|(?:使い勝手|着回し力)(?:は|が|も)?抜群(?:です)?)$/,
   /^(?:普段使いから(?:お出かけ|特別な日)まで、?)?(?:さまざまな|様々な|幅広い|いろいろな)(?:シーン|場面|用途)(?:で|に)(?:も)?(?:幅広く)?(?:活躍(?:してくれ|し)ます|お使いいただけます|活躍する(?:一品|お品|アイテム)です)$/,
 ];
 
+// Keep the actual pairing and the impression. Do not generalize an arbitrary
+// "〜したい" (a wish, e.g. to stay dry) into a promise about performance.
+function describePairing_(text) {
+  const match = text.match(/^([^。！？、\n]{1,32}[とに])合わせて、(落ち着いた|統一感のある|明るい|やわらかな|温かみのある|ナチュラルな|クラシックな|すっきりした|上品な|カジュアルな)(?:雰囲気の|印象の)?(食卓まわり|食卓|ダイニング|リビング|お部屋|部屋|玄関|空間|装い|着こなし|コーディネート)(?:をつくり|を作り|にまとめ|に揃え|にし)たい方にも?おすすめです。?$/);
+  if (!match) return text;
+  const [, withWhat, tone, subject] = match;
+  const look = /装い|着こなし|コーディネート/.test(subject) ? '印象' : '雰囲気';
+  const result = tone === '統一感のある' ? subject + 'に統一感が出ます。'
+    : subject + 'が' + tone + look + 'にまとまります。';
+  return withWhat + '合わせると、' + result;
+}
+
 function sellerIntroSentence_(sentence) {
   const text = sentence.trim().replace(/^[・●•]\s*/, '');
-  if (!text || /^---[。.]?$/.test(text) || INTRO_BOILERPLATE.some(pattern => pattern.test(text.replace(/[。！!]$/, '')))) return '';
+  if (!text || /^---[。.]?$/.test(text) || INTRO_BOILERPLATE.some(pattern => pattern.test(text.replace(/[。！？!?]$/, '')))) return '';
   // Replace only complete, affirmative endings. A condition, limitation,
   // quoted description or qualified claim must not become a promise.
-  if (/[「」『』]|(?:別売|別途|のみ|必要|不具合|故障|欠品|未確認|不可|要交換|注意|破損|保証|場合|限り|できません|かもしれません|とすることが)/.test(text)) return text;
+  if (/[「」『』]|(?:別売|別途|のみ|必要|不具合|故障|欠品|未確認|不可|要交換|注意|破損|保証|場合|限り|できません|かもしれません|とすることが|できない|非対応|破れ|傷|汚れ|不良|難あり|使えない|できず)/.test(text)) return text;
   if (/^(?:私|私自身|当方)(?:は|が|も)、?[^。！？]{1,50}(?:愛用|使用|着用|購入|重宝)(?:していました|しておりました|しました|しています|しております)[。！]?$/.test(text)
       && !/傷|シミ|破れ|汚れ|不良|修理|補修|交換|欠け|劣化/.test(text)) return '';
-  return text
+  return describePairing_(text)
+    .replace(/^(?:こちら(?:のお品|の商品)?|本製品)は[、,，]?(?=[^、,，。]{1,26}(?:には|を開ける(?:と|ことで)|を外すと|を折り返すと|を閉じると))/, '')
+    .replace(/(開ける|閉める|外す|折り返す|立てる|合わせる|重ねる|広げる)と(?=[^、。]{1,30}のが(?:特徴|特長|ポイント)です。?$)/, '$1と、')
+    .replace(/^ゲレンデでの(?:滑走に向けた|スキーに使う)、?(?=女性用モデル|男性用モデル|フレックス)/, 'ゲレンデ向けの')
+    .replace(/^(ゲレンデ向けの)((?:女性用|男性用)モデルで、)?(フレックス(?:指数)?[0-9０-９]+・ラスト幅[0-9０-９.．]+(?:mm|ミリ|㎜))の(?:設計|モデル)です(?=。?$)/,
+      (_, use, audience, spec) => use + (audience || 'モデルで、') + spec + 'です')
+    .replace(/をすることが(?=できます。?$|可能です。?$|可能となって(?:います|おります)。?$|できるので|できる(?:仕様です|のが特徴です)。?$)/, 'が')
+    .replace(INTRO_REASON, (_, verb) => INTRO_VERBS[verb].slice(0,-2) + 'る')
     .replace(INTRO_VERB_END, (_, verb) => INTRO_VERBS[verb])
     .replace(INTRO_SPEC_PATTERN, (_, ending) => INTRO_SPEC_END[ending])
+    .replace(INTRO_POINT, (_, ending) => INTRO_POINT_END[ending])
     .replace(/([はもをでに])(調整|調節|収納|開閉|着脱|交換|選択)が?可能(?:です|となって(?:います|おります))(?=。?$)/, '$1$2できます')
     .replace(/([はもをでに])(?:取り外し|取外し)が?可能(?:です|となって(?:います|おります))(?=。?$)/, '$1取り外せます')
     .replace(/(付いて|ついて|入って|備えて|付けて|分かれて|並んで|施されて|使われて)おります(?=。?$)/, '$1います')
+    .replace(/(ボタンを押す|ファスナーを開ける|ふたを開ける|蓋を開ける|レバーを引く|取り外す|折り返す|裏返す)ことで、?(?=[^、。]{2,46}(?:ます|です) ?。?$)/, '$1と、')
+    .replace(/(長さ|高さ|角度|幅|温度|大きさ)の(調節|調整)ができます(?=。?$)/, '$1を$2できます')
     .replace(/(デザイン|タイプ|サイズ|仕様|セット|作り|仕上がり|特徴|ポイント|魅力|モデル|カラー)となって(?:おります|います)(?=。?$)/, '$1です')
     .replace(/(^|、)((?:(?:前に曲げる|前に曲げた)ときの|足の前側の|前足部の)?(?:硬さ|固さ|幅)の目安)(?:となる|を表す|を示す)(フレックス|ラスト幅)(は[0-9０-９.．]+(?:mm|ミリ|㎜)?です。?)$/, '$1$3（$2）$4')
     .replace(/との重ね着に合わせやすく、([^、。]{2,20})にも取り入れやすい(?:デザイン|一着)です(?=。?$)/, 'と重ねると、$1にもよく合います');
+}
+
+// Equate only a few surface variants in introductions. No fuzzy matching:
+// keep sides, components, sizes, conditions, units, negations and qualifiers.
+function introKey_(text) {
+  return text.replace(/^(?:また|さらに|加えて|そして)、/, '')
+    .replace(/[。！!]$/, '').replace(/(ので|ため|ときは|には)、/g, '$1')
+    .replace(/[ \t]+/g, ' ').trim()
+    .replace(/(?:小さく|コンパクトに)折り(?:たた|畳)めます$/, '小さく折りたためます')
+    .replace(/が(?:ポイント|アクセント)です$/, 'がポイントです');
 }
 
 function sellerIntroText_(value, seen = new Set()) {
@@ -522,7 +569,7 @@ function sellerIntroText_(value, seen = new Set()) {
       if (!seen.size) text = text.replace(/^(?:また|さらに|加えて|そして)、/, '');
       // Keep decimal points, units, signs and qualifications. Do not match
       // merely similar descriptions of different sides or different items.
-      const key = text.replace(/[。！!]$/, '').replace(/(ので|ため|ときは|には)、/g, '$1').replace(/[ \t]+/g, ' ').trim();
+      const key = introKey_(text);
       if (!key || seen.has(key)) continue;
       seen.add(key);
       parts.push(text);
@@ -3042,10 +3089,11 @@ function buildPastListingStylePrompt(stylePrompt) {
 function buildAppealWritingRules_(productGender = getSelectedProductGender()) {
   const nonApparel = isNonApparelProductAudience(productGender);
   return `購入者向け紹介文の書き方:
-- お店の広告や鑑定書ではなく、目の前の一人にこの品のどこがいいかを話すつもりで。丁寧な「です・ます」調で、普段の言葉を使う。本人に近い例の語り口を参考にする。タイトルは語順と強調の置き方を参考にする。
+- 目の前の一人に実物を見せながら話すつもりで、普段の丁寧な「です・ます」調で書く。近い商品の例からは語り口、タイトルは語順と強調の置き方を参考にする。
 - ${nonApparel ? '見た目と調べた機能を一続きの紹介として読む。写真ではその品ならではの形を、資料ではそれがどう役立つかを、別々に同じことを言わずに伝える。' : '見える特徴と着こなしをひと続きに。色や素材の一覧は後の欄に任せ、何と合わせるとどこが引き立つかを一つ具体的に伝える。'}
 - 一文に一つ。短い文と少し長い文を組み合わせる。自然な段落は段落のまま、独立した特徴を並べるときだけ「・」で区切る。一つの文に接続詞、形容詞や「〜で、〜で」を重ねない。
-- 先に目に留まるところを伝え、続く文はその部分を受けて使う場面が浮かぶように。「こちらの商品は」「本製品は」を繰り返さない。最初と最後が同じ意味なら、具体的な方を残す。
+- 商品名は別に載るので、書き出しは実物の見どころから。品名や色の羅列、決まり文句の挨拶は省く。次の文はその部分を受けて使う場面を具体的に。合わせる物や選ぶ理由を伝えたら、改めておすすめしない。
+- 書き終えたら、同じ意味の二文は具体的な方だけにする。語尾が続くときは、商品を主語にした長文を短くし、無理に体言止めを重ねない。推敲の過程は書かない。
 - 読み上げて「〜を備えた仕様となっております」「〜を演出します」など硬い表現を短い動詞に。「特徴です」「魅力です」「おすすめです」を決まり文句にせず、最後まで読んで新しい情報のない一文は省く。専門用語は必要なときだけ短く説明。
 - 例の商品名・数字・状態・付属品や評価を移さない。自分で着た感想、購入理由、使用歴を創作しない。挨拶・見出し・割引・購入元は別欄。情報が少なければ一文でよい。`;
 }
@@ -5688,6 +5736,9 @@ function syncOtherMeasurements_(data, field) {
 // Edit generated prose only. The model name, source records and seller's text stay intact.
 function furnitureCopy_(value) {
   return value
+    .replace(/丸い装飾を配した/g, '丸い飾りのある')
+    .replace(/曲線を描く(前脚|後ろ脚|脚)/g, 'カーブした$1')
+    .replace(/並べて統一感のある雰囲気を楽しめます(?=。?$)/, '並べると統一感が出ます')
     .replace(/(?:縦の|縦に並んだ)飾り棒(?:が並ぶ|を配した|のある|が付いた)背もたれ/g, '縦のラインが美しい背もたれ')
     .replace(/背もたれの(?:縦の)?飾り棒/g, '背もたれの縦の装飾')
     .replace(/(?:緩やかな|ゆるやかな)?曲線脚/g, '緩やかにカーブした脚');
@@ -5763,7 +5814,7 @@ function otherOpening_(data, research, review) {
   const cleanLine=line=>line.split(/(?<=[。！？])/).map(s=>s.trim()).filter(s=>{
     if (!hasOperationProblem_(s) && !hasLimitedOperation_(s) && !/故障|修理|傷|欠品|破損|注意|必要|ません|できない|不可/.test(s)) {
       if (/(?:動作|作動|稼働)(?:は|も|が)?(?:良好|正常|快調|バッチリ|問題(?:なし|ありません))|(?:完動品|動作品)(?:です|で[、す]|の|[。！]|$)|(?:すぐに?|届いてすぐ)(?:お)?(?:使い|使え|使って|使用|利用|利用いただけ)/.test(s)) return false;
-      if (powerRisk && /(?:できます|できる仕様|可能です|可能となって|使えます|使え[るて]|お使い|いただけます|楽しめます|に最適|にぴったり|に便利|おすすめ|活躍|電池持ち|長持ち|長時間|問題なく|安心して)/.test(s)) return false;
+      if (powerRisk && /(?:できます|できる(?:仕様|ので|のが|点が|ところが)|可能です|可能となって|使えます|使え[るて]|お使い|いただけます|楽しめます|に最適|にぴったり|に便利|おすすめ|活躍|電池持ち|長持ち|長時間|問題なく|安心して)/.test(s)) return false;
     }
     if (caution && /方に(?:も)?おすすめです[。！]?$/.test(s) && !/注意|不具合|故障|傷|欠品|破損|修理/.test(s)) return false;
     // Preserve useful design details and warnings. Drop decorative filler only.

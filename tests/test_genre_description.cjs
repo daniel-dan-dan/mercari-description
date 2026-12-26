@@ -214,3 +214,31 @@ assert.match(measure.copy,/フレックス（前に曲げたときの硬さの�
 assert.equal(measure.copy.match(/目安/g)?.length,1);
 assert.match(render('照明器具',{research:withFeatures('長さは1.5mです。','長さは15mです。')}).copy,/1\.5m[\s\S]*15m/);
 console.log('PASS buyer copy shared across visual and sourced text without losing constraints');
+
+const paired = render('スツール',{visual_intro:'白い棚に合わせて、明るい雰囲気の玄関にしたい方におすすめです。'});
+assert.match(paired.copy,/白い棚に合わせると、玄関が明るい雰囲気にまとまります。/);
+const paired2 = render('ダイニングチェア',{visual_intro:'手持ちの家具と合わせて、統一感のある部屋にまとめたい方にもおすすめです。'});
+assert.match(paired2.copy,/手持ちの家具と合わせると、部屋に統一感が出ます。/);
+const fold = render('折りたたみテーブル',{
+  visual_intro:'小さく折りたためます。',research:withFeatures('さらに、コンパクトに折りたたむことができます。','高さは2段階で調整できるのが特徴です。')
+});
+assert.equal(fold.copy.match(/折りたためます/g)?.length,1);
+assert.match(fold.copy,/高さは2段階で調整できます。/);
+const controls=render('ミキサー',{visual_intro:'ふたを開けることで内部が見えます。',
+  research:withFeatures('つまみで速度を選ぶことができるので、用途に合わせて調整できます。','別売の容器のみ使用することができます。')});
+assert.match(controls.copy,/ふたを開けると、内部が見えます。/);
+assert.match(controls.copy,/つまみで速度を選べるので、用途に合わせて調整できます。/);
+assert.match(controls.copy,/別売の容器のみ使用することができます。/);
+for (const operation of ['電源が入りません。','動作未確認です。','通電のみ確認しました。']) {
+  const stopped = render('ミキサー',{visual_intro:'本体は白です。',
+    research:withFeatures('2段階で調節できるのが特徴です。','容器を外すことができるので、洗いやすいです。')},{operation});
+  assert.doesNotMatch(stopped.copy,/調節でき|洗いやすい|動作確認済/);
+  assert.ok(stopped.copy.includes(operation));
+  assert.ok(stopped.copy.includes('本体は白です。'));
+}
+for (const phrase of ['ゲレンデでの滑走に向けた女性用モデルで、フレックス85・ラスト幅98mmの設計です。','ゲレンデでの滑走に向けた、フレックス85・ラスト幅98mmのモデルです。']){
+  const skiCopy = render('スキーブーツ',{research:withFeatures(phrase)}).copy;
+  assert.match(skiCopy,/ゲレンデ向けの(?:女性用)?モデルで、フレックス85・ラスト幅98mmです。/);
+  assert.equal(skiCopy.includes('女性用'),phrase.includes('女性用'));
+}
+console.log('PASS photo and feature continuity across household goods, sports and furniture');

@@ -113,8 +113,8 @@ assert.match(prep, /if \(pending\(\)\) return saveCurrentAsTemporaryDraft_\(\{re
 assert.match(source, /data-temporary-action="generate"/);
 assert.match(indexHtml, /id="draft-btn"[^>]*>メルカリに保存</);
 assert.match(indexHtml, /<strong>保存BOX<\/strong>/);
-assert.match(indexHtml, /styles\.css\?v=20261226d/);
-assert.match(indexHtml, /app\.js\?v=20261226d/);
+assert.match(indexHtml, /styles\.css\?v=20261226e/);
+assert.match(indexHtml, /app\.js\?v=20261226e/);
 
 assert.match(source, /const DB_VERSION = 2;/);
 assert.match(source, /const DB_TEMPORARY_DRAFT_STORE = 'inputDrafts';/);
@@ -145,7 +145,7 @@ assert.match(styles, /\.temporary-draft-card/);
 assert.doesNotMatch(styles, /temporary-save-action|temporary-save-btn/);
 
 const serviceWorker = fs.readFileSync('sw.js', 'utf8');
-assert.match(serviceWorker, /mercari-description-v20261226d/);
+assert.match(serviceWorker, /mercari-description-v20261226e/);
 
 console.log(JSON.stringify({
   ok: true,
@@ -154,5 +154,5 @@ console.log(JSON.stringify({
   compactPhotoFields: Object.keys(compactPhoto),
   measurementCount: hooks.temporaryDraftMeasurementCount_(compactState),
   statuses: ['incomplete', 'saved', 'failed', 'generated'],
-  version: 'v20261226d',
+  version: 'v20261226e',
 }));
