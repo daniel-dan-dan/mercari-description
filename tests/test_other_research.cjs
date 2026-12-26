@@ -85,3 +85,40 @@ for (const audience of ['men','women','other']) {
     assert.equal(h.buildDraftPayload_({description:value,photos:[]}).description,value);
   }
 }
+
+// A photographed standard item used to bypass the per-photo check when
+// it did not also occur in pictured_accessories.
+const handset = {item:'扇風機 リモコン付き',photo_count:1,photo_notes:['リモコンあり'],
+  research:{...research,standard_accessories:[{name:'リモコン',source_url:url,observation:'pictured'}]}};
+for (const pictured_accessories of [[],['リモコン']]) {
+  const current = {...handset,research:{...handset.research,pictured_accessories}};
+  assert.equal(contents(current),'\n・リモコン');
+  assert.equal(contents({...current,photo_count:2}),'');
+  for (const note of ['箱にリモコン、説明書の絵が印刷','リモコン用電池','リモコンの説明','リモコンは付属せず',
+    'リモコンは別売り','リモコンが写っていない','本体のみ','付属なし','リモコンの写真を掲載','リモコンあり。リモコンは付属しておりません']) {
+    const rejected = {...current,photo_notes:[note]};
+    assert.equal(contents(rejected),'',note);
+    assert.doesNotMatch(h.buildMercariTitle(rejected),/リモコン付き/,note);
+  }
+}
+const pack={...handset,research:{pictured_accessories:['リモコン2個']}};
+assert.equal(contents(pack),'');
+assert.equal(contents({...pack,photo_notes:['リモコン1個']}),'');
+assert.equal(contents({...pack,photo_notes:['リモコンが２個写っています']}),'\n・リモコン2個');
+assert.equal(contents({...pack,photo_notes:['リモコンが２個。リモコン1個']}),'');
+assert.equal(contents({...pack,photo_notes:['リモコン×2'],research:{pictured_accessories:['リモコン','リモコン2個']}}),'\n・リモコン2個');
+vm.runInContext(fs.readFileSync('prep-voice.js','utf8'),ctx);
+const voice = ctx.MercariPrepVoice;
+const checkMemo = accessories => voice.apply(handset,{accessories},'other');
+for(const memo of ['リモコンは付属しておりません','欠品：リモコン','リモコンは同梱しません']) {
+  assert.equal(contents(checkMemo(memo)),'\n欠品：リモコン');
+}
+for(const memo of ['リモコン2個、リモコンなし','リモコン２個、リモコン1個','リモコンの有無は未確認']) {
+  assert.equal(checkMemo(memo).voiceConflict,true);
+  assert.equal(contents(checkMemo(memo)),'');
+}
+assert.equal(contents(checkMemo('リモコン2個、リモコンあり')),'\n・リモコン2個');
+assert.equal(contents(checkMemo('リモコン別売')),'\n・リモコン別売');
+const maybe = voice.parse('リモコンがあるかどうか不明。',ctx.getMeasurementDict('other'));
+assert.equal(contents(voice.apply(handset,maybe,'other')),'');
+console.log('PASS accessory packaging, partial notes, counts, uncertain speech and explicit seller evidence');

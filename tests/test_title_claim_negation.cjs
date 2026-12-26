@@ -61,3 +61,18 @@ assert.match(body,/外箱なし/);
 assert.doesNotMatch(generated,/傷|箱/);
 console.log('PASS title excludes negative qualifiers only in generated text and keeps inspection details');
 assert.doesNotMatch(h.buildMercariTitle({item:'チェア',brand:'テスト',condition:'美品',title_keywords:['傷みあり']}),/美品|傷み/);
+
+for(const [material,bad] of [['毛90％ カシミヤ10％','カシミヤ100%'],['表地 ポリエステル100% 裏地 綿100%','綿100%'],
+  ['合成皮革','本革'],['綿65% ナイロン35%','綿100%'],['ポリエステル100%','ウール混'],['麻50% 綿50%','麻100%'],
+  ['ウール100%','Lサイズ'],['綿100%','XXL']]){
+  const d=h.sanitizeAiDataForSeason({...base,material,item:bad+' コート',title_keywords:[bad],appeal:bad+'のコートです。襟を立てても素敵です。'},'women');
+  const generated=h.buildMercariTitle(d);
+  const copy=h.buildDescription(d,'',generated,'women');
+  assert.ok(!(generated+copy.split('【素材】')[0]).includes(bad),bad);
+  assert.ok(copy.includes('【素材】'+material),material);
+  assert.match(copy,/襟を立てても素敵です。/);
+  assert.match(generated,/コート/);
+}
+assert.doesNotMatch(title({material:'羽毛90％'}),/ウール/);
+assert.match(title({material:'綿100％',title_keywords:['綿100%']}),/綿100%/);
+console.log('PASS garment size, composition, outer vs. lining and honest percentages');

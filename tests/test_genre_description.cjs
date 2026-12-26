@@ -174,3 +174,24 @@ for(const d of [{photo_notes:['履き口のベルト、2バックル']},{photo_n
   assert.doesNotMatch(render('スキーブーツ',{...fasteners,...d}).copy,/履き口にベルト/);
 }
 console.log('PASS presentation, distinct use case, cautions and photo-backed details');
+
+for (const item of ['テレビ台','テレビボード','カメラ用三脚','掃除機用の紙パック','腕時計 交換バンド',
+  'アイロン台','充電式クリーナー用壁掛けスタンド','モニターアーム','スピーカースタンド','リール用ハンドル']) {
+  assert.doesNotMatch(render(item).copy,/【動作確認】/,item);
+}
+for (const item of ['テレビ スタンド付き','カメラ 三脚付き','腕時計 バンド付き','アイロン','マッサージチェア']) {
+  assert.match(render(item).copy,/【動作確認】\n動作確認済です。/,item);
+}
+const optimistic = {visual_intro:'動作良好で、すぐにお使いいただけます。バッテリーが長持ちします。持ち手は黒です。',
+    title_keywords:['動作品','完動品'],condition:'動作良好です。外装に傷があります。'};
+for (const operation of ['電源は入るが吸い込みません。','電源が入りません。','バッテリーが劣化しています。',
+    '動作未確認です。','接触が悪いです。','充電ができません。','起動のみ確認しました。']) {
+  const {copy,title} = render('掃除機',optimistic,{operation});
+  assert.doesNotMatch(copy+title,/動作品|完動品|動作確認済|動作良好|すぐにお使い|長持ち/,operation);
+  assert.ok(copy.includes(operation),operation);
+  assert.match(copy,/持ち手は黒です。/);
+  assert.match(copy,/外装に傷があります。/);
+}
+assert.match(render('カメラ',{photo_notes:['動作未確認のラベル']}).copy,/動作未確認です。/);
+assert.match(render('掃除機',{}, {condition:'バッテリーの劣化はありません。'}).copy,/動作確認済です。/);
+console.log('PASS appliance vs. accessories and contradictory usage claims');

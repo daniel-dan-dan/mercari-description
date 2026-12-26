@@ -59,7 +59,8 @@
   const heading = /^(状態|コンディション|付属品|同梱品|動作確認|動作は)[\s:：、]*/;
   const operation = /通電|動作|起動|作動|稼働|電源(?:は|が|を)?(?:入|つ|付|確|オン|ON|のみ|だけ)|動きます|動きました/i;
   const damage = /傷|キズ|きず|汚れ|破[れ損]|ひび(?:割れ)?|ヒビ|亀裂|割れ|欠け|欠損|裂け|がたつき|ガタつき|変形|シミ|しみ|擦れ|スレ|色褪せ|色あせ|ほつれ|剥がれ|へこみ|毛玉|使用感/;
-  const missing = /(?:欠品(?:してい(?:ます|る))?|なし|無し|ない|ありません(?:でした)?|ございません|付属し(?:ません|ない|てい(?:ません|ない))|[付つ]きません|[付つ]いて(?:いません|い?ない|おりません))(?:です)?$/;
+  const missing = /(?:欠品(?:してい(?:ます|る))?|紛失(?:しました)?|別売(?:り)?|なし|無し|ありません(?:でした)?|ございません|(?:付属|同梱)(?:せず|し(?:ません|ない|て(?:いません|おりません|い?ない)))|含まれ(?:ない|ません)|[付つ]きません|[付つ]いて(?:いません|い?ない|おりません)|ない)(?:です)?$/;
+  const missingPrefix = /^(?:欠品|紛失|付属なし|付属品なし|別売り?)[:：]\s*/;
   const onlyBody = /^(?:なし|無し|ありません|ございません|付属品(?:は)?(?:なし|無し|ありません)|本体(?:のみ|だけ))(?:です|になります)?[。]?$|^本体しかありません[。]?$/;
   const accessory = /(?:付き|つき|付属|あります|あり|同梱|付いています|ついています|含みます|のみ|だけ)(?:です)?$/;
   const accessoryName = /リモコン|アダプタ|ベルト|ケース|説明書|ケーブル|カバー|フード|ライナー|コード|箱|袋|充電器|保証書|電池|パーツ|付属/;
@@ -83,7 +84,7 @@
     if (operation.test(text) || hasOperationProblem_(text)) return {key:'operation', text};
     if (damage.test(text) || overallGoodCondition_(text) || confirmedUsable.test(text) || /未使用|美品/.test(text)) return {key:'condition', text};
     if ((/^本体/.test(text) && onlyBody.test(text)) || (accessoryName.test(text)
-        && (missing.test(text) || accessory.test(text)))) return {key:'accessories', text};
+        && (missing.test(text) || missingPrefix.test(text) || accessory.test(text)))) return {key:'accessories', text};
     return {key:'review', text:fragment};
   }
 
@@ -240,14 +241,26 @@
     return part.replace(missing.test(part) ? missing : accessory, '').replace(/[はが]$/, '').replace(/^・/, '').trim();
   }
 
-  function accessoryFacts(value) {
+  function accessoryFacts(value, pending) {
     const facts=new Map(), conflicts=new Set();
     let bodyOnly=false;
-    for (const part of value.split(/[、,。\n]+/).map(s=>s.trim()).filter(Boolean)) {
+    // An uncertain voice memo stays private and must not let a photo-based
+    // guess about the same item reappear in the description.
+    if (accessoryName.test(pending) && (uncertain.test(pending) || /未確認|有無/.test(pending))) conflicts.add('');
+    for (let part of value.split(/[、,。\n]+/).map(s=>s.trim()).filter(Boolean)) {
       if (onlyBody.test(part)) { bodyOnly=true; continue; }
-      const key=accessoryKey_(accessoryLabel(part));
-      if (!key || uncertain.test(part) || /未確認/.test(part)) { conflicts.add(key); continue; }
-      if (facts.has(key) && missing.test(part)!==missing.test(facts.get(key))) conflicts.add(key);
+      if (missingPrefix.test(part)) part=part.replace(missingPrefix,'')+(/^別売/.test(part) ? '別売' : 'なし');
+      const {key,count}=accessoryIdentity_(accessoryLabel(part));
+      if (!key || count==='0' || uncertain.test(part) || /未確認|要確認|有無|不詳|不確か|確認でき|見当たら|写っていな|判別|未検品|かも$/.test(part)) {
+        conflicts.add(key);
+        continue;
+      }
+      const previous=facts.get(key);
+      if (previous) {
+        const prev=accessoryIdentity_(accessoryLabel(previous));
+        if (missing.test(part)!==missing.test(previous) || (count && prev.count && count!==prev.count)) conflicts.add(key);
+        if (prev.count && !count) continue;
+      }
       facts.set(key,part);
     }
     // Never publish both 'only the unit' and extra contents, or decide a
@@ -277,7 +290,7 @@
       const negative = missing.test(part);
       const name = accessoryLabel(part);
       const indices = standard.map((entry,i) => accessoryKey_(entry.name) === accessoryKey_(name) ? i : -1).filter(i=>i>=0);
-      if (indices.length === 1) {
+      if (indices.length === 1 && !/別売り?(?:です)?$/.test(part)) {
         review.choices[indices[0]] = negative ? 'missing' : 'included';
       } else {
         extras.push(part);
@@ -340,7 +353,7 @@
     delete data.voiceSections;
     delete data.other_review;
     const { condition, accessories, operation:testing, review:pending } = normalize(notes);
-    const {parts,bodyOnly,conflict} = accessoryFacts(accessories);
+    const {parts,bodyOnly,conflict} = accessoryFacts(accessories,pending);
     data.voiceConflict = conflict;
     const absent = parts.filter(x=>missing.test(x)).map(accessoryLabel).filter(Boolean);
     const damageReported = !overallGoodCondition_(condition) && condition.split(/[、。\n]/).some(line =>
@@ -388,7 +401,7 @@
       } else if (operation.test(pending) || hasOperationProblem_(pending) || hasLimitedOperation_(pending)) {
         review.operationCaution = true;
       }
-      if (accessories) accessoryReview(review, ai.research, parts);
+      if (accessories || conflict) accessoryReview(review, ai.research, parts);
     } else {
       data.voiceSections = (parts.length ? '\n\n【付属品】\n' + parts.join('、') : '') +
         (testing ? '\n\n【動作確認】\n' + operationCopy(testing) : '');

@@ -219,7 +219,7 @@ assert.match(indexHtml, /name="product-gender" value="other"/);
 assert.doesNotMatch(indexHtml, /id="product-gender-note"|工具などアパレル以外として生成します/);
 assert.match(indexHtml, /id="category-field"/);
 assert.match(indexHtml, /id="m-size-field"/);
-assert.match(indexHtml, /id="settings-version">バージョン <span class="app-version">v20261226b<\/span>/);
+assert.match(indexHtml, /id="settings-version">バージョン <span class="app-version">v20261226c<\/span>/);
 
 assert.match(source, /syncBroadCategoryForProductGenderChange_\(input\.value\)/);
 assert.match(source, /el\('category'\)\.value = isNonApparelProductAudience\(\) \? 'other' : ''/);
@@ -234,17 +234,17 @@ const styles = fs.readFileSync('styles.css', 'utf8');
 assert.match(styles, /\.gender-segmented\s*\{[\s\S]*grid-template-columns:\s*repeat\(3/);
 
 const serviceWorker = fs.readFileSync('sw.js', 'utf8');
-assert.match(serviceWorker, /mercari-description-v20261226b/);
+assert.match(serviceWorker, /mercari-description-v20261226c/);
 
 const pairHtml = fs.readFileSync('pair.html', 'utf8');
-assert.match(pairHtml, /styles\.css\?v=20261226b/);
+assert.match(pairHtml, /styles\.css\?v=20261226c/);
 
 console.log(JSON.stringify({
   ok: true,
   audiences: ['men', 'women', 'other'],
   nonApparelCategory: 'manual-after-draft',
   nonApparelSize: 'not-required',
-  version: 'v20261226b',
+  version: 'v20261226c',
 }));
 
 // Empty measurements must never produce placeholder rows or empty suit sections.
