@@ -149,14 +149,14 @@ const description = hooks.buildDescription(
 );
 assert.match(
   description,
-  /ご覧いただきありがとうございます✨\n\n滑らかな肌触りが魅力。\nまた、長く活躍します。\n\n【商品名】/,
+  /ご覧いただきありがとうございます✨\n\nバーバリーのシャツです。\n\n滑らかな肌触りが魅力。\nまた、長く活躍します。\n\n【商品名】/,
 );
 
 console.log(JSON.stringify({
   ok: true,
   punctuationFallback: true,
   sampleStyle: 'paragraph-or-bullets',
-  version: 'v20261226h',
+  version: 'v20261226i',
 }));
 
 const bulletInput = '・素材が特徴です。軽く羽織れます。\n・型番3.5です。';

@@ -38,7 +38,7 @@ function generate(data=sample,gender='other',notes={}) {
 const update=notes=>{v.restore(notes);return ctx.syncInspectionNotes_();};
 const editedFan={...sample,reviewed_intro:'リモコンで風量を3段階に切り替えられるので、席を立たずに調節できます。'};
 generate(editedFan);
-assert.deepEqual(text.value.split('\n\n【商品名】')[0],'ご覧いただきありがとうございます✨\n\n'+editedFan.reviewed_intro);
+assert.deepEqual(text.value.split('\n\n【商品名】')[0],'ご覧いただきありがとうございます✨\n\nテストの扇風機「FAN-102」です。\n\n'+editedFan.reviewed_intro);
 assert.match(text.value,/【付属品】\n・リモコン/);
 assert.equal(update({operation:'電源が入りません',accessories:'本体のみ'}),true);
 assert.doesNotMatch(text.value,/席を立たずに|リモコン|動作確認済/);

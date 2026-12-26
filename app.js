@@ -3099,7 +3099,8 @@ function buildAppealWritingRules_(productGender = getSelectedProductGender()) {
 - ${nonApparel ? '見た目と調べた機能を一続きの紹介として読む。写真ではその品ならではの形を、資料ではそれがどう役立つかを、別々に同じことを言わずに伝える。' : '見える特徴と着こなしをひと続きに。色や素材の一覧は後の欄に任せ、何と合わせるとどこが引き立つかを一つ具体的に伝える。'}
 - まず、この品を比べている購入者が一番知りたいことを考える。使う場面と、そこで役立つ具体的な形や機能を、読み手がつながりを追える順で紹介する。根拠の薄い使い方は足さない。
 - 買い手が自分で使う場面を一つ思い浮かべられるように。部品の数、色、形状の説明だけで止まったら、実際にどこをどう使い分けるか、何とどう合わせるかに書き直す。効能や体感を創作しない。
-- 商品名は別に載るので、品名や色の羅列、決まり文句の挨拶は省く。自然な段落は段落のまま、関連する話を細切れにしない。合わせる物や選ぶ理由を伝えたら、改めておすすめしない。
+- 冒頭の一文は商品概要。初めて名前を聞く人にも「何の商品で、何に使うか」が伝わるよう、種類と基本の用途を短く紹介する。用途が自明な服や家具は、形やデザイン、セット内容など実物の特徴と種類を一文に。メーカーや型番はアプリで補う。次の文から、その品を選ぶ理由や確認した仕様を伝え、概要と同じ話を繰り返さない。
+- 品名や色の羅列、決まり文句の挨拶は省く。自然な段落は段落のまま、関連する話を細切れにしない。合わせる物や選ぶ理由を伝えたら、改めておすすめしない。
 - 書き終えたら紹介文全体を読み直し、同じ意味の二文は具体的な方だけにする。語尾を変えるために不自然な体言止めを入れない。推敲の過程は書かない。
 - 読み上げて「〜を備えた仕様となっております」「〜を演出します」など硬い表現を短い動詞に。「特徴です」「魅力です」「おすすめです」を決まり文句にせず、最後まで読んで新しい情報のない一文は省く。専門用語は必要なときだけ短く説明。
 - 例の商品名・数字・状態・付属品や評価を移さない。自分で着た感想、購入理由、使用歴を創作しない。挨拶・見出し・割引・購入元は別欄。情報が少なければ一文でよい。`;
@@ -5841,6 +5842,76 @@ function reviewedOtherIntro_(data, research) {
   return text;
 }
 
+// Include a short identity even if the optional editor starts with a detail.
+// Use the checked item, never the decorated search title or an unverified lookup.
+function productOverview_(data, details, research = null) {
+  if (data.modelEdited || !data.item) return details;
+  const label = value => {
+    if (typeof value !== 'string' || /[。！？!?【】\r\n<>{}]|https?:|不明|未確認|要確認|判別不可|推測|^unknown$/i.test(value)) return '';
+    const clean = cleanProductNamePart(value,{removeCondition:true});
+    return clean.length <= 55 ? clean : '';
+  };
+  const verified = research?.status === 'verified';
+  const brand = [data.brand,data.brand_en,verified && research.manufacturer]
+    .map(label).find(b=>b && !/^(?:なし|無し|ブランドなし|ノーブランド|無銘)$/i.test(b)) || '';
+  const item = titleFeatureWords_(removeDeniedTitleFacts_(confirmedItemName_(data),data),data);
+  const noun = label(item);
+  if (!noun || /^(その他|商品|本体|不詳|雑貨|衣類|不明品|型番のみ)$/.test(noun)) return details;
+  let model = verified ? label(research.verified_name || research.model) : '';
+  const brands = [brand,label(data.brand_en)].filter(Boolean).join(' ');
+  let kind = newNameWords_(noun,brands).replace(/\s+サイズ\s*\d+(?:\.\d+)?(?:cm)?$/i,'').trim();
+  if (model && nameKey_(kind)===nameKey_(model)) model='';
+  if (model) {
+    const key=nameKey_(kind), token=nameKey_(model), start=key.indexOf(token);
+    if (start>=0) {
+      if (key.length!==kind.length || /[a-z0-9]/.test(key.charAt(start-1)+key.charAt(start+token.length))) return details;
+      model=kind.slice(start,start+token.length);
+      kind=(kind.slice(0,start)+' '+kind.slice(start+token.length)).replace(/\s+/g,' ').trim();
+    }
+  }
+  kind = kind.split(/\s+/).filter(w=>!/(?:付き|つき|付属|同梱)$/.test(w)).join(' ');
+  // Catalogue collaboration names and long lists remain in the name section.
+  if (kind.includes('×') || kind.length>32) return details;
+  const setInName=kind.match(/(?:椅子|イス|チェア|スツール)(?:\s*の?\s*)([2-9２-９]脚セット)$/)?.[1];
+  if (setInName) kind=kind.slice(0,-setInName.length).replace(/の\s*$/,'').trim();
+  if (!kind || kind===brand || /^\d+$/.test(kind)) return details;
+  const first = details.split(/[。\n]/,1)[0];
+  const includes = (s,term)=>!!nameKey_(term) && nameKey_(s).includes(nameKey_(term));
+  const maker = brand && !includes(kind,brand) && !includes(model,brand) ? brand+'の' : '';
+  const series = model ? '「'+model+'」' : '';
+  const set = /(?:椅子|イス|チェア|スツール)$/.test(kind) && (setInName ||
+    titleFeatureWords_(getAiTitleKeywordList(data).join(' '),data).split(/\s+/).find(w=>/^[2-9２-９]脚セット$/.test(w)));
+  const alreadyNamed = includes(first,model) || includes(first,brand) || includes(first,data.brand_en);
+  // The AI can supply a complete definition for any genre. Attach just the
+  // missing identity, leaving qualifications and researched numbers intact.
+  if (includes(first,kind) && /(?:です|になります|となります)$/.test(first)) {
+    if (alreadyNamed || (!maker && !series)) return details;
+    if (series && !/^(?:こちら|本品|この商品)は/.test(first)) return maker+series+'は、'+details;
+    if (!series && first.endsWith(kind+'です')) {
+      const at=first.lastIndexOf(kind);
+      return details.slice(0,at)+maker+details.slice(at);
+    }
+    return details;
+  }
+  if (alreadyNamed && (includes(first,kind) || includes(first,model))) return details;
+  if (!brand && !series && !set && !data.photo_notes?.length) return details;
+  let summary = maker+kind+series+'です。';
+  if (set && !kind.includes(set)) {
+    summary = maker+kind+series+'の'+set+'です。';
+    details = details.replace(new RegExp('(^|[。\\n])(?:同じ形の|同形の)?'+set+'で、(?=[^。\\n])','g'),'$1');
+  }
+  // A short definition for a pedal exerciser when the source and the
+  // photograph support it. A replacement part must not become the device.
+  if (verified && /^(?:健康|足踏み)?ステッパー$/.test(kind) &&
+      research.features.some(f=>/足踏み|ペダル/.test(f.text)) &&
+      !/足踏み運動|交互に踏|業務用|施設専用|使用不可/.test([details,item,...research.features.map(f=>f.text)].join(' ')) &&
+      !usageCaution_(data,data.other_review || {},'')) {
+    const purpose='室内で足踏み運動をするための'+kind+'です。';
+    summary = series ? maker+series+'は、'+purpose : maker+purpose;
+  }
+  return [summary,details].filter(Boolean).join('\n\n');
+}
+
 function otherOpening_(data, research, review) {
   const blocked=unconfirmedAccessories_(research,review);
   const bodyOnly=/^(?:本体のみ|付属品なし)[。]?$/.test(String(review.extras||'').trim());
@@ -5871,6 +5942,7 @@ function otherOpening_(data, research, review) {
     return true;
   }).join('');
   const greeting='ご覧いただきありがとうございます✨';
+  const opening = text=>[greeting,productOverview_(data,text,research)].filter(Boolean).join('\n\n');
   // Run the existing buyer/inspection checks on the whole edit. A partial
   // edit can lose a qualifier, so fall back as a unit, without touching seen.
   const edited=reviewedOtherIntro_(data,research);
@@ -5882,7 +5954,7 @@ function otherOpening_(data, research, review) {
     const specs=research.features.map(f=>f.text).join('\n');
     const guide=/ステッパー|足踏み運動器/.test(data.item) && (edited.match(/。/g)||[]).length<=2 &&
       !/とき|場面|日常|運動したい|ちょっとした/.test(edited) ? buyerGuide_(data,research,review,edited,specs) : '';
-    return greeting+'\n\n'+[edited,guide].filter(Boolean).join('\n');
+    return opening([edited,guide].filter(Boolean).join('\n'));
   }
   const clean=value=>sellerIntroText_(buyerFacingCopy_(value).split('\n').map(cleanLine).filter(Boolean).join('\n'), seen);
   const furniture=/チェア|椅子|スツール|テーブル|ソファ|家具/.test(data.item);
@@ -5893,7 +5965,7 @@ function otherOpening_(data, research, review) {
   const details=[appeal,guide].filter(Boolean).join('\n');
   const flow=intro.length + details.length <= 80 && !/[\n・]/.test(intro + details);
   const paragraph=[intro,details].filter(Boolean).join(flow ? '\n' : '\n\n');
-  return [greeting,paragraph].filter(Boolean).join('\n\n');
+  return opening(paragraph);
 }
 
 // Spend any remaining space on the introduction. Do not truncate inspection
@@ -6065,7 +6137,8 @@ function syncInspectionNotes_(selectedGrade) {
   const gradeChanged = MERCARI_CONDITION_VALUES.has(selectedGrade) && basis.fields.mercari_condition !== selectedGrade;
   if (!gradeChanged && !['condition','accessories','operation','review'].some(key => notes[key] !== before[key])) return true;
   const audience = data.product_gender;
-  const source = {...basis.fields, research:data.research, photo_notes:data.photo_notes, photo_count:data.photo_count};
+  const source = {...basis.fields, research:data.research, photo_notes:data.photo_notes, photo_count:data.photo_count,
+    modelEdited:data.modelEdited};
   const old = voice.apply(source, before, audience);
   if (gradeChanged) source.mercari_condition = selectedGrade;
   const next = voice.apply(source, notes, audience);
@@ -6199,7 +6272,7 @@ ${sizeBlock}
 【状態】${condition}${aiData.voiceSections || ''}
 
 ${closingBlock}`;
-  const intro = limitDescriptionOpening_(appeal, opening + '\n\n' + body);
+  const intro = limitDescriptionOpening_(productOverview_(aiData,appeal), opening + '\n\n' + body);
   return [opening, intro, body].filter(Boolean).join('\n\n');
 }
 
@@ -6290,7 +6363,17 @@ function checkEditedModel_() {
     const [intro,...rest]=value.split('\n\n【商品名】');
     if (rest.length===1) {
       const generated=new Set(opening.split('\n').slice(1).filter(Boolean));
-      value=[intro.split('\n').filter(line=>!generated.has(line)).join('\n').trimEnd(),...rest].join('\n\n【商品名】');
+      // The seller may have replaced only the text after an automatic model
+      // prefix. Remove that prefix only at its original position.
+      const lead=opening.split('\n')[2]?.split('は、')[0] || '';
+      const prefix=lead+'は、';
+      const autoLead=lead.endsWith('「'+research.model+'」') && opening.split('\n')[2]?.startsWith(prefix);
+      const retained=intro.split('\n').map((line,i)=>{
+        if (generated.has(line)) return '';
+        if (autoLead && i===2 && line.startsWith(prefix)) return line.slice(prefix.length);
+        return line;
+      });
+      value=[retained.join('\n').trimEnd(),...rest].join('\n\n【商品名】');
     }
   }
   if (!newReview.manualAccessories && otherSectionMatches_(value,'付属品',accessories)) {
@@ -6876,8 +6959,8 @@ function applyDescriptionResult_(rawText, analysisPhotos, measurements, audience
       generatedNotice: otherStorageNotice_(aiData.mercari_condition),
       generatedSizeBlock: otherSizeBlock_(aiData, measurementText),
       visual_intro: aiData.visual_intro || '',
-      ...(aiData.reviewed_intro ? {reviewed_intro:aiData.reviewed_intro,
-        generatedOpening:description.split('\n\n【商品名】')[0]} : {}),
+      generatedOpening:description.split('\n\n【商品名】')[0],
+      ...(aiData.reviewed_intro ? {reviewed_intro:aiData.reviewed_intro} : {}),
       research: normalizeOtherResearch_(aiData.research),
       other_review: aiData.other_review || initialOtherReview_(aiData.research, aiData),
     } : {}),

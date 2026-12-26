@@ -100,6 +100,27 @@ const research = {
   ],
 };
 const fan = render('扇風機 ABC-01', {research}).copy;
+const lead = (name,fields) => render(name,fields).copy.split('\n\n【商品名】')[0].split('ありがとうございます✨\n\n')[1];
+const basic={...research,standard_accessories:[]};
+const overviewMachine={...basic,model:'',verified_name:'テスト運動器',features:[{text:'ペダルの高さを調節できます。',source_url:url}]};
+const outline='サンプルの「テスト運動器」は、室内で足踏み運動をするための健康ステッパーです。';
+assert.ok(lead('健康ステッパー テスト運動器',{research:overviewMachine}).startsWith(outline));
+const how='室内で左右のペダルを踏んで運動する健康ステッパーです。';
+assert.ok(lead('健康ステッパー テスト運動器',{research:overviewMachine,visual_intro:how}).startsWith('サンプルの「テスト運動器」は、'+how));
+assert.equal(lead('健康ステッパー テスト運動器',{research:overviewMachine,visual_intro:outline}).split('テスト運動器').length,2);
+assert.match(lead('健康ステッパー テスト運動器',{research:{...overviewMachine,verified_name:'健康ステッパー テスト運動器'}}),/健康ステッパー/);
+assert.ok(lead('扇風機 ABC-01',{research:{...basic,model:'abc-01'}}).startsWith('サンプルの扇風機「ABC-01」です。'));
+assert.doesNotMatch(lead('卓上扇風機',{research:{...basic,status:'needs_review'}}),/ABC-01|風量/);
+assert.doesNotMatch(lead('健康ステッパー用ペダル',{research:overviewMachine}),/足踏み運動/);
+assert.doesNotMatch(lead('ステッパー 専用交換ペダル 付属マット用 アクセサリー 単品販売 ブラックカラー',
+  {research:overviewMachine,visual_intro:'黒い交換用のペダルです。'}),/足踏み運動/);
+for (const item of ['ダイニングチェア','ダイニングチェア 2脚セット']) {
+  const setIntro=lead(item,{brand:'---',brand_en:'---',title_keywords:['2脚セット'],visual_intro:'同形の2脚セットで、木目がきれいです。'});
+  assert.equal(setIntro,'ダイニングチェアの2脚セットです。\n\n木目がきれいです。');
+}
+const introWithoutMaker='背もたれに丸みのあるダイニングチェアです。';
+assert.equal(lead('ダイニングチェア',{brand:'---',visual_intro:introWithoutMaker}),introWithoutMaker);
+assert.match(h.buildDescriptionSystemPrompt('','other'),/商品概要/);
 assert.match(fan, /風量を切り替えられます/);
 assert.match(fan, /【付属品】[^【]*リモコン/);
 assert.doesNotMatch(fan, /取扱説明書/);
@@ -127,7 +148,7 @@ assert.doesNotMatch(render('ステッパー ABC-01',{...workout,condition:'ペ�
 const editedSki = '白いベルトが足元のアクセントに。\n\n硬さの目安になるフレックスは85、ラスト幅は98mmです。';
 const editedBoots = {...bootData,visual_intro:'履き口に白いベルトがあります。',reviewed_intro:editedSki};
 const reviewedCopy = render('スキーブーツ ABC-01',editedBoots).copy;
-assert.equal(reviewedCopy.split('\n\n【商品名】')[0],'ご覧いただきありがとうございます✨\n\n'+editedSki);
+assert.equal(reviewedCopy.split('\n\n【商品名】')[0],'ご覧いただきありがとうございます✨\n\nサンプルのスキーブーツ「ABC-01」です。\n\n'+editedSki);
 assert.equal(reviewedCopy.match(/フレックス/g).length,1);
 assert.doesNotMatch(reviewedCopy,/履き口|足の前側/);
 assert.match(render('スニーカー',{...checked,reviewed_intro:'チェック柄に黒いパンツがよく合います。'}).copy,/ノバチェックに黒いパンツ/);
