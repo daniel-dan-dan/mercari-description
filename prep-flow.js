@@ -408,6 +408,13 @@ globalThis.MercariPrep = (() => {
     }
     return false;
   }
+  function prepInput(s,images,productAudience,refresh,prev) {
+    // Background retries reuse the existing result, including any seller edits.
+    if (refresh) return {backgroundFor:prev.descriptionId};
+    return {images,productAudience,systemPrompt:buildDescriptionSystemPrompt('',productAudience),
+      sellerStyle:{category:s.category,notes:''},copyEditor:'seller-v1',background:s.prepBackground!==false,
+      ...(productAudience==='other'?{descriptionPlan:'sourced-v2'}:{})};
+  }
   // Each tap sends one saved product. Keep the ordering fields for earlier receipts.
   async function sendOne(url, record, batch, position, total, refresh=false) {
     const {id}=record, prev=byId(id);
@@ -420,10 +427,7 @@ globalThis.MercariPrep = (() => {
     const source=await sourceOf(s,images);
     if (refresh && (!prev?.text || prev.source!==source)) throw Error('写真が変わったため背景の再作成を中止しました。');
     if (!refresh && await legacyPending(images,productAudience)) throw Error('旧版の受付が残っています。商品を開いて個別に生成してください。');
-    const payload=refresh ? {operationId,productId,backgroundFor:prev.descriptionId} :
-      {operationId,productId,images,productAudience,systemPrompt:buildDescriptionSystemPrompt('',productAudience),
-       sellerStyle:{category:s.category,notes:''},background:s.prepBackground!==false,
-       ...(productAudience==='other'?{descriptionPlan:'sourced-v2'}:{})};
+    const payload={operationId,productId,...prepInput(s,images,productAudience,refresh,prev)};
     const expectedDirect=refresh || payload.background;
     if (expectedDirect) {
       if(!editUrls.has(url)) throw Error('Macの背景編集に接続できません。写真は送信していません。');
@@ -1087,5 +1091,5 @@ globalThis.MercariPrep = (() => {
       if (coverMode===mode) editUrls.add(url);
       else editUrls.delete(url);
     },
-    ...(globalThis.__MERCARI_TEST__?{test:{resultPatch,parseResult,jobs,progress,activitySummary,sourceOf,copyOf,review,ready,photosOf,draftPatch,requireSameItem,needsPoll,queryJobs,poll,prepareNext,imageFor}}:{})};
+    ...(globalThis.__MERCARI_TEST__?{test:{resultPatch,parseResult,jobs,progress,activitySummary,sourceOf,copyOf,review,ready,photosOf,draftPatch,requireSameItem,needsPoll,queryJobs,poll,prepareNext,imageFor,prepInput}}:{})};
 })();

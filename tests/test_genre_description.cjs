@@ -119,6 +119,26 @@ console.log('PASS genre-specific sections, checked pattern wording, size, eviden
 // Product guidance is a gloss on sourced specifications, never a fit promise.
 const withFeatures = (...lines) => ({...research,standard_accessories:[],features:lines.map(text=>({text,source_url:url}))});
 const bootData = {research:withFeatures('フレックスは85、ラスト幅は98mmです。')};
+const homeMovement = 'ご自宅で左右のペダルを踏み替えて足踏み運動ができます。';
+const workout = {research:withFeatures(homeMovement),reviewed_intro:homeMovement};
+assert.match(render('ステッパー ABC-01',workout).copy,/家事の合間/);
+assert.doesNotMatch(render('ステッパー ABC-01',{...workout,reviewed_intro:'雨の日にも'+homeMovement}).copy,/家事の合間/);
+assert.doesNotMatch(render('ステッパー ABC-01',{...workout,condition:'ペダルが破損しています。'}).copy,/家事の合間/);
+const editedSki = '白いベルトが足元のアクセントに。\n\n硬さの目安になるフレックスは85、ラスト幅は98mmです。';
+const editedBoots = {...bootData,visual_intro:'履き口に白いベルトがあります。',reviewed_intro:editedSki};
+const reviewedCopy = render('スキーブーツ ABC-01',editedBoots).copy;
+assert.equal(reviewedCopy.split('\n\n【商品名】')[0],'ご覧いただきありがとうございます✨\n\n'+editedSki);
+assert.equal(reviewedCopy.match(/フレックス/g).length,1);
+assert.doesNotMatch(reviewedCopy,/履き口|足の前側/);
+assert.match(render('スニーカー',{...checked,reviewed_intro:'チェック柄に黒いパンツがよく合います。'}).copy,/ノバチェックに黒いパンツ/);
+for(const reviewed_intro of [false,{},'─'.repeat(200)+'。','別文。'.repeat(5),'途中で切れた','動作確認済みです。','未確認です。',
+    '要確認です。','【状態】新品です。','出典 https://example.invalid。','写真からは判断できません。','<script>。']) {
+  assert.equal(render('スキーブーツ ABC-01',{...editedBoots,reviewed_intro}).copy,
+    render('スキーブーツ ABC-01',{...editedBoots,reviewed_intro:undefined}).copy);
+}
+assert.doesNotMatch(render('扇風機 ABC-01',{research, reviewed_intro:'取扱説明書を見ながら操作できます。'}).copy,/取扱説明書/);
+assert.match(render('扇風機 ABC-01',{research:withFeatures('スタンドは別売です。'),
+  reviewed_intro:'スタンドを使って設置できます。'}).copy,/スタンドは別売/);
 const ski = render('スキーブーツ ABC-01',bootData);
 assert.match(ski.copy,/フレックスは85、ラスト幅は98mmです。/);
 assert.match(ski.copy,/硬さ.*足の前側.*目安/);
@@ -126,6 +146,9 @@ assert.doesNotMatch(ski.title,/目安|足の前側/);
 assert.doesNotMatch(ski.copy,/初心者|上級者|足に合う|疲れにくい|【動作確認】/);
 for (const bad of [{status:'needs_review'},{model:''},{sources:[]},{sources:[{url:'https://different.example/'}]}]) {
   assert.doesNotMatch(render('スキーブーツ ABC-01',{research:{...bootData.research,...bad}}).copy,/目安|98mm|フレックス/);
+  const safe=render('スキーブーツ ABC-01',{...editedBoots,research:{...bootData.research,...bad}}).copy;
+  assert.doesNotMatch(safe,/アクセントに|98mm|フレックス/);
+  assert.match(safe,/履き口/);
 }
 for(const item of ['スキーブーツ用ケース','スノーボード','ブーツケース','スキーブーツバッグ']) {
   assert.doesNotMatch(render(item,bootData).copy,/目安/);

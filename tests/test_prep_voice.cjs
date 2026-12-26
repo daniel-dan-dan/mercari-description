@@ -164,6 +164,17 @@ const own='左側の椅子の座面前縁の中央に2箇所の色あせがあ�
 assert.ok(v.apply(pair,{condition:own},'other').condition.includes(own));
 const boots={item:'ブーツ',condition:'つま先に擦り傷があります。\nサイズの合う方に、ぜひ履いていただきたい一足です。'};
 assert.equal(v.apply(boots,{},'other').condition,boots.condition.split('\n')[0]);
+for (const trace of ['擦れ跡','スレ跡']) {
+  const spot='片方のつま先に白い'+trace;
+  const marked={item:'スキーブーツ',condition:spot+'があります。'};
+  assert.equal(v.apply(marked,{},'other').condition,marked.condition);
+  assert.equal(v.apply(marked,{condition:other},'other').condition,spot+'がありますが、'+other);
+  const confirmed=spot+'がありますが、それ以外に目立った傷や汚れはなく、まだまだ十分にご使用いただけるお品です。';
+  const seller={condition:other+'使用に問題ありません。'};
+  assert.equal(v.apply(marked,seller,'other').condition,confirmed);
+  assert.equal(v.apply(marked,read(spot+'あり。'+seller.condition),'other').condition,confirmed);
+  assert.doesNotMatch(v.apply(marked,{...seller,operation:'動作未確認'},'other').condition,/まだまだ/);
+}
 assert.doesNotMatch(v.apply(seat,{},'other').condition,/それ以外に|ご使用いただける/);
 assert.doesNotMatch(v.apply(seat,{condition:other},'other').condition,/ご使用いただける/);
 for(const notes of [{operation:'通電のみ'},{operation:'動作未確認'},{operation:'電源が入りません'},{accessories:'部品欠品'},

@@ -202,8 +202,10 @@
       const pair = s.match(/^(.+あります)が、(.+)$/);
       return pair && goodPart.test(pair[2]) ? [pair[1],pair[2]] : [s];
     });
-    const additions = facts.split(/[。\n]/).map(s => s.trim()).filter(Boolean)
-      .map(s=>s.replace(/(傷|キズ|汚れ|シミ|破れ|破損|亀裂|ヒビ|ひび割れ|割れ|欠け|がたつき|ガタつき|変形|へこみ|剥がれ|ほつれ|色あせ|使用感|毛玉|擦れ|スレ|傷み)あり$/, '$1があります'));
+    // Voice recognition joins separate condition statements with a comma.
+    // Compare the mark by itself, before the seller's confirmation.
+    const additions = facts.split(/[。\n]|(?<=あり|あります|ございます|見られます|みられます)[、,](?=それ以外|その他|ほか|他|使用に|問題なく|正常に|使用可能)/).map(s => s.trim()).filter(Boolean)
+      .map(s=>s.replace(/(傷|キズ|汚れ|シミ|破れ|破損|亀裂|ヒビ|ひび割れ|割れ|欠け|がたつき|ガタつき|変形|へこみ|剥がれ|ほつれ|色あせ|使用感|毛玉|擦れ跡?|スレ跡?|傷み)あり$/, '$1があります'));
     // A seller's specific fact wins over the same fact in a different ending.
     // Keep location, number and qualifiers: never merge similar but distinct damage.
     const sameFact=s=>s.normalize('NFKC').replace(/[\s、,]/g,'')
@@ -337,7 +339,7 @@
     const parts = separate(facts).filter(x =>
       !(otherClean && cleanRest.test(x)) && !(works && confirmedUsable.test(x)));
     const last = parts.at(-1) || '';
-    if (!/(?:傷み|傷|キズ|汚れ|シミ|色あせ|色褪せ|擦れ|スレ|毛玉|使用感)(?:が|は)?(?:あります|ございます|見られます|みられます|あり)$/.test(last)) return raw;
+    if (!/(?:傷み|傷|キズ|汚れ|シミ|色あせ|色褪せ|擦れ跡?|スレ跡?|毛玉|使用感)(?:が|は)?(?:あります|ございます|見られます|みられます|あり)$/.test(last)) return raw;
     if (parts.some(x => /[？！!?]|状態は写真をご確認ください/.test(x))) return raw;
     const intro = parts.join('。').replace(/([がは])あり$/, '$1あります').replace(/あり$/, 'があります');
     // A clean remainder is not confirmation that the item works.

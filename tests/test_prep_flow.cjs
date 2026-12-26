@@ -99,6 +99,20 @@ const state={productWorkflowId:'workflow-1',productGender:'other',category:'othe
   {mediaType:'image/jpeg',base64:'second',skipDraft:true}
 ]};
 const photos=p.photosOf(state);
+for (const audience of ['men','women','other']) {
+  for (const prepBackground of [true,false]) {
+    const input=p.prepInput({...state,category:audience==='other'?'other':'tops',prepBackground},photos,audience,false);
+    assert.equal(input.copyEditor,'seller-v1');
+    assert.equal(input.background,prepBackground);
+    assert.equal(input.descriptionPlan,audience==='other'?'sourced-v2':undefined);
+    assert.equal(input.images.length,2);
+    assert.match(input.systemPrompt,/紹介文全体を読み直し/);
+  }
+}
+assert.deepEqual({...p.prepInput(state,photos,'other',true,{descriptionId:'prep-1'})},{backgroundFor:'prep-1'});
+const reviewed={...result,item:'木製チェア',visual_intro:'丸い背もたれです。',reviewed_intro:'木目と丸い背もたれが目を引きます。'};
+const edited=p.resultPatch(j,{...response,text:JSON.stringify(reviewed)});
+assert.equal(p.parseResult(edited.text,30).reviewed_intro,reviewed.reviewed_intro);
 assert.equal(photos.length,2);
 assert.equal(photos[0].base64,'original');
 assert.equal(p.copyOf(state),p.copyOf({...state,price:4000}));

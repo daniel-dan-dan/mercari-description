@@ -36,6 +36,27 @@ function generate(data=sample,gender='other',notes={}) {
   ctx.applyDescriptionResult_(JSON.stringify(data),ctx.photos,ctx.collectMeasurements(),gender);
 }
 const update=notes=>{v.restore(notes);return ctx.syncInspectionNotes_();};
+const editedFan={...sample,reviewed_intro:'リモコンで風量を3段階に切り替えられるので、席を立たずに調節できます。'};
+generate(editedFan);
+assert.deepEqual(text.value.split('\n\n【商品名】')[0],'ご覧いただきありがとうございます✨\n\n'+editedFan.reviewed_intro);
+assert.match(text.value,/【付属品】\n・リモコン/);
+assert.equal(update({operation:'電源が入りません',accessories:'本体のみ'}),true);
+assert.doesNotMatch(text.value,/席を立たずに|リモコン|動作確認済/);
+assert.match(text.value,/電源が入りません/);
+assert.equal(update({}),true);
+assert.match(text.value,/席を立たずに/);
+ctx.restoreState(JSON.parse(JSON.stringify(ctx.collectState())));
+text.value=text.value.replace(editedFan.reviewed_intro,'自分の紹介です。');
+assert.equal(update({operation:'通電のみ'}),true);
+assert.match(text.value,/自分の紹介です/);
+assert.doesNotMatch(text.value,/席を立たずに|動作確認済/);
+generate(editedFan);
+title.value='テスト 扇風機 FAN-103';
+ctx.finalizeMercariTitleEditing_();
+assert.doesNotMatch(text.value,/席を立たずに|FAN-102|3段階/);
+assert.equal(update({operation:'動作確認済み'}),true);
+assert.doesNotMatch(text.value,/席を立たずに|FAN-102|3段階/);
+assert.equal(run('lastAiData.copyBasis.fields.reviewed_intro'),undefined);
 const spoken=s=>v.parse(s,dict);
 for(const [input,missing] of [['電源は入りますが、ボタンが反応しません。','ボタンが反応しません'],
   ['通電のみ確認。音が出ません。','音が出ません'],['通電のみです。ボタンが効きません。','ボタンが効きません'],

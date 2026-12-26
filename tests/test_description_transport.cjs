@@ -57,6 +57,7 @@ function fixture() {
     const req = new Request(url, opts);
     const wire = await req.arrayBuffer();
     const payload = binary ? JSON.parse(opts.body.get('metadata')) : JSON.parse(opts.body);
+    assert.equal(payload.copyEditor, payload.photoCheckMode==='finish' ? 'seller-v1' : undefined);
     const images = [];
     if (binary) {
       assert.match(req.headers.get('content-type'), /^multipart\/form-data; boundary=/);
