@@ -286,3 +286,35 @@ for (const phrase of ['ゲレンデでの滑走に向けた女性用モデルで
   assert.equal(skiCopy.includes('女性用'),phrase.includes('女性用'));
 }
 console.log('PASS photo and feature continuity across household goods, sports and furniture');
+
+// The editor must not trade an observable mechanism for an obvious use or
+// a suggestion to repeat a colour. No brand or model is inferred from a number.
+const sampleBoots={
+  visual_intro:'スキー板に足を固定するためのスキーブーツです。甲とすねのバックルを別々に留められます。',
+  reviewed_intro:'スキー板に足を固定するためのスキーブーツです。赤いウェアや小物を選ぶと色をそろえられます。',
+  research:withFeatures('フレックスは85です。')
+};
+const sampleLead=lead('スキーブーツ ABC-01',sampleBoots);
+assert.equal(sampleLead.split('スキーブーツ').length,2);
+assert.equal(sampleLead.split('ABC-01').length,2);
+assert.match(sampleLead,/甲とすね.*[\s\S]*フレックスは85/);
+assert.doesNotMatch(sampleLead,/足を固定|色をそろえ/);
+const plain=lead('カメラ',{visual_intro:'サンプルのカメラです。写真を撮るためのカメラです。液晶は横に開きます。'});
+assert.equal(plain,'サンプルのカメラです。\n\n液晶は横に開きます。');
+assert.match(lead('カメラ',{visual_intro:'水中で写真を撮るためのカメラです。'}),/水中/);
+assert.match(lead('ジャケット',{visual_intro:'袖の色を合わせるには別売のパーツが必要です。'}),/別売/);
+assert.match(lead('ジャケット',{visual_intro:'紺色のパンツと合わせると、襟の白い刺繍が引き立ちます。'}),/刺繍/);
+const notesOnly=['要確認：ラベルが小さく、型番・仕様を判読できません。'];
+const main='ペダルはハの字に動きます。';
+const featureFirst={...overviewMachine,features:[{text:main,source_url:url},...overviewMachine.features]};
+const editedMovement={research:overviewMachine,photo_notes:notesOnly,visual_intro:'ペダルの表面には凹凸があります。',
+  reviewed_intro:'室内で足踏み運動に使う、サンプル「テスト運動器」のステッパーです。\nペダルの高さは自分に合わせて調節できます。'};
+const stepLead=d=>lead('健康ステッパー テスト運動器',{...editedMovement,...d});
+assert.equal(stepLead({}).split('テスト運動器').length,2);
+assert.equal(stepLead({}).split('ステッパー').length,2);
+assert.match(stepLead({}),/自分に合わせて/);
+assert.match(stepLead({research:featureFirst}),/ハの字/);
+assert.doesNotMatch(stepLead({research:{...featureFirst,status:'needs_review'}}),/ハの字|自分に合わせて/);
+assert.doesNotMatch(stepLead({photo_notes:[...notesOnly,'高さを調節できません。']}),/自分に合わせて/);
+assert.doesNotMatch(stepLead({photo_notes:['動作、型番・仕様を判読できません。']}),/自分に合わせて/);
+console.log('PASS one overview, specific features before colour suggestions, retained operation limits');

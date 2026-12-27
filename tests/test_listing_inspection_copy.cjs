@@ -242,3 +242,25 @@ assert.equal(update({condition:'右袖に傷あり'}),true);
 assert.doesNotMatch(text.value,/【付属品】|【動作確認】/);
 assert.match(text.value,/私の手入力/);
 console.log('PASS negated operation, body-only, accessory conflicts, title and model protection, quantities, live memo edits, reload and condition notices');
+
+// A subsequent inspection can contradict a positive close-up. Refresh
+// only the untouched generated block, including after a restored result.
+{
+  const mark='裾に汚れがあります。';
+  const detail='襟元の形は保たれています。';
+  for (const condition of [mark,mark+'\n'+detail]) {
+    const photoData={...garment,condition,photo_notes:['裾に汚れあり。',detail],mercari_condition:'やや傷や汚れあり'};
+    generate(photoData,'women');
+    assert.equal(text.value.split(detail).length,2);
+    ctx.restoreState(JSON.parse(JSON.stringify(ctx.collectState())));
+    assert.equal(update({condition:'襟元に傷あり'}),true);
+    assert.ok(!text.value.includes(detail));
+    assert.ok(text.value.includes(mark+'襟元に傷があります。'));
+    assert.equal(update({}),true);
+    assert.equal(text.value.split(detail).length,2);
+    text.value=text.value.replace(detail,'襟元の状態は最後の写真をご覧ください。');
+    assert.equal(update({condition:'襟元に傷あり'}),true);
+    assert.match(text.value,/襟元の状態は最後の写真をご覧ください。/);
+  }
+}
+console.log('PASS revised observations preserve manual corrections and recover across reload');

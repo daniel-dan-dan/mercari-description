@@ -226,6 +226,43 @@ assert.equal(v.apply(joined,newEvidence,'other').condition,v.apply(noCanned,newE
 assert.doesNotMatch(v.apply({...noCanned,photo_notes:['要修理']},newEvidence,'other').condition,/まだまだ/);
 console.log('PASS localized observations, no canned wishes and no invented usage claims');
 
+// Synthetic observations. A close-up can justify a good detail about the
+// photographed part, not a clean bill of health for the pair or its use.
+{
+  const scuff='片方のつま先に擦れ跡があります。';
+  const shape='奥の履き口の形は保たれています。';
+  const note='手前の靴のつま先に擦れ跡。'+shape+'要確認：サイズ・素材の表示と靴底全体は写っていません。';
+  const sample={item:'ブーツ',condition:scuff,photo_count:1,photo_notes:[note],mercari_condition:'やや傷や汚れあり'};
+  const extract=(data,notes={})=>form(data,notes).split('【状態】\n')[1].split('\n\n')[0];
+  const added=scuff+'\n'+shape;
+  assert.equal(extract(sample),added);
+  assert.equal(extract({...sample,condition:added}),added);
+  assert.equal(extract({...sample,condition:clean}),clean);
+  assert.equal(sample.condition,scuff);
+  assert.deepEqual(sample.photo_notes,[note]);
+  for (const unsafe of ['履き口の形は保たれていません。','履き口の形が保たれているようです。',
+      '要確認：履き口の形は保たれています。','履き口の形は保たれていますか？','つま先は綺麗です。',
+      '内側に目立つ破れはありません。','説明書の見本／履き口の形は保たれています。',
+      shape+'履き口の縁に傷あり。',shape+'要確認：破れの有無。',shape+'ベルト欠品。']) {
+    assert.equal(extract({...sample,photo_notes:[unsafe]}),scuff,unsafe);
+  }
+  assert.equal(extract({...sample,photo_count:2}),scuff);
+  assert.equal(extract({...sample,photo_count:2,photo_notes:[shape,'別角度の全景']}),scuff);
+  assert.equal(extract({...sample,photo_count:2,photo_notes:['印字が薄れています。','印字は鮮明に残っています。']}),scuff);
+  for(const condition of [scuff,added]) {
+    for(const seller of [{operation:'動作未確認'},{operation:'電源が入りません'},{accessories:'ベルトなし'}]) {
+      assert.equal(extract({...sample,condition},seller),scuff);
+    }
+    const corrected=extract({...sample,condition},{condition:'履き口にシミあり'});
+    assert.equal(corrected,scuff+'履き口にシミがあります。');
+  }
+  const coat={...sample,item:'コート',condition:'裾に汚れがあります。',photo_notes:['胸元の刺繍は鮮明に残っています。']};
+  for (const audience of ['men','women']) {
+    assert.match(form(coat,{},audience),/【状態】裾に汚れがあります。\n胸元の刺繍は鮮明に残っています。/);
+  }
+}
+console.log('PASS condition uses one localized photo fact and respects subsequent inspection');
+
 // Measurements must be a single unambiguous centimetre value.
 for (const sample of ['高さ5.5インチ','縦12.5ミリ','横2.5mm','横30〜32センチ','横30cmから32cm','横2.5箇所','横二十点五ミリ']) {
   const entry=read(sample);
