@@ -1084,7 +1084,9 @@ globalThis.MercariPrep = (() => {
       schedulePoll(100);
     } catch(e) {fail(e);}
   }
-  return {init,generate,submitDraft,decorate,ordered,resume,protectedItem,deletionGuard,refreshReceipt,forget,buttons,photoSelection,pending,resolved,
+  // Reuse photo validation and AI receipts without changing the active input or its draft.
+  const relist = Object.freeze({service, legacyPending, prepInput, parseResult, resultPatch, digestString, canEdit:url=>editUrls.has(url)});
+  return {relist,init,generate,submitDraft,decorate,ordered,resume,protectedItem,deletionGuard,refreshReceipt,forget,buttons,photoSelection,pending,resolved,
     restorePrompt,savedCopies,receiptKey:id=>prefix+id,frozenDraft,frozenItem:id=>frozenDraft(byId(id)),
     ping:(url,version,coverMode)=>{
       versions.set(url,version);
