@@ -1,0 +1,26 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const code = fs.readFileSync(require.resolve('../app.js'), 'utf8');
+const ctx = vm.createContext({});
+vm.runInContext(code.slice(code.indexOf('function writingIntro_('),code.indexOf('function currentDraftPayload_(')), ctx);
+const body = 'ご覧いただきありがとうございます✨\n\n背もたれに丸みがあります。\n\n【商品名】椅子\n\n【状態】\n小傷があります。';
+const item = {product_gender:'other', category:'other', writingBaseline:ctx.writingIntro_(body)};
+assert.equal(item.writingBaseline,'背もたれに丸みがあります。');
+const edited = body.replace('丸みがあります','丸みのある椅子です');
+assert.equal(ctx.draftWritingEdit_(item, edited), null);
+item.description = edited;
+ctx.noteWritingEdit_(item);
+assert.deepEqual({...ctx.draftWritingEdit_(JSON.parse(JSON.stringify(item)),edited)},
+                 {before:item.writingBaseline,audience:'other',category:'other'});
+assert.equal(ctx.draftWritingEdit_(item, body),null);
+assert.equal(ctx.draftWritingEdit_({...item,modelEdited:true}, edited),null);
+item.description=body.replace('小傷','汚れ');
+ctx.noteWritingEdit_(item);
+assert.equal(ctx.draftWritingEdit_(item,item.description),null);
+assert.equal(ctx.writingIntro_('割引の例\n\n'+body),item.writingBaseline);
+assert.equal(ctx.writingIntro_('自由記入のみ'), '');
+assert.equal(ctx.writingIntro_(body.replace('背もたれ','長'.repeat(510))), '');
+assert.ok(code.includes('writingBaseline: writingIntro_(description)') && code.includes('noteWritingEdit_(lastAiData)'));
+assert.ok(code.includes("estimatePhotoPayloadBytes_(extra, 'photos') <= MAX_DRAFT_PAYLOAD_BYTES"));
+console.log('PASS corrected wording only, restored form, unchanged body, bound and receipt');

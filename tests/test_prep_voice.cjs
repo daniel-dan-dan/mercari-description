@@ -237,6 +237,18 @@ console.log('PASS localized observations, no canned wishes and no invented usage
   const added=scuff+'\n'+shape;
   assert.equal(extract(sample),added);
   assert.equal(extract({...sample,condition:added}),added);
+  // Naming a detail of the same part is not a second condition assessment.
+  // Both the generated sentence and a later seller correction must survive.
+  const trim='袖口の形は保たれています。';
+  const sleeve={...sample,item:'ジャケット',condition:'裾にシミがありますが、'+trim,
+    photo_notes:['全体、袖口に小さなボタン／裾にシミ。'+trim+'要確認：品番の表記が写っておらず、品番は不明。']};
+  assert.equal(extract(sleeve),sleeve.condition);
+  assert.equal(extract({...sleeve,condition:'裾にシミがあります。'}),'裾にシミがあります。\n'+trim);
+  assert.equal(extract(sleeve,{condition:'袖口に破れあり'}),'裾にシミがあります。袖口に破れがあります。');
+  for (const note of ['要確認：品番の表記が写っておらず、動作は不明。','袖口に小さなボタンのほつれ。',
+      '袖口に小さなボタン／袖口に変色あり。','袖口が伸びています。','要確認：素材は不明、破損の有無。']) {
+    assert.equal(extract({...sleeve,photo_notes:[trim+note]}),'裾にシミがあります。',note);
+  }
   assert.equal(extract({...sample,condition:clean}),clean);
   assert.equal(sample.condition,scuff);
   assert.deepEqual(sample.photo_notes,[note]);

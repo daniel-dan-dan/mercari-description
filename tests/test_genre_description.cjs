@@ -120,6 +120,26 @@ for (const item of ['ダイニングチェア','ダイニングチェア 2脚セ
 }
 const introWithoutMaker='背もたれに丸みのあるダイニングチェアです。';
 assert.equal(lead('ダイニングチェア',{brand:'---',visual_intro:introWithoutMaker}),introWithoutMaker);
+// A generated or edited paragraph may already identify the complete set.
+// Preserve its other details and any counts for the individual pieces.
+const setFields={brand:'---',brand_en:'---',title_keywords:['3脚セット']};
+const detail='青い座面が目を引く３脚セットです。脚はそれぞれ4本です。';
+for (const reviewed_intro of ['',detail]) {
+  const copy=lead('スツール',{...setFields,visual_intro:detail,reviewed_intro});
+  assert.equal(copy.replace(/\s/g,''),'スツールの3脚セットです。青い座面が目を引きます。脚はそれぞれ4本です。');
+}
+assert.equal(lead('スツール',{...setFields,visual_intro:'スツールの３脚セットです。脚は木製です。'}),
+  'スツールの3脚セットです。\n\n脚は木製です。');
+const place='それぞれ絵柄が違う4枚セットです。';
+assert.equal(lead('小皿 4枚セット',{visual_intro:place}),'サンプルの小皿です。\n\n'+place);
+assert.equal(lead('小皿 4枚セット',{visual_intro:'縁の模様が目を引く4枚セットです。'}),
+  'サンプルの小皿の4枚セットです。\n\n縁の模様が目を引きます。');
+assert.match(lead('ポーチ',{title_keywords:['3点セット'],visual_intro:'口元をひもで締めるつくりです。'}),
+  /^サンプルのポーチです。\n\n口元をひもで締めます。$/);
+const caution='専用の部品が必要な場合は、別売の金具で固定する形です。';
+assert.ok(lead('スタンド',{visual_intro:caution}).includes(caution));
+assert.ok(lead('フットスイッチ',{visual_intro:'足元のペダルを踏む形です。'}).endsWith('足元のペダルを踏みます。'));
+console.log('PASS one set quantity, natural actions, preserved counts and limitations');
 assert.match(h.buildDescriptionSystemPrompt('','other'),/商品概要/);
 assert.match(fan, /風量を切り替えられます/);
 assert.match(fan, /【付属品】[^【]*リモコン/);

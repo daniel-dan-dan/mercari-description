@@ -485,6 +485,15 @@ const INTRO_SPEC_END = {
 };
 const INTRO_SPEC_PATTERN = new RegExp('(' + Object.keys(INTRO_SPEC_END).join('|') +
   ')仕様(?:となって(?:います|おります)|です)(?=。?$)');
+// These describe the way a part works, not the condition of this unit.
+// Never turn an instruction into a claim of functionality ("できます").
+const INTRO_ACTION_END = {
+  '留める':'留めます', '締める':'締めます', '踏む':'踏みます',
+  '調節する':'調節します', '調整する':'調整します', '開閉する':'開閉します',
+  '折りたたむ':'折りたたみます', '固定する':'固定します', '差し込む':'差し込みます',
+};
+const INTRO_ACTION = new RegExp('([をでに]|ずつ)(' + Object.keys(INTRO_ACTION_END).join('|') +
+  ')(?:形|つくり|作り|仕組み)です(?=。?$)');
 const INTRO_POINT_END = {
   ...Object.fromEntries(Object.entries(INTRO_SPEC_END).filter(([s]) => s.endsWith('る'))),
   '見える':'見えます','のぞく':'のぞきます','覗く':'覗きます','映える':'映えます',
@@ -533,6 +542,10 @@ function sellerIntroSentence_(sentence) {
     .replace(INTRO_REASON, (_, verb) => INTRO_VERBS[verb].slice(0,-2) + 'る')
     .replace(INTRO_VERB_END, (_, verb) => INTRO_VERBS[verb])
     .replace(INTRO_SPEC_PATTERN, (_, ending) => INTRO_SPEC_END[ending])
+    .replace(INTRO_ACTION, (_, particle, verb) => particle + INTRO_ACTION_END[verb])
+    .replace(/(バックル|ボタン|留め具)が並び、場所ごとに留められます(?=。?$)/, '$1が並び、一つずつ留められます')
+    .replace(/^(?:前に曲げ[るた]ときの[硬固]さを示す)?フレックス値?は([0-9０-９]+)で、前に曲げ[るた]ときの[硬固]さの目安です(?=。?$)/, 'フレックスは$1です')
+    .replace(/^(?:前に曲げ[るた]ときの[硬固]さを示す)?フレックス値?は(?=[0-9０-９]+です。?$)/, 'フレックスは')
     .replace(INTRO_POINT, (_, ending) => INTRO_POINT_END[ending])
     .replace(/([はもをでに])(調整|調節|収納|開閉|着脱|交換|選択)が?可能(?:です|となって(?:います|おります))(?=。?$)/, '$1$2できます')
     .replace(/([はもをでに])(?:取り外し|取外し)が?可能(?:です|となって(?:います|おります))(?=。?$)/, '$1取り外せます')
@@ -1476,7 +1489,10 @@ async function init() {
     finalizeMercariTitleEditing_();
   });
   el('result-text').addEventListener('input', () => {
-    if (lastAiData) lastAiData.description = el('result-text').value;
+    if (lastAiData) {
+      lastAiData.description = el('result-text').value;
+      noteWritingEdit_(lastAiData);
+    }
     scheduleSave();
     updateDraftChecklist();
   });
@@ -3105,6 +3121,7 @@ function buildAppealWritingRules_(productGender = getSelectedProductGender()) {
 - まず、この品を比べている購入者が一番知りたいことを考える。使う場面と、そこで役立つ具体的な形や機能を、読み手がつながりを追える順で紹介する。根拠の薄い使い方は足さない。
 - 買い手が自分で使う場面を一つ思い浮かべられるように。使い勝手を伝えるときは、どの部分がどう働くか、写真や確認済みの資料を根拠に書く。効能や体感を創作しない。同じ色の小物で色をそろえる等、後付けのメリットは不要。
 - 商品概要はアプリで「ブランドの品名『型番』です。」と紹介する。続きの本文だけを書く。メーカー・型番・種類を繰り返さず、実物を見て目に留まる点から話し始める。仕様と品名を一文に詰め込まない。
+- セットの数量は品名に任せて本文で繰り返さない。個々の違いや部品の数は残す。「〜する形です」「〜するつくりです」のような回りくどい文末は「〜します」と言い切る。条件や制限は省かず、動作の保証はしない。
 - その部分をどう使うか、手に取る人に何が伝わるかを普段の言葉でつなぐ。使い方が自明な品の定義、用語の括弧解説、どの商品にも合う売り文句を足さない。使い道や体感が分からなければ、実物の違いだけで十分。
 - 選ぶのに必要な数値は短い一文で添え、単位・対象サイズ・適用条件を残す。数値をもとに適性や快適さを決めつけない。
 - 品名や色の羅列、決まり文句の挨拶は省く。自然な段落は段落のまま、関連する話を細切れにしない。合わせる物や選ぶ理由を伝えたら、改めておすすめしない。
@@ -5885,9 +5902,13 @@ function productOverview_(data, details, research = null) {
   kind = kind.split(/\s+/).filter(w=>!/(?:付き|つき|付属|同梱)$/.test(w)).join(' ');
   // Catalogue collaboration names and long lists remain in the name section.
   if (kind.includes('×') || kind.length>32) return details;
-  const setInName=kind.match(/(?:椅子|イス|チェア|スツール)(?:\s*の?\s*)([2-9２-９]脚セット)$/)?.[1];
+  // Only extract a count explicitly in the item name. A keyword like
+  // "3点セット" can describe an accessory kit rather than the main item.
+  const setInName=kind.match(/[^0-9０-９.．]((?:[2-9２-９]|[1-9１-９][0-9０-９])(?:脚|本|台|点|個|枚|着|冊|客|足|組)セット)$/)?.[1];
   if (setInName) kind=kind.slice(0,-setInName.length).replace(/の\s*$/,'').trim();
   if (!kind || kind===brand || /^\d+$/.test(kind)) return details;
+  const set = setInName || (/(?:椅子|イス|チェア|スツール)$/.test(kind) &&
+    titleFeatureWords_(getAiTitleKeywordList(data).join(' '),data).split(/\s+/).find(w=>/^[2-9２-９]脚セット$/.test(w)));
   // Remove repeated identity-only lines, even when a model number and
   // the item type swap places. Preserve any additional qualifiers.
   const keyOf = s=>nameKey_(s).replace(/[「」\s]/g,'');
@@ -5899,22 +5920,36 @@ function productOverview_(data, details, research = null) {
       names.add(keyOf(prefix+name));
     }
   }
+  if (set) {
+    for (const name of [...names]) {
+      names.add(name+'の'+keyOf(set));
+      names.add(name+keyOf(set));
+    }
+    names.add(keyOf(set));
+  }
   const statement = s=>names.has(keyOf(s.trim().replace(/(?:です|になります|となります)。$/,'')));
-  const hasSummary = brand || model || setInName || data.photo_notes?.length;
+  const hasSummary = brand || model || set || data.photo_notes?.length;
   if (hasSummary) {
     details = details.split(/(?<=[。！？])/).filter(s=>!statement(s) && !emptySellingPoint_(s)).join('').trim();
+  }
+  // Only trim an exact repeated quantity, never an approximate match or
+  // a different item's count. For free prose leave the complete sentence
+  // intact and simply omit the duplicated count from the generated line.
+  if (set) {
+    const same = value => keyOf(value) === keyOf(set);
+    details = details
+      .replace(/(^|[。\n])(?:同じ形の|同形の)?([0-9０-９]+.セット)で、(?=[^。\n])/g,
+        (whole, prefix, value) => same(value) ? prefix : whole)
+      .replace(/が目を引く([0-9０-９]+.セット)です(?=。|$)/g,
+        (whole, value) => same(value) ? 'が目を引きます' : whole);
   }
   const first = details.split(/[。\n]/,1)[0];
   const includes = (s,term)=>!!nameKey_(term) && includesProductWord_(nameKey_(s),term);
   const maker = brand && !includes(kind,brand) && !includes(model,brand) ? brand+'の' : '';
   const series = model ? '「'+model+'」' : '';
-  const set = /(?:椅子|イス|チェア|スツール)$/.test(kind) && (setInName ||
-    titleFeatureWords_(getAiTitleKeywordList(data).join(' '),data).split(/\s+/).find(w=>/^[2-9２-９]脚セット$/.test(w)));
+  const addSet = set && !kind.includes(set) && !new RegExp('(?:^|[^0-9])'+keyOf(set)).test(details.normalize('NFKC'));
   const alreadyNamed = includes(first,model) || includes(first,brand) || includes(first,data.brand_en);
-  const summary = maker+kind+series+(set && !kind.includes(set) ? 'の'+set : '')+'です。';
-  if (set) {
-    details = details.replace(new RegExp('(^|[。\\n])(?:同じ形の|同形の)?'+set+'で、(?=[^。\\n])','g'),'$1');
-  }
+  const summary = maker+kind+series+(addSet ? 'の'+set : '')+'です。';
   // Some saved responses already introduce the item. Keep complete natural
   // sentences, and never insert a brand between a modifier and its noun.
   const replaceFirst = line=>[line,details.slice(first.length).replace(/^。/,'').trim()].filter(Boolean).join('\n');
@@ -5928,7 +5963,7 @@ function productOverview_(data, details, research = null) {
       details=replaceFirst(line);
     } else if (alreadyNamed) return details;
   } else if (includes(first,kind) && /(?:です|になります|となります)$/.test(first)) {
-    if (set && !first.includes(set) && first.endsWith(kind+'です') && !/[0-9０-９]脚/.test(first)) {
+    if (addSet && first.endsWith(kind+'です') && !/[0-9０-９](?:脚|本|台|点|個|枚|着|冊|客|足|組)/.test(first)) {
       return replaceFirst((alreadyNamed ? '' : maker)+first.slice(0,-2)+(alreadyNamed ? '' : series)+'の'+set+'です。');
     }
     if (alreadyNamed || (!maker && !series)) return details;
@@ -6089,15 +6124,25 @@ function observedConditionEnding_(data, text) {
   const status = [data.item, data.condition, review.operation, review.extras, data.voiceSections, ...notes].join('\n');
   const lines = notes.flatMap(note => note.split(/[。\n]/).map(s => s.trim()).filter(Boolean));
   const labelOnly = /^要確認[：:]\s*(?:サイズ|素材|品番|型番|ブランド|メーカー)(?:[・、とや](?:サイズ|素材|品番|型番))*(?:の?(?:表示|表記|タグ|ラベル))?(?:と(?:靴底|底面|背面|裏面)(?:全体)?)?[はが]?(?:写っていません|写っていない|不明|読めません|判読不可)$/;
+  const unreadableLabel = /^要確認[：:]\s*(?:サイズ|素材|品番|型番|ブランド|メーカー)(?:の?(?:表示|表記|タグ|ラベル))?[はが]?(?:写っておらず|写っていないため|読めず|確認できず)、(?:表記)?(?:サイズ|素材|品番|型番|ブランド|メーカー)[はが]?(?:不明|判読不可)$/;
   const caution = usageCaution_(data, review, data.voiceSections || '') ||
-    lines.some(line => /要確認/.test(line) && !labelOnly.test(line)) ||
+    lines.some(line => /要確認/.test(line) && !labelOnly.test(line) && !unreadableLabel.test(line)) ||
     /ジャンク|不動|欠損|紛失|壊れ|破断|変形|補修|修理|劣化|腐食|深い傷|使用困難|動作不明|部品取り|[がは]欠け|破れ[はが]?あり(?!ません)|通電のみ|要点検/.test(status) ||
     /本体のみ|欠品|なし|無し|別売/.test([review.extras,data.voiceSections].join('\n')) ||
     !['目立った傷や汚れなし','やや傷や汚れあり'].includes(data.mercari_condition);
   // Only a complete statement about a visible part can be quoted. An
   // inventory number, a guessed feature or absence of a defect is not one.
   const good = /^(?:(手前|奥)側?の(?:(?:靴|ブーツ|スニーカー)の)?)?((?:側面の|正面の|背面の|胸元の)?(履き口|かかと|アッパー|袖口|襟元|裏地|持ち手|内側|刺繍|プリント|印字|ロゴ|背もたれ|座面|天板|グリップ|ペダル|操作パネル)(?:の(?:形|張り)[はが]保たれています|(?:の(?:形|張り|柄))?[はが](?:(?:きれい|綺麗|鮮明)に(?:保たれて|残って)います|(?:きれい|綺麗)(?:な状態)?です)))$/;
-  const info = notes.join('\n').normalize('NFKC');
+  // A second mention can be a neutral description of a nearby component.
+  // Treat any other observation as a potential conflict, even on another
+  // photo. Never ignore a correction, an ambiguous note or a missing part.
+  const conflict = (line, part) => lines.some(other => other !== line && other.normalize('NFKC')
+    .split(/[、,/;；]/).some(clause => {
+      const text = clause.trim();
+      if (!text.includes(part)) return false;
+      return !text.startsWith(part) ||
+        !/^(?:に|には|の)(?:幅広の?|細い|太い|大きな|小さな)?(?:ベルト|ストラップ|ボタン|ポケット|ファスナー|リボン|刺繍|ロゴ|飾り)(?:あり|付き|が(?:付いて|ついて)います)?$/.test(text.slice(part.length));
+    }));
   for (const line of lines) {
     const matched = line.match(good);
     if (!matched) continue;
@@ -6109,7 +6154,7 @@ function observedConditionEnding_(data, text) {
     const before = pieces[0].trimEnd().replace(/ますが、$/, 'ます。');
     const present = pieces.length === 2 && mark.test(before);
     const without = present ? (before + pieces[1]).trim() : text;
-    if (caution || without.includes(part) || info.split(part).length !== 2) {
+    if (caution || without.includes(part) || conflict(line,part)) {
       if (present) return without;
       continue;
     }
@@ -6262,6 +6307,8 @@ function syncInspectionNotes_(selectedGrade) {
     if (contents[0] === previous[0]) {
       contents[0] = revised[0];
       if (data.generatedOpening) data.generatedOpening = revised[0];
+      data.writingBaseline = writingIntro_(revised[0] + '\n\n【商品名】');
+      delete data.writingEdited;
     } else retained = true;
   }
   for (const key of ['状態','付属品','動作確認']) {
@@ -6466,6 +6513,8 @@ function checkEditedModel_() {
   data.other_review=newReview;
   data.visual_intro='';
   delete data.generatedOpening;
+  delete data.writingBaseline;
+  delete data.writingEdited;
   delete data.reviewed_intro;
   data.item=title.value;
   data.title_keywords=[];
@@ -7035,6 +7084,7 @@ function applyDescriptionResult_(rawText, analysisPhotos, measurements, audience
     item: aiData.item,
     generatedTitle: title,
     generatedName: buildDescriptionProductName(aiData, title),
+    writingBaseline: writingIntro_(description),
     copyBasis,
     voiceConflict: aiData.voiceConflict === true,
     ...(isNonApparelProductAudience() ? {
@@ -10935,7 +10985,12 @@ async function startDraftJob_(initialTunnelUrl, payload, options = {}) {
     }
   }
 
-  const upload = options.upload || buildPhotoUpload_(tunnelUrl, payload, 'photos');
+  let uploadPayload = payload;
+  if (options.writingEdit && !options.upload) {
+    const extra = {...payload, writingEdit:options.writingEdit};
+    if (estimatePhotoPayloadBytes_(extra, 'photos') <= MAX_DRAFT_PAYLOAD_BYTES) uploadPayload = extra;
+  }
+  const upload = options.upload || buildPhotoUpload_(tunnelUrl, uploadPayload, 'photos');
   for (let attempt = 1; attempt <= DRAFT_START_MAX_ATTEMPTS; attempt += 1) {
     if (signal?.aborted) throw makeDraftWaitCancelledError_();
     if (attempt > 1) {
@@ -11169,6 +11224,27 @@ function phoneReviewSource_() {
   };
 }
 
+// Only direct edits between the greeting and the first item heading qualify.
+// This optional hint never enters the receipt fingerprint or Mercari form.
+function writingIntro_(value) {
+  const prefix = String(value || '').split('【商品名】');
+  const parts = prefix[0].split('ご覧いただきありがとうございます✨');
+  const intro = parts.length === 2 && prefix.length > 1 ? parts[1].trim() : '';
+  return intro.length <= 500 ? intro : '';
+}
+
+function noteWritingEdit_(item) {
+  const edited = writingIntro_(item.description);
+  if (item.writingBaseline && edited && edited !== item.writingBaseline) item.writingEdited = edited;
+  else delete item.writingEdited;
+}
+
+function draftWritingEdit_(item, description) {
+  if (!item?.writingBaseline || !item.writingEdited || item.writingEdited === item.writingBaseline ||
+      item.writingEdited !== writingIntro_(description) || item.modelEdited) return null;
+  return {before:item.writingBaseline, audience:item.product_gender, category:item.category};
+}
+
 function currentDraftPayload_() {
   const price = el('price-input').value;
   const mercariCategoryKey = getSelectedMercariCategoryKey();
@@ -11267,6 +11343,7 @@ async function saveDraft() {
   try {
     draftFeedbackSignature = draftFormSignature_();
     const draftPayload = currentDraftPayload_();
+    const writingEdit = draftWritingEdit_(lastAiData, draftPayload.payload.description);
     const draftOperation = getOrCreateDraftOperation_(draftPayload.payload, Date.now(), getCurrentProductWorkflowId_());
     draftOperationId = draftOperation.operationId;
     draftReused = draftOperation.reused;
@@ -11286,6 +11363,7 @@ async function saveDraft() {
     const startedDraft = draftOperation.completed
       ? { completed: true, data: draftOperation.completedResult }
       : await startDraftJob_(tunnelUrl, draftPayload.payload, {
+      writingEdit,
       operationId: draftOperation.operationId,
       reused: draftOperation.reused,
       changedPayload: draftOperation.changedPayload,
