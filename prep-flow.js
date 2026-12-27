@@ -984,6 +984,7 @@ globalThis.MercariPrep = (() => {
       draftSaveInProgress=true;
       setDraftSubmissionLock_(true);
       const payload=currentDraftPayload_().payload;
+      const writingEdit=draftWritingEdit_(lastAiData,payload.description);
       const url=await getMercariServiceUrl();
       lastUrl=url;
       const previousReceipts=readDraftOperations_();
@@ -993,7 +994,7 @@ globalThis.MercariPrep = (() => {
       retry=entry.reused && previousReceipts.some(r=>r.operationId===op && r.notSaved);
       // Convert photos before marking this product as sending. If conversion
       // fails there was no request, and the user can still replace the photo.
-      const upload=!entry.completed && (created || retry) ? buildPhotoUpload_(url,payload,'photos') : null;
+      const upload=!entry.completed && (created || retry) ? buildDraftUpload_(url,payload,writingEdit) : null;
       const j=await modify(row.id,old=>{
         if(saved(old)||drafting(old)||unresolved(old?.status))throw Error('この商品は処理済みか確認待ちです。');
         return {draftId:op,workflow,unsentChanges:!!entry.changedPayload,draftStatus:'sending',draftMisses:0,draftNote:'メルカリに保存中',attention:false,

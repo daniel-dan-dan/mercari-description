@@ -10985,12 +10985,7 @@ async function startDraftJob_(initialTunnelUrl, payload, options = {}) {
     }
   }
 
-  let uploadPayload = payload;
-  if (options.writingEdit && !options.upload) {
-    const extra = {...payload, writingEdit:options.writingEdit};
-    if (estimatePhotoPayloadBytes_(extra, 'photos') <= MAX_DRAFT_PAYLOAD_BYTES) uploadPayload = extra;
-  }
-  const upload = options.upload || buildPhotoUpload_(tunnelUrl, uploadPayload, 'photos');
+  const upload = options.upload || buildDraftUpload_(tunnelUrl, payload, options.writingEdit);
   for (let attempt = 1; attempt <= DRAFT_START_MAX_ATTEMPTS; attempt += 1) {
     if (signal?.aborted) throw makeDraftWaitCancelledError_();
     if (attempt > 1) {
@@ -11243,6 +11238,15 @@ function draftWritingEdit_(item, description) {
   if (!item?.writingBaseline || !item.writingEdited || item.writingEdited === item.writingBaseline ||
       item.writingEdited !== writingIntro_(description) || item.modelEdited) return null;
   return {before:item.writingBaseline, audience:item.product_gender, category:item.category};
+}
+
+function buildDraftUpload_(url, payload, writingEdit) {
+  let send = payload;
+  if (writingEdit) {
+    const extra = {...payload, writingEdit};
+    if (estimatePhotoPayloadBytes_(extra, 'photos') <= MAX_DRAFT_PAYLOAD_BYTES) send = extra;
+  }
+  return buildPhotoUpload_(url, send, 'photos');
 }
 
 function currentDraftPayload_() {
