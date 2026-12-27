@@ -105,8 +105,9 @@
   };
   const savedIDs=()=>Array.from(selected);
   let snapshot=null, session=0, page='list', pending=null, polling=0, saving=false, filter='all', query='', busy=false, user='';
-  let counter=0, reading=null, misses=0;
+  let counter=0, reading=null, misses=0, watching=null;
   const methods=new WeakMap();
+  const shippingTouched=new WeakSet();
   const selected=new Set(), drafts=new Map(), approved=new Set(), disposers=new Set();
   const stateKey=()=> 'relist-v1:'+user;
   const sameDevice=()=>hasMercariDeviceCredential_()&&user&&localStorage.getItem(MERCARI_DEVICE_ID_KEY)===user;
@@ -129,21 +130,33 @@
   }
   function release() {
     ++counter;
+    watching?.abort();
+    watching=null;
     for(const stop of disposers)stop();
     disposers.clear();
   }
   const active=()=>snapshot?.jobs.some(j=>['queued','running'].includes(j.state));
-  // 受付照合・保存中は履歴の読取りだけを続け、確定・画面を離れた時・連続未確認で止める。
-  // 復帰時はタイマーを待たず照合する。受付結果が不明でも保存を再送しない。
+  // 受付照合から開始。処理中だけMacの状態変化を待ち、確定・画面終了・連続失敗で停止。
+  // 待機はGETだけ。手動照会・復帰時は古い待機を破棄し、保存は再送しない。
   const maxMisses=5;
   function schedule(immediate=false) {
     clearTimeout(polling);
-    if(!dialog.open||page!=='history'||document.visibilityState!=='visible'||
-        saving||busy||reading===counter||!sameDevice()||(!active()&&!pending))return;
-    if(immediate)void refresh({silent:true});
-    else if(misses<maxMisses)polling=setTimeout(()=>refresh({silent:true}),5500);
+    if(!dialog.open||page!=='history'||saving||busy||!sameDevice()||(!active()&&!pending))return;
+    if(immediate) {
+      if(document.visibilityState==='visible')void refresh({silent:true,now:true});
+      return;
+    }
+    if(reading===counter||misses>=maxMisses)return;
+    const seq=counter;
+    const watch=active()&&!pending&&!misses&&/^[0-9a-f]{32}$/.test(snapshot.watch||'')?snapshot.watch:'';
+    if(watch) {
+      // Timers in background tabs can be suspended. Keep a single bounded read in flight.
+      Promise.resolve().then(()=>{if(seq===counter)void refresh({silent:true,watch});});
+    } else if(document.visibilityState==='visible'){
+      polling=setTimeout(()=>seq===counter&&refresh({silent:true}),misses?5500:2200);
+    }
   }
-  const wake=()=>schedule(true);
+  const wake=()=>{if(document.visibilityState==='visible')schedule(true);else clearTimeout(polling);};
   function navigate(next) {
     release();page=next;body.replaceChildren();body.scrollTop=0;
     nav.replaceChildren();bar.replaceChildren();bar.hidden=true;
@@ -164,13 +177,13 @@
     else if(next==='edit')editPage();
     else listPage();
   }
-  async function request(data) {
-    const url=await getMercariServiceUrl();
-    if(!sameDevice())throw Error('接続を確認してください。');
-    const options={cache:'no-store',redirect:'error'};
+  async function request(data,{suffix='',signal}={}) {
+    const url=await getMercariServiceUrl(undefined,{signal});
+    if(signal?.aborted||!sameDevice())throw Error('接続を確認してください。');
+    const options={cache:'no-store',redirect:'error',signal};
     if(data)Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json',
       'X-Operation-Id':data.operationId||createOperationId_('relist')},body:JSON.stringify(data)});
-    const r=await fetchWithTimeout(url+endpoint,options,data?90000:30000);
+    const r=await fetchWithTimeout(url+endpoint+suffix,options,data?90000:30000);
     const reply=await readJsonResponse(r,'再出品');
     if(!r.ok||reply?.ok!==true) {
       const reasons={
@@ -189,18 +202,25 @@
     }
     return reply;
   }
-  async function refresh({ids, silent=false}={}) {
+  async function refresh({ids, silent=false, watch='', now=false}={}) {
+    if((now||!silent)&&watching){
+      ++counter;watching.abort();watching=null;
+    }
     if(reading===counter||saving||busy)return;
     clearTimeout(polling);
     if(!sameDevice()) {status('設定でこの端末とMacを接続してください。'); return;}
-    const key=session,seq=++counter,old=page;
+    const key=session,seq=++counter,old=page,started=Date.now();
+    const wait=watch?new AbortController():null;
+    watching=wait;
     reading=seq;
     if(!silent)misses=0;
     if(!silent)status('Macから元の出品情報を読み込んでいます…');
     try {
-      const data=await request();
+      const data=await request(null,wait?{suffix:'?watch='+watch,signal:wait.signal}:{});
       if(!current(key)||seq!==counter||saving||busy)return;
       if(!validList(data))throw Error();
+      // Old or non-waiting servers should never get a tight loop of identical GET requests.
+      if(wait&&data.watch===watch&&Date.now()-started<1000)delete data.watch;
       snapshot=data;
       if(pending&&pending.ids.every(id=>data.jobs.some(job=>job.operationId===pending.op&&job.id===id)))remember(null);
       misses=pending?misses+1:0;
@@ -226,6 +246,7 @@
         '照合結果を取得できません。Macの接続を確認して読み直してください。');
       if(!snapshot)body.replaceChildren(action('再読込み',()=>refresh({ids})));
     } finally {
+      if(watching===wait)watching=null;
       if(reading===seq)reading=null;
       // 成功時は render → navigate で次回を予約済み。古い画面からの応答は破棄。
       if(seq===counter&&current(key))schedule();
@@ -363,7 +384,36 @@
     group.append(field('カテゴリー（階層を > で区切る）',path));
     return group;
   }
+  // Only selected, active items need a lookup. Process them one at a time and stop on
+  // navigation. An edit (including choosing a blank/custom option) always takes priority.
+  async function fillShipping(entries) {
+    if(!entries.length)return;
+    const key=session,seq=counter,ctrl=new AbortController();
+    disposers.add(()=>ctrl.abort());
+    const live=()=>!ctrl.signal.aborted&&current(key)&&counter===seq&&page==='edit'&&!saving;
+    for(const {row,d,mode,change} of entries){
+      if(!live())return;
+      const eligible=()=>drafts.get(row.id)===d&&selected.has(row.id)&&!guard(row)&&
+        d.revision===row.revision&&!methods.has(d)&&!shippingTouched.has(d)&&!d.mercari_shipping;
+      if(!eligible())continue;
+      const original=mode.options[0].textContent;
+      mode.options[0].textContent='配送方法を確認中…';
+      try{
+        const suffix='/shipping?'+new URLSearchParams({id:row.id,revision:row.revision});
+        const result=await request(null,{suffix,signal:ctrl.signal});
+        if(!live())return;
+        if(!eligible()||mode.value!==''||result.id!==row.id||result.revision!==row.revision||
+            !shippingMethods.includes(result.method))continue;
+        mode.value=result.method;
+        d.mercari_shipping=result.method;
+        change();
+      }catch(_){
+        // Keep manual selection available. Do not infer a method from the fee payer.
+      }finally{mode.options[0].textContent=original;}
+    }
+  }
   function editPage() {
+    const lookups=[];
     body.append(note('元の出品は変わりません。実物・価格・配送を確認した商品だけ、Macで下書きに保存します。'));
     if(selected.size>1){
       const batch=box();batch.append(node('strong','選択した商品の価格をまとめて変更'),picker(null,(mode,n)=>{
@@ -373,7 +423,7 @@
         render('edit');
       }),note('初回記録額は初めて確認した金額です。90％は1円未満切り捨てです。'));
       batch.append(node('strong','配送方法をまとめて指定'),shippingPicker('',value=>{
-        for(const id of selected){drafts.get(id).mercari_shipping=value;approved.delete(id);}
+        for(const id of selected){const d=drafts.get(id);shippingTouched.add(d);d.mercari_shipping=value;approved.delete(id);}
         render('edit');status(selected.size+'件の配送を「'+value+'」に設定しました。');
       },true));
       body.append(batch);
@@ -385,12 +435,13 @@
       send.disabled=ready!==selected.size||!!pending||busy||saving;
       send.textContent=manual?'元の出品をメルカリで操作':ready===selected.size?ready+'件を下書き保存':ready+' / '+selected.size+'件 確認済み';
     }
-    for(const id of selected)body.append(editorCard(rowBy(id),count));
+    for(const id of selected)body.append(editorCard(rowBy(id),count,lookups));
     body.append(note('個別に購入・取引中でないことを確かめてから公開してください。二重出品や検索順位を上げるための繰り返し再出品は避けてください。'));
     footer(action('商品選択',()=>render('list')),send);count();
     if(selected.size===1)body.querySelector('details').open=true;
+    void fillShipping(lookups);
   }
-  function editorCard(row,count) {
+  function editorCard(row,count,lookups) {
     const d=getDraft(row), card=node('details',null,'rl-box rl-card');
     const top=node('summary'), name=node('strong'), price=node('span',null,'rl-price');
     top.append(name,price);card.append(top);
@@ -452,7 +503,11 @@
     shipping.append(node('h3','カテゴリー・配送'),categoryPicker(row,d,change));
     for(const [k,label] of [['mercari_brand','ブランド'],['mercari_size','サイズ'],['mercari_condition','商品の状態'],['mercari_shipping','配送方法'],['mercari_shipping_area','発送元の都道府県']]) {
       if(k==='mercari_shipping'){
-        shipping.append(node('span',label,'rl-field'),shippingPicker(d[k],value=>{d[k]=value;change();}));
+        const picker=shippingPicker(d[k],value=>{shippingTouched.add(d);d[k]=value;change();});
+        shipping.append(node('span',label,'rl-field'),picker);
+        if(!d[k]&&row.status==='on_sale'&&/^[0-9a-f]{64}$/.test(row.revision)){
+          lookups.push({row,d,mode:picker.querySelector('select'),change});
+        }
         continue;
       }
       const options=k==='mercari_condition'?choices:k==='mercari_shipping_area'?areas:null;

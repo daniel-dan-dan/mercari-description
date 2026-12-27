@@ -39,13 +39,13 @@ console.log('再出品候補・価格・下書き・重複抑止・キャッシ�
 // Exercise the real dialog and transport callbacks with a fake clock, no network.
 const vm=require('node:vm');
 const settled=()=>new Promise(resolve=>setImmediate(resolve));
-function fixture({lost=false}={}){
+function fixture({lost=false,initial=doc,shipping,pick=[row.id]}={}){
   class Element {
     constructor(tag){this.tag=tag;this.children=[];this.options=[];this.scrollTop=0;}
     append(...nodes){this.children.push(...nodes);}
     replaceChildren(...nodes){this.children=nodes;}
     addEventListener(type,fn){this['on'+type]=fn;}
-    setAttribute(){}
+    setAttribute(k,v){this[k]=v;}
     cloneNode(){return new Element(this.tag);}
     add(option){this.options.push(option);}
     showModal(){this.open=true;}
@@ -59,15 +59,17 @@ function fixture({lost=false}={}){
   const document=new Element('document'),window=new Element('window');
   document.visibilityState='visible';document.createElement=tag=>new Element(tag);
   let timer=0,reads=0,posts=0;
-  const queue=[doc], op='relist-fixture', key='relist-v1:test';
-  const ctx={el,document,window,Blob,confirm:()=>true,Option:class{},MERCARI_CATEGORY_OPTIONS:[],
+  const queue=[initial], op='relist-fixture', key='relist-v1:test', calls=[];
+  const ctx={el,document,window,Blob,AbortController,URLSearchParams,confirm:()=>true,Option:class{},MERCARI_CATEGORY_OPTIONS:[],
     MERCARI_DEVICE_ID_KEY:'device',hasMercariDeviceCredential_:()=>true,
     localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},
-    location:{hash:'#relist='+row.id},history:{replaceState(){}},
+    location:{hash:'#relist='+pick.join(',')},history:{replaceState(){}},
     setTimeout:(fn,ms)=>{timers.set(++timer,{fn,ms});return timer;},clearTimeout:id=>timers.delete(id),
     createOperationId_:()=>op,getMercariServiceUrl:async()=>'https://fixture.invalid',
     readJsonResponse:async response=>response,
     fetchWithTimeout:async(url,opts)=>{
+      calls.push({url,opts});
+      if(url.includes('/shipping?'))return shipping(url,opts);
       if(opts.method==='POST'){
         posts++;
         if(lost)throw Error('ack lost');
@@ -81,7 +83,7 @@ function fixture({lost=false}={}){
   vm.runInNewContext(fs.readFileSync('relist.js','utf8'),ctx);
   const nodes=()=>el('relist-body').all();
   const state=(state,operationId=op)=>({...doc,jobs:[{id:row.id,operationId,state}]});
-  return {el,window,document,store,key,timers,state,queue,
+  return {el,window,document,store,key,timers,state,queue,calls,nodes,
     text:()=>nodes().map(x=>x.textContent).join(' '),counts:()=>[reads,posts],
     async submit(){
       await settled();
@@ -161,4 +163,81 @@ async function recovery(){
   assert.equal(g.text(),'');assert.equal(g.timers.size,0);assert.deepEqual(g.counts(),[3,1]);
   console.log('再出品履歴の自動読取・画面復帰・一時障害・受付未確認・再送なしの試験 成功');
 }
-recovery().catch(error=>{console.error(error);process.exitCode=1;});
+async function shippingAndWatch(){
+  const blank={...row,mercari_shipping:'',revision:'a'.repeat(64)};
+  const initial={...doc,items:[blank]};
+  const result={ok:true,id:row.id,revision:blank.revision,method:'ゆうゆうメルカリ便'};
+  const pick=x=>x.nodes().find(n=>n['aria-label']==='配送方法');
+  const check=x=>x.nodes().find(n=>n.className==='rl-check'&&n.children[1]?.textContent?.startsWith('実物')).children[0];
+  const one=fixture({initial,shipping:async()=>result});
+  await settled();
+  assert.equal(pick(one).value,result.method);
+  assert.equal(check(one).disabled,false);
+  assert.equal(check(one).checked,false);
+  assert.equal(one.calls[1].url,'https://fixture.invalid/inventory/relist/shipping?id='+row.id+'&revision='+blank.revision);
+  one.queue.push(one.state('saved'));
+  await one.submit();
+  const sent=JSON.parse(one.calls.find(c=>c.opts.method==='POST').opts.body).items;
+  assert.deepEqual(sent,[{...newDraft(blank),mercari_shipping:result.method}]);
+  for(const patch of [{id:ids[3]},{revision:'old'},{method:''},{method:'未確認'},{ok:false}]){
+    const skipped=fixture({initial,shipping:async()=>({...result,...patch})});
+    await settled();
+    assert.equal(pick(skipped).value,'');
+    assert.equal(check(skipped).disabled,true);
+    assert.equal(skipped.counts()[1],0);
+  }
+  for(const value of ['らくらくメルカリ便','custom','']){
+    let resolve;
+    const edit=fixture({initial,shipping:()=>new Promise(r=>{resolve=r;})});
+    await settled();const control=pick(edit);
+    control.value=value;control.onchange();resolve(result);await settled();
+    assert.equal(control.value,value,'late result cannot replace manual selection');
+  }
+  const other={...blank,id:ids[0]};
+  let resolveFirst;
+  const both=fixture({initial:{...doc,items:[blank,other]},pick:[row.id,other.id],
+    shipping:()=>new Promise(r=>{resolveFirst=r;})});
+  await settled();
+  assert.equal(both.calls.length,2,'only one shipping request at a time');
+  const bulk=both.nodes().find(n=>n['aria-label']==='配送方法をまとめて指定');
+  bulk.value='らくらくメルカリ便';bulk.onchange();
+  both.nodes().find(n=>n.textContent==='配送を一括適用').onclick();
+  assert.ok(both.calls[1].opts.signal.aborted);
+  resolveFirst(result);await settled();
+  const individual=both.nodes().filter(n=>n['aria-label']==='配送方法');
+  assert.deepEqual(individual.map(n=>n.value),['らくらくメルカリ便','らくらくメルカリ便']);
+  assert.equal(both.calls.length,2);
+  const token='c'.repeat(32);
+  const watch=x=>({...x.state('running'),watch:token});
+  let finish;
+  const a=fixture();
+  a.queue.push(watch(a),new Promise(ok=>{finish=ok;}));
+  await a.submit();await settled();
+  assert.equal(a.timers.size,0);
+  assert.equal(a.calls.at(-1).url,'https://fixture.invalid/inventory/relist?watch='+token);
+  a.document.visibilityState='hidden';a.document.onvisibilitychange();
+  finish({...a.state('saved'),effects:[{id:row.id,title:row.title,summary:'完了した履歴'}]});
+  await settled();assert.match(a.text(),/下書き保存済み/);assert.match(a.text(),/完了した履歴/);
+  assert.deepEqual(a.counts(),[3,1]);assert.equal(a.timers.size,0);
+  for(const event of ['manual','focus','close']){
+    const b=fixture();
+    b.queue.push(watch(b),new Promise(ok=>{finish=ok;}),b.state('saved'));
+    await b.submit();await settled();
+    const waiting=b.calls.at(-1).opts.signal;
+    if(event==='manual')await b.el('relist-actions').children[0].onclick();
+    else if(event==='focus')b.window.onfocus();
+    else b.el('relist-close').onclick();
+    await settled();assert.ok(waiting.aborted);
+    finish(b.state('running'));await settled();
+    if(event==='close')assert.equal(b.text(),'');
+    else assert.match(b.text(),/下書き保存済み/);
+    assert.equal(b.counts()[1],1);assert.equal(b.timers.size,0);
+  }
+  const c=fixture();
+  c.queue.push(watch(c),watch(c),c.state('saved'));
+  await c.submit();await settled();assert.equal(c.timers.size,1);
+  await c.tick();assert.match(c.text(),/下書き保存済み/);
+  assert.deepEqual(c.counts(),[4,1]);
+  console.log('元の配送方法・手動優先・複数選択・保存完了通知・遅延応答破棄の試験 成功');
+}
+recovery().then(shippingAndWatch).catch(error=>{console.error(error);process.exitCode=1;});
