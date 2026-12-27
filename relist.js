@@ -105,7 +105,7 @@
   };
   const savedIDs=()=>Array.from(selected);
   let snapshot=null, session=0, page='list', pending=null, polling=0, saving=false, filter='all', query='', busy=false, user='';
-  let counter=0;
+  let counter=0, reading=null, misses=0;
   const methods=new WeakMap();
   const selected=new Set(), drafts=new Map(), approved=new Set(), disposers=new Set();
   const stateKey=()=> 'relist-v1:'+user;
@@ -133,16 +133,22 @@
     disposers.clear();
   }
   const active=()=>snapshot?.jobs.some(j=>['queued','running'].includes(j.state));
-  function schedule() {
+  // 受付照合・保存中は履歴の読取りだけを続け、確定・画面を離れた時・連続未確認で止める。
+  // 復帰時はタイマーを待たず照合する。受付結果が不明でも保存を再送しない。
+  const maxMisses=5;
+  function schedule(immediate=false) {
     clearTimeout(polling);
-    if(dialog.open&&page==='history'&&document.visibilityState==='visible'&&active())
-      polling=setTimeout(()=>refresh({silent:true}),5500);
+    if(!dialog.open||page!=='history'||document.visibilityState!=='visible'||
+        saving||busy||reading===counter||!sameDevice()||(!active()&&!pending))return;
+    if(immediate)void refresh({silent:true});
+    else if(misses<maxMisses)polling=setTimeout(()=>refresh({silent:true}),5500);
   }
+  const wake=()=>schedule(true);
   function navigate(next) {
     release();page=next;body.replaceChildren();body.scrollTop=0;
     nav.replaceChildren();bar.replaceChildren();bar.hidden=true;
     for(const [key,label] of [['list','商品選択'],['edit','内容の確認'],['history','保存・販売履歴']]){
-      const b=action(label,()=>render(key),'');
+      const b=action(label,()=>{render(key);if(key==='history')wake();},'');
       b.setAttribute('aria-pressed',String(next===key));
       b.disabled=busy||saving||(key==='edit'&&!selected.size);
       nav.append(b);
@@ -184,9 +190,12 @@
     return reply;
   }
   async function refresh({ids, silent=false}={}) {
+    if(reading===counter||saving||busy)return;
     clearTimeout(polling);
     if(!sameDevice()) {status('設定でこの端末とMacを接続してください。'); return;}
     const key=session,seq=++counter,old=page;
+    reading=seq;
+    if(!silent)misses=0;
     if(!silent)status('Macから元の出品情報を読み込んでいます…');
     try {
       const data=await request();
@@ -194,6 +203,7 @@
       if(!validList(data))throw Error();
       snapshot=data;
       if(pending&&pending.ids.every(id=>data.jobs.some(job=>job.operationId===pending.op&&job.id===id)))remember(null);
+      misses=pending?misses+1:0;
       for(const id of selected) {
         const row=rowBy(id);
         if(guard(row)||drafts.get(id)?.revision!==row.revision) {
@@ -210,8 +220,15 @@
       if(stale(data))status('公式照合が古いか、取得時刻を確認できません。保存は停止中です。');
     } catch(_) {
       if(!current(key)||seq!==counter)return;
-      status('照合結果を取得できません。Macの接続を確認して読み直してください。');
+      ++misses;
+      status(page==='history'&&(active()||pending)&&misses<maxMisses?
+        '接続を確認中です。再送せず、保存結果を自動で読み直します。':
+        '照合結果を取得できません。Macの接続を確認して読み直してください。');
       if(!snapshot)body.replaceChildren(action('再読込み',()=>refresh({ids})));
+    } finally {
+      if(reading===seq)reading=null;
+      // 成功時は render → navigate で次回を予約済み。古い画面からの応答は破棄。
+      if(seq===counter&&current(key))schedule();
     }
   }
 
@@ -664,7 +681,9 @@
   function historyPage(){
     const history=node('div',null,'rl-stack');
     body.append(note('最後の出品操作はご自身で行ってください。価格や自動値下げ、元の出品は変更されません。'),history);
-    if(pending)history.append(node('p','Macでの受付を確認できない商品があります。再送せず、保存状態を読み直してください。','rl-alert'));
+    if(pending)history.append(node('p',misses<maxMisses?
+      'Macの受付を確認中です。保存の再送は行いません。':
+      'Macでの受付を確認できない商品があります。再送せず、保存状態を読み直してください。','rl-alert'));
     for(const j of snapshot.jobs){
       const card=box();
       card.append(node('strong',j.title||j.id),node('p',states[j.state],'rl-price'),note(fmtTime(j.at)));
@@ -699,7 +718,7 @@
         }catch(e){
           if(e.rejected)localStorage.removeItem(key);
           status('結果を確認できません。再送せず、履歴を読み直してください。');
-        }finally{saving=false;}
+        }finally{saving=false;schedule();}
       });
       confirmButton.disabled=stale(snapshot)||!!localStorage.getItem(key);
       card.append(confirmButton);body.append(card);
@@ -741,6 +760,7 @@
       saving=false;nav.inert=false;body.inert=false;bar.inert=false;
     }
     selected.clear();drafts.clear();approved.clear();
+    misses=0;
     render('history');status(acknowledged?'Macで受け付けました。保存結果を確認しています。':'結果が不明です。再送せず、保存状態だけ確認しています。');
     await refresh({silent:true});
   }
@@ -755,13 +775,14 @@
   function open(ids){
     if(dialog.open)return;
     ++session;user=localStorage.getItem(MERCARI_DEVICE_ID_KEY)||'';
-    page='list';query='';filter='all';
+    page='list';query='';filter='all';misses=0;
     dialog.showModal();el('relist-heading').focus();
     if(!sameDevice()) {status('設定からこの端末とMacを接続してください。');return;}
     try {
       pending=JSON.parse(localStorage.getItem(stateKey())||'null');
       if(pending&&(!Array.isArray(pending.ids)||!pending.ids.every(idOK)||!text(pending.op)))throw Error();
     }catch(_){status('前回の受付を確認できません。重複を避けるため停止しました。');return;}
+    if(pending)page='history';
     refresh({ids});
   }
   dialog.oncancel=e=>{e.preventDefault();close();};
@@ -774,6 +795,7 @@
     if(ids.length)open(ids);
   }
   window.addEventListener('hashchange',fromDesk);
-  document.addEventListener('visibilitychange',schedule);
+  document.addEventListener('visibilitychange',wake);
+  for(const event of ['pageshow','online','focus'])window.addEventListener(event,wake);
   fromDesk();
 })();
