@@ -540,7 +540,9 @@ function sellerIntroSentence_(sentence) {
     .replace(/(ボタンを押す|ファスナーを開ける|ふたを開ける|蓋を開ける|レバーを引く|取り外す|折り返す|裏返す)ことで、?(?=[^、。]{2,46}(?:ます|です) ?。?$)/, '$1と、')
     .replace(/(長さ|高さ|角度|幅|温度|大きさ)の(調節|調整)ができます(?=。?$)/, '$1を$2できます')
     .replace(/(デザイン|タイプ|サイズ|仕様|セット|作り|仕上がり|特徴|ポイント|魅力|モデル|カラー)となって(?:おります|います)(?=。?$)/, '$1です')
-    .replace(/(^|、)((?:(?:前に曲げる|前に曲げた)ときの|足の前側の|前足部の)?(?:硬さ|固さ|幅)の目安)(?:となる|を表す|を示す)(フレックス|ラスト幅)(は[0-9０-９.．]+(?:mm|ミリ|㎜)?です。?)$/, '$1$3（$2）$4')
+    .replace(/^(?:(?:前に曲げ[るた]ときの|ブーツの)?[硬固]さの目安(?:となる|になる|を表す|を示す))フレックス(?=は[0-9０-９]+(?:です。?$|、ラスト幅は))/, 'フレックス')
+    .replace(/^フレックス（(?:前に曲げ[るた]ときの|ブーツの)?[硬固]さの目安）(?=は[0-9０-９]+です。?$)/, 'フレックス')
+    .replace(/^(?:足の前側の|前足部の)幅の目安(?:となる|になる|を表す|を示す)ラスト幅(?=は[0-9０-９.．]+(?:mm|ミリ|㎜)です。?$)/, 'ラスト幅')
     .replace(/との重ね着に合わせやすく、([^、。]{2,20})にも取り入れやすい(?:デザイン|一着)です(?=。?$)/, 'と重ねると、$1にもよく合います');
 }
 
@@ -3102,10 +3104,12 @@ function buildAppealWritingRules_(productGender = getSelectedProductGender()) {
 - ${nonApparel ? '見た目と調べた機能を一続きの紹介として読む。写真ではその品ならではの形を、資料ではそれがどう役立つかを、別々に同じことを言わずに伝える。' : '見える特徴と着こなしをひと続きに。色や素材の一覧は後の欄に任せ、何と合わせるとどこが引き立つかを一つ具体的に伝える。'}
 - まず、この品を比べている購入者が一番知りたいことを考える。使う場面と、そこで役立つ具体的な形や機能を、読み手がつながりを追える順で紹介する。根拠の薄い使い方は足さない。
 - 買い手が自分で使う場面を一つ思い浮かべられるように。使い勝手を伝えるときは、どの部分がどう働くか、写真や確認済みの資料を根拠に書く。効能や体感を創作しない。同じ色の小物で色をそろえる等、後付けのメリットは不要。
-- 冒頭の一文は商品概要。種類と、この品ならではの仕組みや形・使い方を一文にまとめる。用途が自明なら辞書のような定義は省く。主な機能を先に、補助機能はその後に。メーカーや型番はアプリで補うので繰り返さない。写真で構造しか分からない場合は、その具体的な違いだけでよい。
+- 商品概要はアプリで「ブランドの品名『型番』です。」と紹介する。続きの本文だけを書く。メーカー・型番・種類を繰り返さず、実物を見て目に留まる点から話し始める。仕様と品名を一文に詰め込まない。
+- その部分をどう使うか、手に取る人に何が伝わるかを普段の言葉でつなぐ。使い方が自明な品の定義、用語の括弧解説、どの商品にも合う売り文句を足さない。使い道や体感が分からなければ、実物の違いだけで十分。
+- 選ぶのに必要な数値は短い一文で添え、単位・対象サイズ・適用条件を残す。数値をもとに適性や快適さを決めつけない。
 - 品名や色の羅列、決まり文句の挨拶は省く。自然な段落は段落のまま、関連する話を細切れにしない。合わせる物や選ぶ理由を伝えたら、改めておすすめしない。
 - 書き終えたら紹介文全体を読み直し、同じ意味の二文は具体的な方だけにする。語尾を変えるために不自然な体言止めを入れない。推敲の過程は書かない。
-- 読み上げて「〜を備えた仕様となっております」「〜を演出します」など硬い表現を短い動詞に。「特徴です」「魅力です」「おすすめです」を決まり文句にせず、最後まで読んで新しい情報のない一文は省く。専門用語は必要なときだけ短く説明。
+- 読み上げて「〜を備えた仕様となっております」「〜を演出します」など硬い表現を短い動詞に。「特徴です」「魅力です」「おすすめです」を決まり文句にせず、最後まで読んで新しい情報のない一文は省く。
 - 例の商品名・数字・状態・付属品や評価を移さない。自分で着た感想、購入理由、使用歴を創作しない。挨拶・見出し・割引・購入元は別欄。情報が少なければ一文でよい。`;
 }
 
@@ -5780,35 +5784,22 @@ function usageCaution_(data, review, text) {
     ['傷や汚れあり','全体的に状態が悪い'].includes(data.mercari_condition);
 }
 
-// Only explain terms found in the verified, buyer-visible feature text. Never
-// turn a product number, a nominal last or the seller's default into fit advice.
-function buyerGuide_(data, research, review, intro, appeal) {
-  if (!appeal || research.status !== 'verified') return '';
-  const item = String(data.item || '').normalize('NFKC');
-  const specs = appeal.normalize('NFKC');
-  const all = intro + '\n' + specs;
-  const profile = otherItemProfile_(data);
-  if (research.model && profile.shoes && /スキー用?ブーツ|スキー靴|ski boots?/i.test(item)) {
-    const flex = /(?:フレックス(?:指数)?|\bflex(?: index)?)\s*[:はが]?\s*\d/i.test(specs) &&
-      !/硬さ|固さ|硬め|硬い|柔らか|やわらか|しなり|曲げやす|曲がりやす|曲げたとき/.test(all);
-    const last = /(?:ラスト(?:幅)?|\blast(?: width)?)\s*[:はが]?\s*\d+(?:\.\d+)?\s*(?:mm|ミリ)/i.test(specs) &&
-      !/足幅|足の幅|足の前|前足部|幅広|幅の目安|幅を選|幅を比べ/.test(all);
-    if (flex && last) return 'フレックスはブーツの硬さ、ラスト幅は足の前側の幅の目安です。';
-    if (flex) return 'フレックスはブーツの硬さの目安です。';
-    if (last) return 'ラスト幅は足の前側の幅の目安です。';
-  }
-  // A concrete use case only when supported by the same product's instructions.
-  // A separate note on grip condition is not proof of normal operation.
-  if (!profile.functional || !/ステッパー|足踏み運動器/.test(item) ||
-      /(?:ステッパー|足踏み運動器)(?:\s*用|の?部品)|専用|交換用|のみ|単品|互換|補修/.test(item) ||
-      !/足踏み|ペダルを.{0,12}踏み/.test(specs) ||
-      /空き時間|すきま時間|スキマ時間|合間|外出|散歩|雨の日|天気|天候|テレビ|音楽|おすすめ|運動習慣|忙しい|運動不足|短い時間|日課|取り入れ/.test(all) ||
-      /禁止|不可|別売|部品取り|非対応|施設専用|使えない/.test(specs) ||
-      usageCaution_(data,review,all)) return '';
-  // Shifting weight 「〜ながら」 describes the movement, not a use case.
-  return /自宅|室内|屋内|おうち|家の中/.test(specs)
-    ? '雨の日や、家事の合間に少し体を動かしたいときにも便利です。'
-    : 'ちょっとした合間に体を動かしたいときにも便利です。';
+// Only expand a generic description of closures if the photo record names
+// both locations. A total count alone says nothing about their distribution.
+function fasteningCopy_(text, data, review, facts) {
+  if (!/スキー用?ブーツ|スキー靴|ski boots?/i.test(data.item) || !otherItemProfile_(data).shoes ||
+      !review.checkedPhotos || usageCaution_(data,review,text+'\n'+facts)) return text;
+  const phrase = /^(?:足の)?甲と(?:すね|スネ)(?:にバックルが分かれていて、それぞれの位置で留められます|のバックルを別々に留められます|を別々のバックルで留められます)。/;
+  if (!phrase.test(text) || /バックル|フィット感|締め具合/.test(text.replace(phrase,'')+facts)) return text;
+  const simple = text.replace(phrase,'足の甲とすねのバックルは別々に留められます。');
+  const words = getAiTitleKeywordList(data).join(' ').normalize('NFKC');
+  const notes = data.photo_notes.join('\n').normalize('NFKC');
+  const parts = notes.split(/[。！？\n]/).filter(s=>/バックル/.test(s));
+  const pair = /甲(?:に)?2(?:か所|箇所|個|つ)[・、と]\s*すね(?:に)?2(?:か所|箇所|個|つ)のバックル/;
+  if (!words.split(/\s+/).includes('4バックル') || !parts.length ||
+      parts.some(s=>!pair.test(s) || /欠|不明|未確認|要確認|なし|ない|見えず|らし|ような|推定|[?？]/.test(s)) ||
+      /(?<!\d)(?!4バックル)\d+バックル/.test(words)) return simple;
+  return text.replace(phrase,'足の甲とすねにバックルが2つずつ付いているので、ご自身の足に合わせてフィット感を細かく調整できます。');
 }
 
 // When a label lookup left the photo paragraph blank, only recover a detail
@@ -5824,7 +5815,7 @@ function bootDetail_(data,review,appeal) {
   if (counts.size !== 1 || !words.split(/\s/).includes(count+'バックル') ||
       !/ベルト|ストラップ/.test(words) || !/(?:上部|履き口)(?:の|に)?(?:パワー)?(?:ベルト|ストラップ)/.test(notes) ||
       /(?:バックル|ベルト|ストラップ).{0,10}(?:なし|不明|欠|ない|破れ|写ら|らしき|ような|別売|[?？])/.test(notes)) return '';
-  return '履き口にベルトを備えた、'+count+'バックルのスキーブーツです。';
+  return '履き口にベルトがあり、バックルは'+count+'つ付いています。';
 }
 
 // Discard only entire, generic definitions or styling filler. Never drop a
@@ -5881,12 +5872,12 @@ function productOverview_(data, details, research = null) {
   if (!noun || /^(その他|商品|本体|不詳|雑貨|衣類|不明品|型番のみ)$/.test(noun)) return details;
   let model = verified ? label(research.verified_name || research.model) : '';
   const brands = [brand,label(data.brand_en)].filter(Boolean).join(' ');
-  let kind = newNameWords_(noun,brands).replace(/\s+サイズ\s*\d+(?:\.\d+)?(?:cm)?$/i,'').trim();
+  let kind = newNameWords_(noun,brands).replace(/\s+サイズ\s*(?:\d+(?:\.\d+)?(?:cm)?|[XSML]{1,4}|フリー|FREE)$/i,'').trim();
   if (model && nameKey_(kind)===nameKey_(model)) model='';
   if (model) {
     const key=nameKey_(kind), token=nameKey_(model), start=key.indexOf(token);
     if (start>=0) {
-      if (key.length!==kind.length || /[a-z0-9]/.test(key.charAt(start-1)+key.charAt(start+token.length))) return details;
+      if (key.length!==kind.length || !includesProductWord_(key,token) || key.indexOf(token,start+1)>=0) return details;
       model=kind.slice(start,start+token.length);
       kind=(kind.slice(0,start)+' '+kind.slice(start+token.length)).replace(/\s+/g,' ').trim();
     }
@@ -5914,55 +5905,54 @@ function productOverview_(data, details, research = null) {
     details = details.split(/(?<=[。！？])/).filter(s=>!statement(s) && !emptySellingPoint_(s)).join('').trim();
   }
   const first = details.split(/[。\n]/,1)[0];
-  const includes = (s,term)=>!!nameKey_(term) && nameKey_(s).includes(nameKey_(term));
+  const includes = (s,term)=>!!nameKey_(term) && includesProductWord_(nameKey_(s),term);
   const maker = brand && !includes(kind,brand) && !includes(model,brand) ? brand+'の' : '';
   const series = model ? '「'+model+'」' : '';
   const set = /(?:椅子|イス|チェア|スツール)$/.test(kind) && (setInName ||
     titleFeatureWords_(getAiTitleKeywordList(data).join(' '),data).split(/\s+/).find(w=>/^[2-9２-９]脚セット$/.test(w)));
   const alreadyNamed = includes(first,model) || includes(first,brand) || includes(first,data.brand_en);
-  // A longer catalogue category can be written in its short form in the
-  // introduction. A missing adjective must not cause a second definition.
-  if (/^(?:健康|足踏み)?ステッパー$/.test(kind) && /ステッパーです$/.test(first)) {
-    const use=first.match(/^(室内|自宅|屋内)で足踏み運動(?:に使う|をするための)、?(.*)ステッパーです$/);
-    if (use && ['','健康','足踏み',maker+series,brand+series+'の',maker+series+'の'].includes(use[2])) {
-      const title = series ? maker+series+'は、' : maker;
-      return title+use[1]+'で足踏み運動をするための'+kind+'です'+details.slice(first.length);
-    }
-    if (alreadyNamed) return details;
-  }
-  // The AI can supply a complete definition for any genre. Attach just the
-  // missing identity, leaving qualifications and researched numbers intact.
-  if (includes(first,kind) && /(?:です|になります|となります)$/.test(first)) {
-    if (alreadyNamed || (!maker && !series)) return details;
-    if (series && !/^(?:こちら|本品|この商品)は/.test(first)) return maker+series+'は、'+details;
-    if (!series && first.endsWith(kind+'です')) {
-      const at=first.lastIndexOf(kind);
-      return details.slice(0,at)+maker+details.slice(at);
-    }
-    return details;
-  }
-  if (alreadyNamed && (includes(first,kind) || includes(first,model))) return details;
-  // Fold a confirmed construction detail into the first sentence only
-  // when its subject is unambiguous. Keep warnings and ratings separate.
-  const fasteners=first.match(/^((?:足の)?甲と(?:すね|スネ|足首)を別々の(?:バックル|ベルト|ストラップ)で)留められます$/);
-  if (fasteners && series && otherItemProfile_(data).shoes && !usageCaution_(data,data.other_review || {},details)) {
-    return maker+series+'は、'+fasteners[1]+'留める'+kind+'です'+details.slice(first.length);
-  }
-  if (!brand && !series && !set && !data.photo_notes?.length) return details;
-  let summary = maker+kind+series+'です。';
-  if (set && !kind.includes(set)) {
-    summary = maker+kind+series+'の'+set+'です。';
+  const summary = maker+kind+series+(set && !kind.includes(set) ? 'の'+set : '')+'です。';
+  if (set) {
     details = details.replace(new RegExp('(^|[。\\n])(?:同じ形の|同形の)?'+set+'で、(?=[^。\\n])','g'),'$1');
   }
-  // A short definition for a pedal exerciser when the source and the
-  // photograph support it. A replacement part must not become the device.
-  if (verified && /^(?:健康|足踏み)?ステッパー$/.test(kind) &&
-      research.features.some(f=>/足踏み|ペダル/.test(f.text)) &&
-      !/足踏み運動|交互に踏|業務用|施設専用|使用不可/.test([details,item,...research.features.map(f=>f.text)].join(' ')) &&
-      !usageCaution_(data,data.other_review || {},'')) {
-    const purpose='室内で足踏み運動をするための'+kind+'です。';
-    summary = series ? maker+series+'は、'+purpose : maker+purpose;
-  }
+  // Some saved responses already introduce the item. Keep complete natural
+  // sentences, and never insert a brand between a modifier and its noun.
+  const replaceFirst = line=>[line,details.slice(first.length).replace(/^。/,'').trim()].filter(Boolean).join('\n');
+  if (/^(?:健康|足踏み)?ステッパー$/.test(kind) && /ステッパーです$/.test(first)) {
+    const use=first.match(/^(室内|自宅|屋内)で(足踏み運動(?:に使う|をするための)|左右のペダルを踏んで運動する)、?(.*)ステッパーです$/);
+    if (use && ['','健康','足踏み',maker+series,brand+series+'の',maker+series+'の'].includes(use[3])) {
+      const rest=replaceFirst('');
+      const activity=use[2].startsWith('左右') ? '左右のペダルを踏んで運動' : '足踏み運動';
+      const line=/足踏み運動|左右のペダルを踏/.test(rest) || usageCaution_(data,data.other_review || {},details)
+        ? '' : use[1]+'で'+activity+'ができます。';
+      details=replaceFirst(line);
+    } else if (alreadyNamed) return details;
+  } else if (includes(first,kind) && /(?:です|になります|となります)$/.test(first)) {
+    if (set && !first.includes(set) && first.endsWith(kind+'です') && !/[0-9０-９]脚/.test(first)) {
+      return replaceFirst((alreadyNamed ? '' : maker)+first.slice(0,-2)+(alreadyNamed ? '' : series)+'の'+set+'です。');
+    }
+    if (alreadyNamed || (!maker && !series)) return details;
+    if (!first.endsWith(kind+'です') || /注意|非対応|故障|欠品|破損|必要|専用|のみ|使用不可|未確認|できない|ません|場合|別売|交換用/.test(first)) return details;
+    const trait = first.slice(0,-(kind.length+2)).replace(/、$/,'');
+    // Split only unambiguous predicates. Do not infer a new use from an
+    // adjective, discard a qualifier, or rewrite a seller's condition note.
+    if (/^[^、。]{1,36}が(?:付いた|ついた|並んだ)$/.test(trait)) {
+      details=replaceFirst(trait.replace(/付いた$|ついた$/,'付いています').replace(/並んだ$/,'並んでいます')+'。');
+    } else if (/^(?:白|黒|赤|青|黄色|茶色)い$/.test(trait)) {
+      details=replaceFirst('色は'+trait.slice(0,-1)+'です。');
+    } else if (/^[^、。]{1,36}のある$/.test(trait)) {
+      details=replaceFirst(trait.slice(0,-3)+'があります。');
+    } else if (/^[^、。]{1,36}が[^、。]{1,12}い$/.test(trait)) {
+      details=replaceFirst(trait+'です。');
+    } else if (/^(?:長い|短い|太い|細い|幅広の|大きな|小さな)(?:持ち手|ポケット|ボタン)の$/.test(trait)) {
+      details=replaceFirst(trait.slice(0,-1)+'が付いています。');
+    } else if (/^[^、。]{1,26}シルエットの$/.test(trait)) {
+      details=replaceFirst(trait.slice(0,-1)+'です。');
+    } else if (trait && !/^(こちら|この|本品|当方)/.test(trait)) {
+      return replaceFirst(maker+trait+kind+series+'です。');
+    } else return details;
+  } else if (alreadyNamed && (includes(first,kind) || includes(first,model))) return details;
+  if (!brand && !series && !set && !data.photo_notes?.length) return details;
   return [summary,details].filter(Boolean).join('\n\n');
 }
 
@@ -6005,26 +5995,15 @@ function otherOpening_(data, research, review) {
       !/(?:なし|無し|ありません|不足|紛失)/.test(review.extras || '') &&
       edited.split('\n').every(line=>!line.trim() ||
         (buyerFacingCopy_(line)===line.trim() && cleanLine(line)===line.trim()))) {
-    // Retain a grounded use case if an edit only reordered the original facts.
-    const specs=research.features.map(f=>f.text).join('\n');
-    const guide=/ステッパー|足踏み運動器/.test(data.item) && (edited.match(/。/g)||[]).length<=2 &&
-      !/とき|場面|日常|運動したい|ちょっとした/.test(edited) ? buyerGuide_(data,research,review,edited,specs) : '';
-    return opening([edited,guide].filter(Boolean).join('\n'));
+    return opening(sellerIntroText_(edited));
   }
   const clean=value=>sellerIntroText_(buyerFacingCopy_(value).split('\n').map(cleanLine).filter(Boolean).join('\n'), seen);
   const furniture=/チェア|椅子|スツール|テーブル|ソファ|家具/.test(data.item);
   const visual=clean(furniture ? furnitureCopy_(String(data.visual_intro || '')) : data.visual_intro);
   const appeal=research.features.map(x=>clean(x.text)).filter(Boolean).join('\n');
-  // Prefer an actual fastening detail over a second generic description
-  // of footwear. Match only a complete statement about the two fasteners.
-  const intro=(visual || clean(bootDetail_(data,review,appeal)))
-    .replace(/^(甲|足の甲)と(すね|スネ|足首)に(バックル|ベルト|ストラップ)が分かれていて、それぞれの位置で留められます。/,
-      '$1と$2を別々の$3で留められます。');
-  const guide=buyerGuide_(data,research,review,intro,appeal);
-  const details=[appeal,guide].filter(Boolean).join('\n');
-  const flow=intro.length + details.length <= 80 && !/[\n・]/.test(intro + details);
-  const paragraph=[intro,details].filter(Boolean).join(flow ? '\n' : '\n\n');
-  return opening(paragraph);
+  const intro=fasteningCopy_(visual || clean(bootDetail_(data,review,appeal)),data,review,appeal);
+  const related = intro.length + appeal.length <= 80 && !/[\n・]/.test(intro+appeal) && !/[0-9０-９]/.test(appeal);
+  return opening([intro,appeal].filter(Boolean).join(related ? '\n' : '\n\n'));
 }
 
 // Spend any remaining space on the introduction. Do not truncate inspection

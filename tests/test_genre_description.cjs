@@ -103,10 +103,10 @@ const fan = render('扇風機 ABC-01', {research}).copy;
 const lead = (name,fields) => render(name,fields).copy.split('\n\n【商品名】')[0].split('ありがとうございます✨\n\n')[1];
 const basic={...research,standard_accessories:[]};
 const overviewMachine={...basic,model:'',verified_name:'テスト運動器',features:[{text:'ペダルの高さを調節できます。',source_url:url}]};
-const outline='サンプルの「テスト運動器」は、室内で足踏み運動をするための健康ステッパーです。';
+const outline='サンプルの健康ステッパー「テスト運動器」です。';
 assert.ok(lead('健康ステッパー テスト運動器',{research:overviewMachine}).startsWith(outline));
 const how='室内で左右のペダルを踏んで運動する健康ステッパーです。';
-assert.ok(lead('健康ステッパー テスト運動器',{research:overviewMachine,visual_intro:how}).startsWith('サンプルの「テスト運動器」は、'+how));
+assert.ok(lead('健康ステッパー テスト運動器',{research:overviewMachine,visual_intro:how}).startsWith(outline+'\n\n室内で左右のペダルを踏んで運動ができます。'));
 assert.equal(lead('健康ステッパー テスト運動器',{research:overviewMachine,visual_intro:outline}).split('テスト運動器').length,2);
 assert.match(lead('健康ステッパー テスト運動器',{research:{...overviewMachine,verified_name:'健康ステッパー テスト運動器'}}),/健康ステッパー/);
 assert.ok(lead('扇風機 ABC-01',{research:{...basic,model:'abc-01'}}).startsWith('サンプルの扇風機「ABC-01」です。'));
@@ -137,18 +137,19 @@ assert.match(long, /電源が入りません/);
 assert.doesNotMatch(long, /動作未確認|動作確認済|十分にご利用/);
 console.log('PASS genre-specific sections, checked pattern wording, size, evidence and disclosure retention');
 
-// Product guidance is a gloss on sourced specifications, never a fit promise.
+// Keep the sourced specifications without appending textbook definitions.
 const withFeatures = (...lines) => ({...research,standard_accessories:[],features:lines.map(text=>({text,source_url:url}))});
 const bootData = {research:withFeatures('フレックスは85、ラスト幅は98mmです。')};
 const homeMovement = 'ご自宅で左右のペダルを踏み替えて足踏み運動ができます。';
 const workout = {research:withFeatures(homeMovement),reviewed_intro:homeMovement};
-assert.match(render('ステッパー ABC-01',workout).copy,/家事の合間/);
+assert.ok(render('ステッパー ABC-01',workout).copy.includes(homeMovement));
+assert.doesNotMatch(render('ステッパー ABC-01',workout).copy,/家事の合間/);
 assert.doesNotMatch(render('ステッパー ABC-01',{...workout,reviewed_intro:'雨の日にも'+homeMovement}).copy,/家事の合間/);
 assert.doesNotMatch(render('ステッパー ABC-01',{...workout,condition:'ペダルが破損しています。'}).copy,/家事の合間/);
 const editedSki = '白いベルトが足元のアクセントに。\n\n硬さの目安になるフレックスは85、ラスト幅は98mmです。';
 const editedBoots = {...bootData,visual_intro:'履き口に白いベルトがあります。',reviewed_intro:editedSki};
 const reviewedCopy = render('スキーブーツ ABC-01',editedBoots).copy;
-assert.equal(reviewedCopy.split('\n\n【商品名】')[0],'ご覧いただきありがとうございます✨\n\nサンプルのスキーブーツ「ABC-01」です。\n\n'+editedSki);
+assert.equal(reviewedCopy.split('\n\n【商品名】')[0],'ご覧いただきありがとうございます✨\n\nサンプルのスキーブーツ「ABC-01」です。\n\n'+editedSki.replace('硬さの目安になる',''));
 assert.equal(reviewedCopy.match(/フレックス/g).length,1);
 assert.doesNotMatch(reviewedCopy,/履き口|足の前側/);
 assert.match(render('スニーカー',{...checked,reviewed_intro:'チェック柄に黒いパンツがよく合います。'}).copy,/ノバチェックに黒いパンツ/);
@@ -162,7 +163,7 @@ assert.match(render('扇風機 ABC-01',{research:withFeatures('スタンドは�
   reviewed_intro:'スタンドを使って設置できます。'}).copy,/スタンドは別売/);
 const ski = render('スキーブーツ ABC-01',bootData);
 assert.match(ski.copy,/フレックスは85、ラスト幅は98mmです。/);
-assert.match(ski.copy,/硬さ.*足の前側.*目安/);
+assert.doesNotMatch(ski.copy,/硬さ|足の前側|目安/);
 assert.doesNotMatch(ski.title,/目安|足の前側/);
 assert.doesNotMatch(ski.copy,/初心者|上級者|足に合う|疲れにくい|【動作確認】/);
 for (const bad of [{status:'needs_review'},{model:''},{sources:[]},{sources:[{url:'https://different.example/'}]}]) {
@@ -176,12 +177,13 @@ for(const item of ['スキーブーツ用ケース','スノーボード','ブー
 }
 const explained = render('スキー靴',{research:withFeatures('フレックス85は硬さ、ラスト幅98mmは前足部の幅を表します。')});
 assert.doesNotMatch(explained.copy,/目安/);
-assert.match(render('スキー靴',{research:withFeatures('フレックス：８５。')}).copy,/硬さ.*目安/);
+assert.doesNotMatch(render('スキー靴',{research:withFeatures('フレックス：８５。')}).copy,/硬さ.*目安/);
 assert.doesNotMatch(render('スキー靴',{research:withFeatures('ラスト幅98mm。')}).copy,/フレックス/);
 const decoration='本体のカラーがトレーニングスペースのアクセントになります。';
 const exercise={visual_intro:decoration,research:withFeatures('室内で足踏み運動ができます。')};
 const machine=render('ステッパー',exercise);
-assert.match(machine.copy,/室内で足踏み運動ができます。[\s\S]*家事の合間/);
+assert.match(machine.copy,/室内で足踏み運動ができます。/);
+assert.doesNotMatch(machine.copy,/家事の合間/);
 assert.doesNotMatch(machine.copy,/アクセント|脂肪燃焼/);
 for(const notes of [{operation:'動作未確認'},{operation:'電源が入りません'},{condition:'ペダルにひびがあります。'},{accessories:'ハンドル欠品'}]){
   assert.doesNotMatch(render('ステッパー',exercise,notes).copy,/家事の合間/);
@@ -204,7 +206,8 @@ assert.match(chairCopy.copy,/縦のライン.*カーブした脚.*木のテー�
 assert.match(render('模型',{visual_intro:'曲線脚の取り付け例です。'}).copy,/曲線脚/);
 const shifting={research:withFeatures('重心を移しながら足踏み運動ができます。')};
 const shortBreak=render('ステッパー',shifting).copy;
-assert.match(shortBreak,/足踏み運動.*\n.*合間/);
+assert.ok(shortBreak.includes(shifting.research.features[0].text));
+assert.doesNotMatch(shortBreak,/合間/);
 assert.doesNotMatch(shortBreak,/室内|雨の日|屋内/);
 const suggested={research:withFeatures('足踏みができます。空き時間に運動したい方におすすめです。')};
 assert.equal(render('ステッパー',suggested).copy.match(/おすすめ/g)?.length,1);
@@ -212,7 +215,7 @@ for(const notes of [{operation:'動作未確認'},{condition:'ペダルが破損
   for(const d of [shifting,suggested]) assert.doesNotMatch(render('ステッパー',d,notes).copy,/おすすめです|合間/);
 }
 const fasteners={...bootData,title_keywords:['3バックル','パワーベルト'],photo_notes:['3バックル、履き口のベルト']};
-assert.match(render('スキーブーツ',fasteners).copy,/履き口にベルト.*3バックル/);
+assert.match(render('スキーブーツ',fasteners).copy,/履き口にベルト.*バックルは3つ/);
 for(const d of [{photo_notes:['履き口のベルト、2バックル']},{photo_notes:['3バックル、上部ベルトはなし']},
     {photo_count:3},{visual_intro:'ツートーンの一足です。'}]){
   assert.doesNotMatch(render('スキーブーツ',{...fasteners,...d}).copy,/履き口にベルト/);
@@ -254,8 +257,8 @@ const noGuarantee=render('扇風機',{visual_intro:'風量を変更すること�
 assert.doesNotMatch(noGuarantee.copy,/風量を変更|動作確認済/);
 assert.match(noGuarantee.copy,/側面にスイッチ|通電のみ/);
 const measure=render('スキー靴',{research:withFeatures('前に曲げたときの硬さの目安となるフレックスは85です。')});
-assert.match(measure.copy,/フレックス（前に曲げたときの硬さの目安）は85です。/);
-assert.equal(measure.copy.match(/目安/g)?.length,1);
+assert.match(measure.copy,/フレックスは85です。/);
+assert.doesNotMatch(measure.copy,/目安|硬さ/);
 assert.match(render('照明器具',{research:withFeatures('長さは1.5mです。','長さは15mです。')}).copy,/1\.5m[\s\S]*15m/);
 console.log('PASS buyer copy shared across visual and sourced text without losing constraints');
 
@@ -318,3 +321,23 @@ assert.doesNotMatch(stepLead({research:{...featureFirst,status:'needs_review'}})
 assert.doesNotMatch(stepLead({photo_notes:[...notesOnly,'高さを調節できません。']}),/自分に合わせて/);
 assert.doesNotMatch(stepLead({photo_notes:['動作、型番・仕様を判読できません。']}),/自分に合わせて/);
 console.log('PASS one overview, specific features before colour suggestions, retained operation limits');
+
+// The short introduction is common to all genres. An explicit count needs
+// both the matching locations and a complete photo record.
+const observedBoots={...sampleBoots,reviewed_intro:'',title_keywords:['4バックル'],
+  photo_notes:['側面は甲２か所・すね２か所のバックル。']};
+const observedLead=extra=>lead('スキーブーツ ABC-01',{...observedBoots,...extra});
+assert.match(observedLead({}),/^サンプルのスキーブーツ「ABC-01」です。\n\n足の甲とすねにバックルが2つずつ.*調整できます。\n\nフレックスは85です。$/);
+for(const bad of [{photo_count:2},{condition:'バックルが破損しています。'},{title_keywords:['3バックル']},
+  {photo_notes:['4バックル']},{photo_notes:['甲2か所・すね2か所のバックルらしきもの。']},
+  {photo_notes:[...observedBoots.photo_notes,'すねのバックルは1つ。']}]) {
+  assert.doesNotMatch(observedLead(bad),/2つずつ|フィット感/);
+}
+const qualified='フレックスは85、ラスト幅は26.5cmの場合のみ98mmです。';
+assert.ok(lead('スキー靴 ABC-01',{research:withFeatures(qualified)}).includes(qualified));
+assert.equal(lead('扇風機 ABC-01',{research:basic,visual_intro:'持ち手が付いた扇風機です。'}),
+  'サンプルの扇風機「ABC-01」です。\n\n持ち手が付いています。\n風量を切り替えられます。');
+assert.equal(lead('ダイニングチェア 2脚セット',{brand:'---',visual_intro:introWithoutMaker}),
+  '背もたれに丸みのあるダイニングチェアの2脚セットです。');
+assert.doesNotMatch(lead('トートバッグ',{visual_intro:'長い持ち手のトートバッグです。'}),/持ち手のサンプル/);
+console.log('PASS short introductions, confirmed counts, product details and qualified measurements');

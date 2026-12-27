@@ -156,7 +156,7 @@ console.log(JSON.stringify({
   ok: true,
   punctuationFallback: true,
   sampleStyle: 'paragraph-or-bullets',
-  version: 'v20261228a',
+  version: 'v20261228b',
 }));
 
 const bulletInput = '・素材が特徴です。軽く羽織れます。\n・型番3.5です。';
@@ -172,6 +172,13 @@ assert.ok(hooks.buildDescription({item:'上着', appeal:paragraphs}, '', '', 'me
 for (const audience of ['men','women','other']) {
   const rule=hooks.buildDescriptionSystemPrompt('',audience);
   assert.match(rule,/目の前の一人/);
+  assert.match(rule,/仕様と品名を一文に詰め込まない/);
+  assert.match(rule,/単位・対象サイズ・適用条件を残す/);
+  if (audience!=='other') {
+    const data = {brand:'サンプル',item:'シャツ サイズ M',tag_size:'M',appeal:'胸にポケットが付いたシャツです。袖口を折り返すと、裏のチェック柄が見えます。'};
+    const copy=hooks.buildDescription(data,'','',audience);
+    assert.match(copy,/サンプルのシャツです。\n\n胸にポケットが付いています。\n袖口を折り返すと、裏のチェック柄が見えます。/);
+  }
   assert.match(rule,/使用歴を創作しない/);
   assert.match(rule,/新しい情報のない一文は省く/);
   assert.doesNotMatch(rule,/高品質の証|着心地にも触れる|目立った傷や汚れのない美品です/);
