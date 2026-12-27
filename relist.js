@@ -110,7 +110,11 @@
   const shippingTouched=new WeakSet();
   const selected=new Set(), drafts=new Map(), approved=new Set(), disposers=new Set();
   const stateKey=()=> 'relist-v1:'+user;
-  const sameDevice=()=>hasMercariDeviceCredential_()&&user&&localStorage.getItem(MERCARI_DEVICE_ID_KEY)===user;
+  function connectedId(){
+    try{return hasMercariDeviceCredential_()?localStorage.getItem(MERCARI_DEVICE_ID_KEY)||'':'';}
+    catch(_){return '';}
+  }
+  const sameDevice=()=>!!user&&connectedId()===user;
   const current=(key)=>session===key&&dialog.open&&sameDevice();
   const rowBy=id=>snapshot?.items.find(row=>row.id===id);
   const getDraft=row=>{
@@ -156,7 +160,12 @@
       polling=setTimeout(()=>seq===counter&&refresh({silent:true}),misses?5500:2200);
     }
   }
-  const wake=()=>{if(document.visibilityState==='visible')schedule(true);else clearTimeout(polling);};
+  const wake=()=>{
+    if(document.visibilityState==='visible'){
+      if(waiting)resumeSelection();
+      else schedule(true);
+    }else clearTimeout(polling);
+  };
   function navigate(next) {
     release();page=next;body.replaceChildren();body.scrollTop=0;
     nav.replaceChildren();bar.replaceChildren();bar.hidden=true;
@@ -253,6 +262,43 @@
     }
   }
 
+  // Only accept a Price Desk selection. Never pass credentials, arbitrary links,
+  // draft fields or prior approvals between a web view and a home-screen app.
+  function pasteSelection(){
+    const group=node('div'), fallback=input(), help=field('長押しして選択を貼り付け',fallback);
+    fallback.id='rl-paste-input';fallback.spellcheck=false;help.hidden=true;
+    const key=session,seq=counter;
+    const live=()=>current(key)&&seq===counter&&page==='list'&&!busy&&!saving;
+    const receive=value=>{
+      fallback.value='';
+      if(!live())return;
+      const ids=idsFromHash(text(value));
+      if(!ids.length){
+        status('価格改定から開いた画面で「選択をコピー」を押して、もう一度貼り付けてください。');
+        return;
+      }
+      if(selected.size||drafts.size||pending){
+        status('編集中の内容や受付結果を確認してから、再出品の準備を開き直してください。');
+        return;
+      }
+      // Reopen through the regular account, receipt and eligibility checks.
+      close();open(ids);
+    };
+    fallback.oninput=()=>{if(fallback.value)receive(fallback.value);};
+    const paste=action('選択を貼り付け',async()=>{
+      if(!live())return;
+      let value;
+      try{value=await navigator.clipboard.readText();}
+      catch(_){
+        if(live()){help.hidden=false;fallback.focus();}
+        return;
+      }
+      receive(value);
+    });
+    paste.id='rl-paste';
+    group.append(paste,help);
+    return group;
+  }
   function listPage() {
     const header=node('div',null,'rl-tools');
     const filters=select({all:'すべて',30:'30日以上',60:'60日以上',90:'90日以上',low:'最低価格に到達',quiet:'7日間でいいね増加なし',popular:'7日間でいいね増加',sale:'セール後も販売中',stop:'公開停止中'},filter);
@@ -320,7 +366,7 @@
     filters.onchange=()=>{filter=filters.value;paint();};
     search.oninput=()=>{query=search.value.trim();paint();};
     header.append(search,filters);
-    body.append(note('公式照合 '+fmtTime(snapshot.at)+'。商品を選んでも出品中のページは変わりません。'),header,summary,cards);
+    body.append(note('公式照合 '+fmtTime(snapshot.at)+'。商品を選んでも出品中のページは変わりません。'),pasteSelection(),header,summary,cards);
     footer(bulk,next);paint();
   }
   function picker(row, run) {
@@ -819,20 +865,96 @@
     render('history');status(acknowledged?'Macで受け付けました。保存結果を確認しています。':'結果が不明です。再送せず、保存状態だけ確認しています。');
     await refresh({silent:true});
   }
+  // Keep only validated IDs in this tab while the existing connection flow runs.
+  // Consume once on connection. A close, expiry or new handoff cancels the old one.
+  const transferKey='relist-connect-v1', lifetime=30*60*1000;
+  let waiting=null,connectionObserver=null;
+  function forgetSelection(){
+    waiting=null;
+    connectionObserver?.disconnect();connectionObserver=null;
+    try{sessionStorage.removeItem(transferKey);}catch(_){}
+    el('rl-setup-note')?.remove?.();
+  }
+  function waitingIDs(record){
+    const age=Date.now()-record?.at;
+    return Number.isSafeInteger(record?.at)&&age>=0&&age<lifetime&&typeof record.hash==='string'
+      ?idsFromHash(record.hash):[];
+  }
+  function resumeSelection(){
+    if(!waiting||!connectedId())return;
+    const ids=waitingIDs(waiting);
+    forgetSelection();
+    if(dialog.open){++session;release();body.replaceChildren();dialog.close();}
+    if(el('setup-screen')?.hidden===false)showScreen('main-screen');
+    open(ids.length?ids:undefined);
+  }
+  function connectPage(ids,record){
+    forgetSelection();
+    const hash=ids?.length?'#relist='+ids.join(','):'';
+    waiting={hash,at:record?.at??Date.now()};
+    if(hash)try{sessionStorage.setItem(transferKey,JSON.stringify(waiting));}catch(_){}
+    const held=waiting;
+    if(globalThis.MutationObserver){
+      connectionObserver=new MutationObserver(()=>{
+        if(!el('main-screen').hidden)resumeSelection();
+      });
+      connectionObserver.observe(el('main-screen'),{attributes:true,attributeFilter:['hidden']});
+    }
+    const title=hash?'選択した'+ids.length+'件を引き継ぐ':'この画面をMacに接続';
+    body.append(node('h3',title),note('この画面では出品AIの接続情報が見つかりません。'));
+    if(hash){
+      const panel=box(), result=note(''), fallback=input(hash);
+      result.setAttribute('role','status');
+      fallback.id='rl-copy-input';fallback.readOnly=true;
+      const help=field('長押ししてすべてコピー',fallback);help.hidden=true;
+      const copy=action('選択をコピー',async()=>{
+        if(held!==waiting)return;
+        try{await navigator.clipboard.writeText(hash);}
+        catch(_){
+          if(held===waiting){help.hidden=false;fallback.focus();fallback.select();}
+          return;
+        }
+        if(held===waiting)result.textContent=ids.length+'件をコピーしました。接続済みの出品AIを開いてください。';
+      },'primary');
+      copy.id='rl-copy';
+      panel.append(node('strong','いつもの出品AIで続ける'),note('① 選択をコピーします。商品IDだけがコピーされます。'),
+        copy,help,result,note('② ホーム画面などから接続済みの「メルカリAI出品」を開きます。'),
+        note('③ 「在庫」→「再出品の準備・履歴」→「選択を貼り付け」を押します。'));
+      body.append(panel);
+    }
+    const setup=box(), connect=action('この画面で接続する',()=>{
+      if(held!==waiting)return;
+      if(connectedId()){resumeSelection();return;}
+      dialog.close();body.replaceChildren();openSettings();
+      if(hash&&waiting===held){
+        const hint=node('p','再出品の'+ids.length+'件を選択中です。接続後、自動で内容の確認に戻ります。','note');
+        hint.id='rl-setup-note';el('setup-note').after(hint);
+      }
+      el('auth-token-input').focus();
+    });
+    connect.id='rl-connect';
+    setup.append(node('strong','端末接続コードをお持ちの場合'),
+      note(hash?'この画面で接続すると、選んだ商品に自動で戻ります。選択はこのタブで30分間保持します。':'出品AIの設定でMacに接続すると、再出品に戻ります。'),connect);
+    body.append(setup);
+    resumeSelection();
+  }
   function close(){
     if(saving){status('送信の結果が返るまでお待ちください。');return;}
     if((busy||drafts.size)&&!confirm('この画面の編集内容は破棄されます。Macで受け付けた処理は継続します。閉じますか？'))return;
+    forgetSelection();
     ++session;clearTimeout(polling);release();
     busy=false;body.inert=false;bar.inert=false;nav.inert=false;
     body.replaceChildren();nav.replaceChildren();bar.replaceChildren();dialog.close();
     selected.clear();drafts.clear();approved.clear();snapshot=null;pending=null;user='';
   }
-  function open(ids){
+  function open(ids,record){
     if(dialog.open)return;
-    ++session;user=localStorage.getItem(MERCARI_DEVICE_ID_KEY)||'';
+    ++session;user=connectedId();
     page='list';query='';filter='all';misses=0;
+    status('');
     dialog.showModal();el('relist-heading').focus();
-    if(!sameDevice()) {status('設定からこの端末とMacを接続してください。');return;}
+    if(!sameDevice()) {connectPage(ids,record);return;}
+    forgetSelection();
     try {
       pending=JSON.parse(localStorage.getItem(stateKey())||'null');
       if(pending&&(!Array.isArray(pending.ids)||!pending.ids.every(idOK)||!text(pending.op)))throw Error();
@@ -841,16 +963,26 @@
     refresh({ids});
   }
   dialog.oncancel=e=>{e.preventDefault();close();};
-  el('relist-open').addEventListener('click',()=>open());
+  el('relist-open').addEventListener('click',()=>open(waitingIDs(waiting),waiting));
   el('relist-close').addEventListener('click',close);
   function fromDesk(){
     if(!location.hash.startsWith('#relist='))return;
     const ids=idsFromHash(location.hash);
     history.replaceState(history.state,'',location.pathname+location.search);
+    if(waiting&&dialog.open)close();
     if(ids.length)open(ids);
+    else forgetSelection();
   }
   window.addEventListener('hashchange',fromDesk);
   document.addEventListener('visibilitychange',wake);
   for(const event of ['pageshow','online','focus'])window.addEventListener(event,wake);
-  fromDesk();
+  window.addEventListener('storage',resumeSelection);
+  if(location.hash.startsWith('#relist='))fromDesk();
+  else if(!location.hash){
+    let record;
+    try{record=JSON.parse(sessionStorage.getItem(transferKey)||'null');}catch(_){}
+    const ids=waitingIDs(record);
+    if(ids.length)open(ids,record);
+    else if(record)forgetSelection();
+  }
 })();
