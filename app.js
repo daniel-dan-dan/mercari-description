@@ -1317,7 +1317,9 @@ function focusListingTarget_(id) {
   if (!focusNode) return false;
   if (!focusNode.matches?.('input, select, textarea, button, summary, a')) focusNode.setAttribute('tabindex', '-1');
   focusNode.focus?.({ preventScroll: true });
-  focusNode.scrollIntoView?.({ behavior: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+  // A pending smooth scroll to the price can outlive a tap on another field.
+  const instant = globalThis.matchMedia?.('(pointer: coarse), (prefers-reduced-motion: reduce)').matches;
+  focusNode.scrollIntoView?.({ behavior: instant ? 'instant' : 'smooth', block: 'center' });
   return true;
 }
 
@@ -1359,12 +1361,55 @@ function updateListingWorkflow_() {
   globalThis.MercariPrep?.buttons();
 }
 
+// A phone can blur the input before it restores the full viewport.
+let listingKeyboardRecovery_ = 0;
 function updateListingKeyboard_() {
   const active = document.activeElement;
   const editing = !!active?.matches?.('input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea, select');
   const touch = !!globalThis.matchMedia?.('(pointer: coarse)').matches;
-  const compressed = !!window.visualViewport && window.innerHeight - window.visualViewport.height > 120;
-  el('listing-action-bar')?.classList.toggle('keyboard-open', editing && (touch || compressed));
+  const viewport = window.visualViewport;
+  const compressed = !!viewport && (viewport.scale || 1) === 1 && window.innerHeight - viewport.height > 120;
+  if (listingKeyboardRecovery_ && (editing || !compressed)) {
+    clearTimeout(listingKeyboardRecovery_);
+    listingKeyboardRecovery_ = 0;
+  }
+  const hide = (editing && (touch || compressed)) || !!listingKeyboardRecovery_;
+  el('listing-action-bar')?.classList.toggle('keyboard-open', hide);
+}
+
+function restoreListingActions_() {
+  if (el('listing-action-bar')?.classList.contains('keyboard-open')) {
+    clearTimeout(listingKeyboardRecovery_);
+    // Also recover on browsers that never emit the final viewport resize.
+    listingKeyboardRecovery_ = setTimeout(() => {
+      listingKeyboardRecovery_ = 0;
+      updateListingKeyboard_();
+    }, 750);
+  }
+  setTimeout(updateListingKeyboard_, 0);
+}
+
+function observeListingActions_() {
+  const panel = el('description-panel');
+  const bar = el('listing-action-bar');
+  if (!panel || !bar) return;
+  const measure = () => {
+    const width = panel.clientWidth;
+    if (!width) return;
+    panel.style.setProperty('--listing-action-width', width + 'px');
+    // Keep the last visible height across focus, screen changes and dialogs.
+    const height = bar.offsetHeight;
+    if (height) panel.style.setProperty('--listing-action-height', height + 'px');
+  };
+  // A change of status, the price link or the safe area can resize the bar
+  // without a window resize. Do not observe the padding we adjust above.
+  if (typeof ResizeObserver === 'function') {
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+  }
+  window.addEventListener('resize', measure);
+  window.addEventListener('pageshow', measure);
+  measure();
 }
 
 function initListingWorkflow_() {
@@ -1374,9 +1419,11 @@ function initListingWorkflow_() {
     focusListingTarget_(button.dataset.listingTarget);
   });
   document.addEventListener('focusin', updateListingKeyboard_);
-  document.addEventListener('focusout', () => setTimeout(updateListingKeyboard_, 0));
+  document.addEventListener('focusout', restoreListingActions_);
   window.visualViewport?.addEventListener('resize', updateListingKeyboard_);
+  window.addEventListener('pageshow', updateListingKeyboard_);
   updateListingWorkflow_();
+  observeListingActions_();
 }
 
 // ----- 初期起動判定 -----
@@ -1469,6 +1516,7 @@ async function init() {
   const listingStyleRefreshBtn = el('listing-style-refresh-btn');
   if (listingStyleRefreshBtn) listingStyleRefreshBtn.addEventListener('click', refreshListingStyleFromMac);
   const titleInput = el('title-text');
+  titleInput.addEventListener('focus', keepTitleVisibleOnFocus_);
   titleInput.addEventListener('compositionstart', () => {
     mercariTitleCompositionActive_ = true;
   });
@@ -1478,10 +1526,13 @@ async function init() {
   });
   window.addEventListener('resize', updateTitleFieldDisplay_);
   titleInput.addEventListener('input', event => {
-    updateTitleFieldDisplay_();
     // iPhoneの日本語変換中にvalueを書き戻すと、変換が切れてカーソルが末尾へ移動する。
     // 編集中は表示値を一切書き換えず、保存用データだけを正規化する。
-    if (event.isComposing || mercariTitleCompositionActive_) return;
+    if (event.isComposing || mercariTitleCompositionActive_) {
+      updateTitleFieldDisplay_();
+      return;
+    }
+    // updateDraftChecklist also updates the counter and field size.
     syncMercariTitleEditingState_();
   });
   titleInput.addEventListener('blur', () => {
@@ -6582,6 +6633,46 @@ function normalizeMercariTitleEditingValue_(value, { finalize = false } = {}) {
 
 let mercariTitleCompositionActive_ = false;
 
+// Keep the title in the visible part of the screen only during keyboard
+// opening. Never refocus it, move the caret, or fight a manual scroll.
+function keepTitleVisibleOnFocus_(event) {
+  if (!globalThis.matchMedia?.('(pointer: coarse)').matches) return;
+  const input = event.target;
+  const viewport = window.visualViewport;
+  const header = document.querySelector('#main-screen > header');
+  const controller = new AbortController();
+  const options = { passive: true, signal: controller.signal };
+  let frame = 0;
+  function adjust() {
+    frame = 0;
+    if (document.activeElement !== input || (viewport?.scale || 1) !== 1) return;
+    const rect = input.getBoundingClientRect();
+    const start = viewport?.offsetTop || 0;
+    const top = Math.max(start, header?.getBoundingClientRect().bottom || 0) + 10;
+    const bottom = start + (viewport?.height || window.innerHeight) - 12;
+    if (!rect.height || bottom <= top) return;
+    if (rect.height > bottom - top && rect.bottom > top && rect.top < bottom) return;
+    const dy = rect.top < top ? rect.top - top : Math.max(0, rect.bottom - bottom);
+    if (Math.abs(dy) >= 1) window.scrollBy({top:dy, behavior:'instant'});
+  }
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(adjust);
+  }
+  function stop() {
+    controller.abort();
+    clearTimeout(timer);
+    if (frame) cancelAnimationFrame(frame);
+  }
+  const timer = setTimeout(stop, 850);
+  input.addEventListener('blur', stop, options);
+  for (const name of ['pointerdown', 'touchmove', 'wheel']) document.addEventListener(name, stop, options);
+  for (const target of [window, viewport]) {
+    target?.addEventListener('resize', schedule, options);
+    target?.addEventListener('scroll', schedule, options);
+  }
+  schedule();
+}
+
 function updateTitleFieldDisplay_() {
   const input = el('title-text');
   const counter = el('title-character-count');
@@ -6590,6 +6681,12 @@ function updateTitleFieldDisplay_() {
   counter.textContent = `${count}/${MAX_MERCARI_TITLE_LENGTH}`;
   counter.classList.toggle('over-limit', count > MAX_MERCARI_TITLE_LENGTH);
   if (input.style && input.clientWidth > 0) {
+    // Collapsing a focused textarea to measure it can scroll the page on iOS.
+    // Only grow while editing. Blur will fit it to the final text again.
+    if (document.activeElement === input) {
+      if (input.scrollHeight > input.clientHeight) input.style.height = `${input.scrollHeight + 4}px`;
+      return;
+    }
     input.style.height = 'auto';
     input.style.height = `${input.scrollHeight + 4}px`;
   }

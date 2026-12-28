@@ -122,6 +122,51 @@ assert.equal(nodes.get('listing-action-bar').classList.contains('keyboard-open')
 document.activeElement = null; hooks.updateListingKeyboard_();
 assert.equal(nodes.get('listing-action-bar').classList.contains('keyboard-open'), false);
 
+
+// The soft keyboard can still occupy the bottom after the field loses focus.
+{
+  const bar = nodes.get('listing-action-bar'), panel = nodes.get('description-panel');
+  const waiting = new Map(), values = {};
+  let seq = 0, observer;
+  ctx.setTimeout = (fn, delay) => { waiting.set(++seq, {fn, delay}); return seq; };
+  ctx.clearTimeout = id => waiting.delete(id);
+  ctx.visualViewport = {height:454, scale:1};
+  ctx.innerHeight = 844;
+  ctx.ResizeObserver = class { constructor(cb) { observer=cb; } observe(target) {assert.equal(target,bar);} };
+  ctx.addEventListener = () => {};
+  panel.style = {setProperty:(key,value)=>{values[key]=value;}};
+  panel.clientWidth=338;
+  bar.offsetHeight=132;
+  ctx.observeListingActions_();
+  assert.equal(values['--listing-action-height'],'132px');
+  assert.equal(values['--listing-action-width'],'338px');
+  function dismiss() {
+    field.focus();
+    hooks.updateListingKeyboard_();
+    bar.offsetHeight=0; observer();
+    assert.equal(values['--listing-action-height'],'132px');
+    document.activeElement=null;
+    ctx.restoreListingActions_();
+    for(const [id,job] of waiting) if(!job.delay){waiting.delete(id);job.fn();}
+    assert.ok(bar.classList.contains('keyboard-open'));
+  }
+  dismiss();
+  ctx.visualViewport.height=844;
+  hooks.updateListingKeyboard_();
+  assert.ok(!bar.classList.contains('keyboard-open'));
+  assert.equal(waiting.size,0);
+  ctx.visualViewport.height=454;
+  dismiss();
+  for(const {fn} of waiting.values()) fn();
+  assert.ok(!bar.classList.contains('keyboard-open'), 'recover even when the final resize is missed');
+  bar.offsetHeight=79; panel.clientWidth=375; observer();
+  assert.equal(values['--listing-action-height'],'79px');
+  assert.equal(values['--listing-action-width'],'375px');
+  ctx.setTimeout = nativeTimeout;
+  ctx.clearTimeout = clearTimeout;
+  delete ctx.visualViewport;
+}
+
 // The visible fixed status always wins over a generic ready-to-save hint.
 node('draft-status', { hidden: false, textContent: 'メルカリに保存しました。' });
 vm.runInContext('listingValidation = { ok: true, items: [] }; updateListingWorkflow_()', ctx);
@@ -180,7 +225,58 @@ assert.ok(note.hidden && hooks.focusListingTarget_('photo-preview') && document.
 
 const html = fs.readFileSync('index.html', 'utf8');
 const styles = fs.readFileSync('styles.css','utf8');
+const actionRules=[...styles.matchAll(/(?:^|\n)[ \t]*[.#]listing-action-bar\s*\{([^}]*)\}/g)].map(m=>m[1]).join('\n');
+assert.match(actionRules,/position:\s*fixed;/);
+assert.match(actionRules,/bottom:\s*0;/);
+assert.doesNotMatch(actionRules,/position:\s*(?:sticky|absolute|relative|static)/);
+assert.match(styles,/#description-panel\s*\{[^}]*padding-bottom:\s*calc\(var\(--listing-action-height/);
 assert.match(styles, /#title-text,\s*#result-text\s*\{\s*font-size:\s*16px/);
+// A mobile keyboard may pan the page after the tap. Correct only a hidden
+// field during opening, never a user's scroll, selection or conversion.
+{
+  const title = nodes.get('title-text'), viewport = new EventTarget(), doc = new EventTarget();
+  node('title-character-count');
+  let y = 145, frame, height = '80px';
+  title.value = '編集中';
+  title.clientWidth = 310;
+  title.clientHeight = title.scrollHeight = 76;
+  title.selectionStart = 1;
+  title.style = {set height(h) { assert.notEqual(h, 'auto'); height = h; }};
+  title.getBoundingClientRect = () => ({top:y, height:80, bottom:y+80});
+  const events = new EventTarget();
+  title.addEventListener = events.addEventListener.bind(events);
+  document.addEventListener = doc.addEventListener.bind(doc);
+  document.querySelector = () => ({getBoundingClientRect:()=>({bottom:64})});
+  Object.assign(viewport, {height:400, scale:1, offsetTop:15});
+  Object.assign(ctx, {AbortController, visualViewport:viewport,
+    requestAnimationFrame:cb=>{ frame=cb; return 1; }, cancelAnimationFrame:()=>{frame=null;},
+    scrollBy:opt=>{ assert.equal(opt.behavior,'instant'); y-=opt.top; }});
+  function flush() { const cb=frame; frame=null; cb?.(); }
+  title.focus();
+  ctx.keepTitleVisibleOnFocus_({target:title});
+  flush();
+  assert.equal(y,145);
+  hooks.updateTitleFieldDisplay_();
+  assert.equal(height,'80px');
+  title.scrollHeight = 100;
+  hooks.updateTitleFieldDisplay_();
+  assert.equal(height,'104px');
+  y = -780;
+  viewport.dispatchEvent(new Event('scroll')); flush();
+  assert.ok(y >= 64 && y+80 <= 415);
+  y = 500;
+  viewport.dispatchEvent(new Event('resize')); flush();
+  assert.ok(y >= 64 && y+80 <= 415);
+  assert.equal(title.value,'編集中');
+  assert.equal(title.selectionStart,1);
+  y = -300;
+  viewport.dispatchEvent(new Event('resize'));
+  doc.dispatchEvent(new Event('touchmove')); flush();
+  assert.equal(y,-300);
+  ctx.keepTitleVisibleOnFocus_({target:title});
+  events.dispatchEvent(new Event('blur')); flush();
+  assert.equal(y,-300);
+}
 // iOS looks at the field before focus. A focus-only rule cannot fix a
 // small search input or a more specific rule on the photo selector.
 assert.match(styles, /input\[type="search"\]\s*\{[^}]*font-size:\s*16px/);

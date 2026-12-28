@@ -3656,9 +3656,13 @@ button:focus-visible, summary:focus-visible, a:focus-visible {
   outline: 3px solid #b82038;
   outline-offset: 3px;
 }
-#description-panel { padding-bottom: calc(210px + env(safe-area-inset-bottom)); }
+/* Reserve just the current controls, including the safe area. Keep their
+   space while typing so the last field doesn't move when the keyboard opens. */
+#description-panel { padding-bottom: calc(var(--listing-action-height, 0px) + 10px); }
 #description-panel input, #description-panel select, #description-panel textarea,
 #description-panel details, #mercari-settings { scroll-margin-block: 110px 210px; }
+/* The action bar is hidden during title entry. Leave room for the header. */
+#description-panel #title-text:focus { scroll-margin-block: 80px 12px; }
 .listing-progress {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3698,12 +3702,15 @@ button:focus-visible, summary:focus-visible, a:focus-visible {
 .listing-progress button.complete span { background: #e4f4eb; color: #17613c; }
 .listing-progress button:disabled { cursor: default; }
 .listing-action-bar {
+  display: flex;
+  flex-direction: column;
   position: fixed;
   z-index: 30;
   bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(100%, 620px);
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: min(100%, var(--listing-action-width, 552px));
   padding: 10px 18px calc(12px + env(safe-area-inset-bottom));
   border: 1px solid #efd9dd;
   border-bottom: 0;
@@ -3713,6 +3720,9 @@ button:focus-visible, summary:focus-visible, a:focus-visible {
   max-height: 45dvh;
   overflow-y: auto;
 }
+/* Long status text can scroll independently without pushing Save offscreen. */
+.listing-action-bar > button { flex: none; }
+.listing-action-bar > p { min-height: 0; overflow-y: auto; }
 .listing-action-bar .btn { width: 100%; min-height: 52px; font-size: 16px; }
 .listing-action-bar .note { margin: 3px 0 9px; text-align: left; line-height: 1.45; }
 .listing-action-bar #listing-action-hint { margin: 7px 0 0; }
@@ -4018,17 +4028,6 @@ button:focus-visible, summary:focus-visible, a:focus-visible {
 #measurement-fields > .measurement-section { margin: 0; padding: 12px; }
 .measurement-row { grid-template-columns: minmax(80px, 1fr) 88px 22px; }
 .size-suggestion { margin-top: 10px; }
-
-/* Keep the action bar in document flow; no fixed-height blank spacer. */
-#description-panel { padding-bottom: 0; }
-.listing-action-bar {
-  position: sticky;
-  bottom: 0;
-  left: auto;
-  transform: none;
-  width: 100%;
-  margin-top: 10px;
-}
 
 /* Photo adjustments use the same original for preview, AI and draft images. */
 .preview-item { height: 134px; }

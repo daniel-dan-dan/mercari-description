@@ -46,7 +46,8 @@ assert.doesNotMatch(
 );
 assert.match(source, /titleInput\.addEventListener\('compositionstart'/);
 assert.match(source, /titleInput\.addEventListener\('compositionend'/);
-assert.match(source, /if \(event\.isComposing \|\| mercariTitleCompositionActive_\) return;/);
+assert.match(source, /if \(event\.isComposing \|\| mercariTitleCompositionActive_\) \{\s*updateTitleFieldDisplay_\(\);\s*return;\s*\}/,
+  '変換中は表示だけを更新し、商品名と説明文の同期は確定まで待つ');
 assert.match(source, /titleInput\.addEventListener\('blur',[\s\S]{0,160}finalizeMercariTitleEditing_\(\)/);
 assert.doesNotMatch(source, /titleInput\.value\s*=\s*capMercariTitleInput/);
 
