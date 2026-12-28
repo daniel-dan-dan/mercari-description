@@ -47,10 +47,10 @@ for (const term of ['肘掛けなし','肘掛無し','ひじ掛けなし','肘�
   assert.equal(given.title_keywords.at(-1),term);
 }
 for (const name of ['肘掛けなしチェア','チェア（肘掛け無し）','チェア 肘掛け なし','チェア アームレストなし']) {
-  assert.equal(h.buildMercariTitle({brand:'テスト',item:name}),'✨テスト✨ チェア',name);
+  assert.equal(h.buildMercariTitle({brand:'テスト',item:name}),'テスト チェア',name);
 }
 assert.equal(h.buildMercariTitle({brand:'無印良品',item:'コードレス掃除機 AB-100',title_keywords:['箱なし','充電器欠品']}),
-  '✨無印良品✨ コードレス掃除機 AB-100');
+  '無印良品 コードレス掃除機 AB-100');
 assert.match(h.buildMercariTitle({item:'ダメージデニム',brand:'テスト'}),/ダメージデニム/);
 assert.equal(h.normalizeMercariTitleEditingValue_('手入力 肘掛けなし',{finalize:true}),'手入力 肘掛けなし');
 const damaged={item:'チェア',condition:'左角に傷があります。',title_keywords:['傷あり','箱なし'],other_review:{choices:[],extras:'外箱なし',operation:''}};

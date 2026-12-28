@@ -19,33 +19,33 @@ function check(data, expected, product = expected.replaceAll('✨','')) {
   assert.deepEqual([...ctx.missingTitleWordsInDescription_()], []);
 }
 check({brand:'ソニー',item:'ヘッドホン',research:{status:'verified',manufacturer:'ソニー オーディオ',model:'ABC-101',sources:[{url:'https://example.test/'}]}},
-  '✨ソニー✨ ヘッドホン','ソニー ヘッドホン オーディオ ABC-101');
+  'ソニー ヘッドホン','ソニー ヘッドホン オーディオ ABC-101');
 check({brand:'テスト',item:'ダウン ダウンジャケット ジャケット',title_keywords:['フード','フード付き']},
-  '✨テスト✨ ダウンジャケット フード付き');
+  'テスト ダウンジャケット フード付き');
 check({brand:'ナイキ',item:'長袖シャツ',title_keywords:['長袖','黒・黒','長袖 紺']},
-  '✨ナイキ✨ 長袖シャツ 黒 紺');
+  'ナイキ 長袖シャツ 黒 紺');
 check({brand:'ナイキ',item:'ナイキ ダウンジャケット',title_keywords:['ダウンジャケット 黒','黒 L']},
-  '✨ナイキ✨ ダウンジャケット 黒 L');
+  'ナイキ ダウンジャケット 黒 L');
 check({brand:'ソニー',brand_en:'SONY',item:'SONY ヘッドホン WH-1000XM5',
   research:{status:'verified',manufacturer:'Sony',model:'WH-1000XM5',sources:[{url:'https://example.test/'}]},
   title_keywords:['ＷＨ-１０００ＸＭ５','ブラック']},
-  '✨ソニー✨ ヘッドホン WH-1000XM5 ブラック','ソニー SONY ヘッドホン WH-1000XM5 ブラック');
+  'ソニー ヘッドホン WH-1000XM5 ブラック','ソニー SONY ヘッドホン WH-1000XM5 ブラック');
 check({brand:'無印良品',item:'シャツ シャツ',condition:'タグ付き未使用'},
   '✨タグ付き未使用✨ 無印良品 シャツ','無印良品 シャツ タグ付き未使用');
 check({brand:'Miu Miu',brand_en:'MIU MIU',item:'Miu Miu バッグ',title_keywords:['バッグ','黒 黒']},
-  '✨Miu Miu✨ バッグ 黒');
+  'Miu Miu バッグ 黒');
 check({brand:'テスト',item:'コート',title_keywords:['チェック','ノバチェック','２ＷＡＹ','2way']},
   '✨ノバチェック✨ テスト コート ２ＷＡＹ','テスト コート ノバチェック ２ＷＡＹ');
 check({brand:'SAMPLE',item:'AB-10 1.5L',title_keywords:['AB-1','1.5L','15L','M','ＡＢ-１０']},
-  '✨SAMPLE✨ AB-10 1.5L AB-1 15L M');
+  'SAMPLE AB-10 1.5L AB-1 15L M');
 check({brand:'サンプル',item:'ジャケット　黒 ジャケット',title_keywords:['黒 Ｌ','L','フード付き','フード付き 黒']},
-  '✨サンプル✨ ジャケット 黒 Ｌ フード付き');
+  'サンプル ジャケット 黒 Ｌ フード付き');
 check({brand:'サンプル',item:'トレンチコート',title_keywords:['コート','トレンチコート ベルト付き']},
-  '✨サンプル✨ トレンチコート ベルト付き');
+  'サンプル トレンチコート ベルト付き');
 check({brand:'テスト',item:'バッグ',condition:'美品',title_keywords:['美品','美品 黒','黒']},
   '✨美品✨ テスト バッグ 黒','テスト バッグ 黒');
 check({brand:'サンプル',item:'サンプル ロングダウンジャケット ロングダウンジャケット',title_keywords:['ネイビー','XL']},
-  '✨サンプル✨ ロングダウンジャケット ネイビー XL');
+  'サンプル ロングダウンジャケット ネイビー XL');
 assert.equal(h.normalizeMercariTitleEditingValue_('手動 手動', {finalize:true}), '手動 手動');
 console.log('PASS generated title and description name duplicates, protected brand, models, size, draft checks and manual input');
 
@@ -98,3 +98,31 @@ for(const extras of ['本体のみ','ハンドルは欠品','ハンドルなし'
   assert.doesNotMatch(h.buildMercariTitle({...handle,other_review:{extras}}),/ハンドル/);
 }
 console.log('PASS confirmed chair counts, distinctive features, seller override, priority and title-to-name checks');
+
+// A selling point may be emphasized. The brand belongs in the ordinary name.
+const bag={brand:'例示社',brand_en:'EXAMPLE',item:'ショルダーバッグ',
+  title_keywords:['✨例示社✨','EXAMPLE','ダブルファスナー','サイドポケット','長さ調節ベルト']};
+check(bag,'✨ダブルファスナー✨ 例示社 ショルダーバッグ サイドポケット 長さ調節ベルト',
+  '例示社 EXAMPLE ショルダーバッグ ダブルファスナー サイドポケット 長さ調節ベルト');
+const plain={brand:'例示社',item:'バッグ',title_keywords:['✨例示社✨','希少','新品','美品']};
+check(plain,'例示社 バッグ');
+check({...plain,brand:'---',brand_en:'EXAMPLE',title_keywords:['✨EXAMPLE✨']},'EXAMPLE バッグ');
+check({...plain,condition:'美品です。'},'✨美品✨ 例示社 バッグ','例示社 バッグ');
+check({...plain,mercari_condition:'新品、未使用',condition:'新品未使用です。'},'✨未使用✨ 例示社 バッグ','例示社 バッグ');
+for(const condition of ['一度使用しました。','付属品のみ未使用です。','新品かどうか不明です。']) {
+  check({...plain,mercari_condition:'新品、未使用',condition},'例示社 バッグ');
+}
+check({...bag,condition:'ダブルファスナーではありません。サイドポケットなし。'},
+  '✨長さ調節ベルト✨ 例示社 ショルダーバッグ','例示社 EXAMPLE ショルダーバッグ 長さ調節ベルト');
+check({brand:'ペア',item:'バッグ',title_keywords:['ペア']},'ペア バッグ');
+check({brand:'例示社',brand_en:'２ＷＡＹ',item:'バッグ',title_keywords:['2way']},'例示社 バッグ','例示社 ２ＷＡＹ バッグ');
+const url='https://example.invalid/bag';
+const research={status:'verified',manufacturer:'例示社',model:'AB-20',sources:[{url}],
+  features:[{text:'希少なモデルです。',source_url:url}]};
+check({...plain,research},'✨希少✨ 例示社 バッグ','例示社 バッグ AB-20');
+for(const text of ['希少なモデルではありません。','希少な素材を使用。','限定色です。']) {
+  check({...plain,research:{...research,features:[{text,source_url:url}]}},'例示社 バッグ','例示社 バッグ AB-20');
+}
+check({...plain,research:{...research,sources:[]}},'例示社 バッグ');
+assert.equal(h.normalizeMercariTitleEditingValue_('✨例示社✨ 手入力',{finalize:true}),'✨例示社✨ 手入力');
+console.log('PASS generated selling points, brand placement, verified rarity, condition evidence and editable titles');

@@ -361,3 +361,30 @@ assert.equal(lead('ダイニングチェア 2脚セット',{brand:'---',visual_i
   '背もたれに丸みのあるダイニングチェアの2脚セットです。');
 assert.doesNotMatch(lead('トートバッグ',{visual_intro:'長い持ち手のトートバッグです。'}),/持ち手のサンプル/);
 console.log('PASS short introductions, confirmed counts, product details and qualified measurements');
+
+// No lookup result: corroborate each spec separately, never paste photo notes.
+const onBox={photo_notes:['外箱正面 4L 120レシピ内蔵。要確認：蒸し台は写真のみ。','箱のラベル 4L 50-60Hz。'],
+  title_keywords:['4L','120レシピ内蔵'], visual_intro:'---', condition:'未開封です。'};
+const potName='電気圧力鍋';
+const cooking=lead(potName,onBox);
+assert.match(cooking,/4Lサイズ.*まとめて/);
+assert.match(cooking,/献立.*120種類/);
+assert.doesNotMatch(cooking,/外箱|付属|確認|蒸し台|50-60/);
+assert.match(render(potName,onBox).title,/^✨120レシピ内蔵✨ サンプル 電気圧力鍋 4L$/);
+for (const patch of [{photo_count:3},{photo_notes:['','箱 4L 120レシピ内蔵']},
+    {photo_notes:['箱 4L 120レシピ内蔵か不明。']},{photo_notes:['箱 4L 120レシピ内蔵。','ラベル 5L 100レシピ内蔵。']},
+    {title_keywords:[]}, {condition:'破損していて使用不可です。'}]) {
+  assert.doesNotMatch(lead(potName,{...onBox,...patch}),/まとめて|献立/);
+}
+assert.doesNotMatch(lead(potName,{...onBox,photo_notes:['外箱 4L 120レシピ 別冊。']}),/献立/);
+assert.doesNotMatch(lead(potName,{...onBox,photo_notes:['外箱 調理容量4L。']}),/4L/);
+assert.doesNotMatch(lead('電気圧力鍋用パーツ',onBox),/まとめて|献立/);
+assert.match(lead('扇風機',{photo_notes:['外箱 風量3段階。'],title_keywords:['風量3段階']}),/風の強さは3段階/);
+assert.match(lead('スーツケース',{photo_notes:['タグに35Lの表記。'],title_keywords:['35L']}),/容量は35L/);
+const recipeLine='120種類のレシピを内蔵しています。';
+assert.equal(lead(potName,{...onBox,visual_intro:recipeLine}).split('120').length,2);
+assert.match(lead('扇風機 ABC-01',{research:withFeatures('風量を3段階に切り替えられます。'),
+  visual_intro:'丸い持ち手が付いています。',reviewed_intro:'丸い持ち手が付いています。'}),/3段階/);
+assert.match(lead('トートバッグ',{visual_intro:'内側にはポケットが2つあります。',
+  reviewed_intro:'サンプルのトートバッグです。'}),/ポケット/);
+console.log('PASS label evidence, conflicts, edited overview and product differences');
