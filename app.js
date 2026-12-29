@@ -4645,6 +4645,11 @@ function rankInventoryCandidates_(items, context = {}) {
 }
 
 let inventoryListError_ = '';
+let inventoryListLoading_ = false;
+let inventoryListEpoch_ = 0;
+function inventoryListUnavailable_() {
+  return inventoryListLoading_ || !!inventoryListError_;
+}
 function updateInventoryLookupNotice_() {
   const notice = el('inventory-lookup-error');
   if (!notice) return;
@@ -4672,11 +4677,12 @@ function renderInventoryCandidates_(items) {
     const label = inventoryCandidateLabel_(candidate);
     return `
       <button type="button" class="inventory-candidate-item${recommended ? ' recommended' : ''}"
+        ${inventoryListUnavailable_() ? 'disabled' : ''}
         data-inventory-candidate-uuid="${escapeHtml(uuid)}"
         data-inventory-candidate-name="${escapeHtml(label.name)}"
         data-inventory-candidate-meta="${escapeHtml(label.meta)}">
         <span><strong>${escapeHtml(label.name)}</strong><small>${escapeHtml(label.meta)}</small>${recommended ? `<small class="inventory-match-reason">${escapeHtml((reasons[uuid] || []).join('・'))}</small>` : ''}</span>
-        <em>選択</em>
+        <em>${inventoryListLoading_ ? '更新中' : inventoryListError_ ? '要更新' : '選択'}</em>
       </button>`;
   }).join('');
   list.innerHTML = '<div class="inventory-group-label">この商品の候補（推定）</div>' + (suggested.length ? cards(suggested, true) : '<div class="inventory-candidate-empty">' + escapeHtml(inventorySuggestionMessage_(context)) + '</div>')
@@ -4783,8 +4789,8 @@ function inventoryCandidateFailureMessage_(error, cached = false) {
 
 async function fetchInventoryCandidates_(query, { force = false } = {}) {
   const cached = inventoryCandidateCache.get(query);
-  if (!force && cached && Date.now() - cached.fetchedAt < INVENTORY_CACHE_MS) return cached.items;
   if (inventoryCandidateRequests.has(query)) return inventoryCandidateRequests.get(query);
+  if (!force && cached && Date.now() - cached.fetchedAt < INVENTORY_CACHE_MS) return cached.items;
   const pending = (async () => {
     const tunnelUrl = await getMercariServiceUrl();
     const response = await fetchWithTimeout(`${tunnelUrl}/inventory/candidates?query=${encodeURIComponent(query)}&limit=${INVENTORY_CANDIDATE_LIMIT}`, {}, 75000);
@@ -4800,15 +4806,30 @@ async function fetchInventoryCandidates_(query, { force = false } = {}) {
     return items;
   })();
   inventoryCandidateRequests.set(query, pending);
-  try { return await pending; } finally { inventoryCandidateRequests.delete(query); }
+  try { return await pending; } catch (error) {
+    // Never revive the last successful list as fresh after a failed forced read.
+    inventoryCandidateCache.delete(query);
+    throw error;
+  } finally { inventoryCandidateRequests.delete(query); }
 }
 
 async function loadInventoryCandidates_({ force = false } = {}) {
   const panel = el('inventory-candidate-panel');
   const status = el('inventory-candidate-status');
   inventoryListError_ = '';
+  const epoch = ++inventoryListEpoch_;
+  inventoryListLoading_ = true;
+  if (force) {
+    // Old brand suggestions must not repopulate a manually refreshed list.
+    ++inventorySuggestionEpoch;
+    clearTimeout(inventorySuggestionTimer);
+    inventorySuggestionRows = [];
+    inventorySuggestionState = 'idle';
+    const suggest = el('inventory-suggest-btn');
+    if (suggest) suggest.disabled = false;
+  }
   const query = String(el('inventory-search-input')?.value || '').trim();
-  const current = () => query === String(el('inventory-search-input')?.value || '').trim();
+  const current = () => epoch === inventoryListEpoch_ && query === String(el('inventory-search-input')?.value || '').trim();
   if (panel) panel.hidden = false;
   const cached = inventoryCandidateCache.get(query);
   if (cached) { inventoryCandidateRows = cached.items; renderInventoryCandidates_(cached.items); }
@@ -4817,6 +4838,7 @@ async function loadInventoryCandidates_({ force = false } = {}) {
   try {
     const items = await fetchInventoryCandidates_(query, { force });
     if (current()) {
+      inventoryListLoading_ = false;
       inventoryCandidateRows = items;
       inventoryCandidateRenderKey = '';
       renderInventoryCandidates_(items);
@@ -4824,12 +4846,20 @@ async function loadInventoryCandidates_({ force = false } = {}) {
     }
     return items;
   } catch (error) {
-    if (current() && status) {
-      status.textContent = inventoryCandidateFailureMessage_(error, !!cached);
-      inventoryListError_ = status.textContent;
-      updateInventoryLookupNotice_();
+    if (current()) {
+      inventoryListLoading_ = false;
+      inventoryListError_ = inventoryCandidateFailureMessage_(error, !!cached);
+      if (status) status.textContent = inventoryListError_;
+      renderInventoryCandidates_(inventoryCandidateRows);
     }
     throw error;
+  } finally {
+    if (epoch === inventoryListEpoch_ && !current()) {
+      inventoryListLoading_ = false;
+      inventoryCandidateRows = [];
+      if (status) status.textContent = '「検索」で在庫を探せます。';
+      renderInventoryCandidates_([]);
+    }
   }
 }
 
@@ -4840,7 +4870,8 @@ function prefetchInventoryCandidates_() {
 
 function handleInventoryCandidateSelection_(event) {
   const button = event.target.closest('[data-inventory-candidate-uuid]');
-  if (!button) return;
+  if (!button || button.disabled || button.isConnected === false || inventoryListUnavailable_()
+      || isProductInputLocked_() || productSwitchInProgress_) return;
   const uuid = normalizeInventoryUuid_(button.dataset.inventoryCandidateUuid);
   if (!uuid) return;
   const name = String(button.dataset.inventoryCandidateName || '在庫を選択済み');
@@ -6172,17 +6203,18 @@ function limitDescriptionOpening_(opening, body) {
 // takes precedence when reported in the condition field instead.
 function hasOperationProblem_(text) {
   return /(?:故障|不良|不具合|異音|水漏れ)(?![はが]?(?:なし|無し|ありません|見られません))|ジャンク|動作[はが]?不安定/.test(text)
-    || /電源[がは]?(?:入(?:ら|りません)|[つ付](?:かない|かず|きません))|動か(?:な|ず)|動きません|反応[はが]?(?:ない|なし|ありません|悪い)/.test(text)
+    || /電源[がは]?(?:入(?:ら|り(?:ません|にく|づら)|ったり(?:入ら|落ち|切れ))|[つ付点](?:かない|かず|きません|きにく|きづら|いたり[つ付点]か))|動か(?:な|ず)|動きません|反応[はが]?(?:ない|なし|ありません|悪い)/.test(text)
+    || /(?:モーター|ファン|羽根|ドラム)[がは]?回(?:らない|らず|りません)|(?:電池|バッテリー)[のがは]?(?:膨|ふく)ら(?:んで(?:い?ます|いる)|み(?:が)?(?:あり(?!ません)|有り))/.test(text)
     || /(?:使え(?:ません|ない|ず)|使用(?:不可|不能)|使用[がは]?でき(?:ない|ません|ず))(?!ことは(?:ない|ありません))/.test(text)
     || /(?:接触|反応|吸い込み|吸引力|電池持ち|バッテリーの持ち)(?:が|は)?(?:悪|弱|不安定)|(?:電池|バッテリー)(?:の|が|は)?(?:劣化|消耗が早|膨張|すぐ(?:切れ|なくな)|[持も](?:たない|ちません))(?![はが]?(?:なし|無し|ありません|していません))/.test(text)
     || /吸い込(?:まない|まず|みません)|温ま(?:らない|らず|りません)|冷え(?:ない|ず|ません)|(?:勝手に|途中で|すぐに?)電源(?:が|は)?(?:落ち|切れ)|(?:電源|動作)(?:が|は)?(?:途中で|すぐに?)(?:落ち|切れ|止ま)/.test(text)
-    || /(?:通電|動作|作動|起動|反応|充電|点灯|接続|印刷|再生|回転|保存|操作|加熱|冷却|認識|給水|排水|録画|録音|点火|通信|ペアリング)[がは]?(?:し(?:な|ませ|づら|にく)|でき(?:ない|ません|ず))|(?:ボタン|スイッチ|リモコン|ブレーキ)[がは]?[効利](?:かない|かず|きません|きづらい)/.test(text)
+    || /(?:通電|動作|作動|起動|反応|充電|点灯|接続|印刷|再生|回転|保存|操作|加熱|冷却|認識|給水|排水|録画|録音|点火|通信|ペアリング)[がは]?(?:し(?:な|ませ|づら|にく)|せず|不可(?!欠)|不能|(?:でき|出来)(?:ない|ません|ず))|(?:ボタン|スイッチ|リモコン|ブレーキ)[がは]?[効利](?:かない|かず|きません|きづらい)/.test(text)
     || /(?:音|映像|画面|液晶|風|水|お湯)[がは]?(?:(?:出|鳴ら|映ら|[つ付]か)(?:ない|ず)|(?:出|鳴り|映り|[つ付]き)ません)/.test(text);
 }
 
 // Keep detection and removal in sync. A caution that moves out of 【状態】
 // must never be replaced with the default positive operation text.
-const untestedOperation_ = /(?:動作|作動|通電)(?:の?(?:確認|チェック|テスト))?(?:について)?[はがを]?(?:未確認|未実施|未検証|未チェック|未テスト|未完了|(?:確認(?:を)?)?(?:し|行っ)て(?:いない|いません|おりません|ません|ない))/;
+const untestedOperation_ = /(?:動作|作動|通電)(?:の?(?:確認|チェック|テスト))?(?:について|に関して)?[はがを]?(?:未確認|未実施|未検証|未チェック|未テスト|未完了|(?:確認(?:を)?)?(?:し|行っ|でき|出来|取れ)て(?:いない|いません|おりません|おらず|ません|ない))/;
 function hasLimitedOperation_(text) {
   if (untestedOperation_.test(text)) return true;
   return /(?:動作|作動|通電|電源|点灯|起動)(?:確認|チェック|テスト)?(?:は|の|が|を)?(?:未実施|未検証|未チェック|未テスト|未完了|しておらず|未確認|していない|していません|しておりません)|(?:起動|点灯|電源投入)(?:の確認)?(?:しか|のみ|だけ)(?:です|確認|チェック|[。、\n]|$)/.test(text)
@@ -8854,10 +8886,14 @@ async function clearCurrentProduct_({ clearSession = true, scroll = false, compl
   clearInventorySelection_({ persist: false });
   el('inventory-search-input').value = '';
   if (el('inventory-candidate-status')) el('inventory-candidate-status').textContent = '';
+  ++inventoryListEpoch_;
+  inventoryListLoading_ = false;
+  inventoryListError_ = '';
   inventorySuggestionRequestedKey = '';
   inventoryCandidateRenderKey = '';
   el('inventory-candidate-panel').hidden = false;
-  inventoryCandidateRows = inventoryCandidateCache.get('')?.items || [];
+  const recentInventory = !inventoryCandidateRequests.has('') && inventoryCandidateCache.get('');
+  inventoryCandidateRows = recentInventory && Date.now() - recentInventory.fetchedAt < INVENTORY_CACHE_MS ? recentInventory.items : [];
   renderInventoryCandidates_(inventoryCandidateRows);
   el('result-section').hidden = true;
   el('mercari-settings').hidden = true;

@@ -153,29 +153,41 @@
     wait = ms => new Promise(resolve => setTimeout(resolve, ms)), now = () => Date.now() }) {
     const state = { data: null, pending: null, loading: false, working: false, stale: false, message: '', kind: '', loadError: '', storageError: false };
     let refreshVersion = 0;
-    try {
+    function readPending() {
       const saved = JSON.parse(storage.getItem(OPERATION_KEY) || 'null');
-      if (saved) {
-        if (!/^[a-zA-Z0-9_-]{10,120}$/.test(text(saved.operationId)) || !['reconcile', 'confirm'].includes(saved.kind)) throw new Error('invalid operation');
-        state.pending = saved;
-      }
+      if (saved !== null && (!/^[a-zA-Z0-9_-]{10,120}$/.test(text(saved?.operationId))
+        || !['reconcile', 'confirm'].includes(saved?.kind))) throw new Error('端末の照合の受付情報を確認できません。');
+      return saved;
+    }
+    try {
+      state.pending = readPending();
     } catch (_) {
       state.storageError = true;
       state.message = '端末に照合の受付情報を保存できません。端末の保存設定を確認してください。';
       state.kind = 'error';
     }
     const emit = () => onChange(state);
-    function remember(value) {
-      // Persist before a write so that closing the app cannot lose its identity.
+    function updatePending(value) {
+      // A second tab may have claimed this slot since we opened or sent a POST.
+      const saved = readPending();
+      if (saved && (value || saved.operationId !== state.pending?.operationId)) {
+        state.pending = saved;
+        throw new Error('別の画面の受付があります。「結果を再確認」で確認してください。');
+      }
       if (value) {
         const serialized = JSON.stringify(value);
         storage.setItem(OPERATION_KEY, serialized);
         if (storage.getItem(OPERATION_KEY) !== serialized) throw new Error('照合の受付情報を保存できませんでした。処理は送信していません。');
-      } else {
+      } else if (saved) {
         storage.removeItem(OPERATION_KEY);
         if (storage.getItem(OPERATION_KEY) != null) throw new Error('照合の結果を端末に保存できませんでした。「結果を再確認」で確認してください。');
       }
       state.pending = value;
+    }
+    // Only serialize storage access. An offline request must never hold the lock.
+    function remember(value) {
+      const locks = globalThis.navigator?.locks;
+      return locks?.request ? locks.request(OPERATION_KEY, () => updatePending(value)) : updatePending(value);
     }
     function notice(message, kind = '') { state.message = text(message); state.kind = kind; emit(); }
     async function refresh() {
@@ -199,7 +211,7 @@
         throw error;
       } finally { if (version === refreshVersion) { state.loading = false; emit(); } }
     }
-    function accept(result) {
+    async function accept(result) {
       const pending = state.pending;
       if (!pending) return false;
       if (result?.ok === false && result.requestAccepted === false && result.code === 'OPERATION_NOT_FOUND') {
@@ -210,7 +222,7 @@
       }
       if (result?.operationId !== pending.operationId) return false;
       if (result.status === 'needs_review' && result.serverStoredHold === true) {
-        remember(null);
+        await remember(null);
         notice('反映を確認できない商品を「要確認」に残しました。他の商品の確認・出品を続けられます。', 'warn');
         return true;
       }
@@ -222,7 +234,7 @@
             return false;
           }
         }
-        remember(null);
+        await remember(null);
         if (result.interruptedBatch) {
           const count = result.summary?.updated;
           const verified = Number.isSafeInteger(count) && count >= 0 ? count + '件のチェックを反映済みです。' : '';
@@ -243,7 +255,7 @@
         return true;
       }
       if (result.status === 'error') {
-        remember(null);
+        await remember(null);
         notice(text(result.message || result.error) || '照合を完了できませんでした。内容を確認してからもう一度お試しください。', 'error');
         return true;
       }
@@ -269,7 +281,7 @@
           return;
         }
         if (state.pending?.operationId !== id) return;
-        if (accept(result)) { await refresh().catch(() => {}); return; }
+        if (await accept(result)) { await refresh().catch(() => {}); return; }
         if (result?.status === 'needs_review' || result?.ok === false) return;
         if (attempt < 149 && isVisible() && now() < deadline) await wait(Math.min(4000, deadline - now()));
       }
@@ -290,7 +302,7 @@
       try {
         const source = kind === 'confirm' ? state.data?.items.find(value => value.inventoryUuid === payload.inventoryUuid) : null;
         if (source && READ_ONLY.includes(source.listingState)) return false;
-        remember({ operationId: id, kind, startedAt: new Date().toISOString(),
+        await remember({ operationId: id, kind, startedAt: new Date().toISOString(),
           ...(kind === 'confirm' ? { inventoryUuid: payload.inventoryUuid, itemId: payload.itemId,
             action: payload.action, inspected: source?.inspected, listingChecked: source?.listingChecked } : {}) });
         notice(payload.action === 'reject' ? 'この候補を外しています…'
@@ -299,7 +311,7 @@
         try {
           result = await request(`/inventory/hub/${kind}`, { method: 'POST', body: { ...payload, operationId: id } });
         } catch (error) {
-          if (error.beforeSend) { remember(null); notice(error.message, 'error'); return false; }
+          if (error.beforeSend) { await remember(null); notice(error.message, 'error'); return false; }
           notice('受付結果を確認しています。同じ処理は再送しません。', 'warn');
         }
         const rejected = result?.ok === false && (result.requestAccepted === false
@@ -307,11 +319,11 @@
           || (result.httpStatus === 503 && result.code === 'AUTH_NOT_CONFIGURED')
           || (result.httpStatus === 429 && result.code === 'RATE_LIMITED'));
         if (rejected) {
-          remember(null);
+          await remember(null);
           notice(text(result.error) || '処理は受け付けられていません。接続と入力内容を確認してください。', 'error');
           return false;
         }
-        if (accept(result)) await refresh().catch(() => {});
+        if (await accept(result)) await refresh().catch(() => {});
         else await poll();
         return true;
       } catch (error) {

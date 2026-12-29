@@ -303,5 +303,18 @@ assert.match(form(machine,read('動作確認済み、充電ができません'))
 assert.doesNotMatch(form(machine,read('動作確認済み、充電ができません')),/動作確認済/);
 assert.match(form(machine,{},'other'),/動作確認済です。/);
 assert.match(form(machine,{condition:'異音はありません。'}),/動作確認済です。/);
+for (const note of ['充電不可','充電が出来ません','作動せず','電源が点きません','電源が入りづらい',
+  '電源が入ったり入らなかったりします','モーターが回りません','バッテリーが膨らんでいます',
+  '動作は確認しておらず現状品です','動作チェックが出来ていません','動作確認が取れていません',
+  '通電に関しては未実施']) {
+  for (const text of [form({...machine,condition:note},{}),form(machine,read(note)),
+    form(machine,{condition:note,operation:'動作確認済み'})]) {
+    assert.doesNotMatch(text,/動作確認済|動作良好|まだまだ十分/,note);
+    assert.ok(text.includes(note) || text.includes('動作未確認です。'),note);
+  }
+}
+for (const note of ['電池の膨らみはありません','バッテリーの膨らみがありません','モーターが回ります']) {
+  assert.match(form(machine,{condition:note}),/動作確認済です。/,note);
+}
 assert.doesNotMatch(form({item:'スニーカー'},{}),/動作確認/);
 console.log('PASS voice measurements and operation exceptions');

@@ -156,6 +156,49 @@ function fixture(handler, initial = null) {
   release({ ok: true, operationId: 'inventory-hub-fixture-001', status: 'done' }); await first;
   assert.equal(double.calls.filter(c => c.options.method === 'POST').length, 1);
 
+  // A restored PWA and a browser tab can hold different in-memory snapshots.
+  // An old completion must neither post twice nor remove the later receipt.
+  for (const webLocks of [false, true]) {
+    let queue = Promise.resolve(), finishFirst;
+    const writes = [];
+    if (webLocks) context.navigator = { locks: { request(key, callback) {
+      assert.equal(key, h.OPERATION_KEY);
+      const result = queue.then(callback);
+      queue = result.catch(() => {});
+      return result;
+    } } };
+    const { storage } = fixture(async () => hub());
+    const firstId = 'inventory-first', nextId = 'inventory-next';
+    const firstDone = { ok: true, operationId: firstId, status: 'done' };
+    const make = id => h.createController({ storage, operationId: () => id,
+      request: async (path, options) => {
+        if (options?.method === 'POST') {
+          writes.push(id);
+          if (id === firstId) return new Promise(resolve => { finishFirst = resolve; });
+          throw Error('offline');
+        }
+        if (path.endsWith('=' + firstId)) return firstDone;
+        if (path.includes('/result')) throw Error('offline');
+        return hub();
+      } });
+    const original = make(firstId), second = make(nextId);
+    const delayedPost = original.start('reconcile');
+    assert.equal(await second.start('reconcile'), false);
+    assert.equal(second.state.pending.operationId, firstId);
+    assert.deepEqual(writes, [firstId]);
+    await second.resume();
+    assert.equal(second.state.pending, null);
+    await second.start('reconcile');
+    assert.deepEqual(writes, [firstId, nextId]);
+    finishFirst(firstDone);
+    await delayedPost;
+    assert.equal(original.state.pending.operationId, nextId);
+    assert.equal(make('inventory-reopen').state.pending.operationId, nextId);
+    await original.resume();
+    assert.equal(writes.length, 2);
+    delete context.navigator;
+  }
+
   // Failed reads retain the displayed inventory but disable actions as stale.
   let fail = false;
   const stale = fixture(async () => { if (fail) throw Error('offline'); return hub(); });
@@ -171,6 +214,6 @@ function fixture(handler, initial = null) {
     assert.ok(button.includes('aria-label='), id + ' keeps its accessible name');
   }
   assert.doesNotMatch(source, /\.innerHTML\s*=/);
-  assert.match(fs.readFileSync('sw.js', 'utf8'), /inventory-hub\.js\?v=20261228h/);
+  assert.match(fs.readFileSync('sw.js', 'utf8'), /inventory-hub\.js\?v=20261230b/);
   console.log('PASS inventory hub: held rows, filters, safe links, GET-only recovery, reload, exact receipt, no double writes, storage failures and stale reads');
 })().catch(error => { console.error(error); process.exitCode = 1; });
