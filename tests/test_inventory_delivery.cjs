@@ -46,7 +46,7 @@ assert.equal(hub.findListings(searchable, searchable.items.find(i => i.reviewKin
 assert.equal(normalized.items[0].inventoryUuid, uid(2));
 assert.equal(normalized.items[0].canList, false);
 assert.equal(normalized.items.filter(i => i.canList).length, 1);
-assert.deepEqual({ ...normalized.counts }, { unlisted: 2, listed: 1, review: 4, waiting: 0, sold: 0 });
+assert.deepEqual({ ...normalized.counts }, { unlisted: 2, listed: 1, review: 4, waiting: 0, sold: 0, held: 0 });
 assert.deepEqual({ ...hub.purchaseSummary(normalized.items) }, { total: 2, checked: 1, cost: 1250, unknown: 1 });
 assert.throws(() => hub.normalizeHub({ ...fixture(), items: [product(1), product(1)] }), /管理番号/);
 for (const extra of [{ inventoryComplete: false }, { snapshotFresh: false }, { snapshotExpiresAt:'2000-01-01' }, { schemaReady: false }]) {
@@ -54,21 +54,24 @@ for (const extra of [{ inventoryComplete: false }, { snapshotFresh: false }, { s
   assert.equal(hub.totalsCurrent(stale), false);
   assert.equal(stale.items.some(i => i.canList || i.listingState === 'unlisted'), false);
 }
+const heldReason = '公開を停止しています。商品は手元にあります。';
 const separated = () => {
   const data = fixture();
-  const passive = { canInspect:true, inspected:false, canFindListing:true, rejectedIds:[], reviewKind:'candidate', candidates:[listing] };
+  const passive = { canInspect:true, inspected:false, canFindListing:true, canAutoDeliver:true, rejectedIds:[], reviewKind:'candidate', candidates:[listing] };
   data.items.push(product(8, { ...passive, listingState:'waiting' }), product(9, { ...passive, listingState:'sold' }));
+  data.items.push(product(0, { ...passive, listingState:'held', reviewKind:'relist', reason:heldReason }));
   data.officialCheckedAt = '2026-12-17T22:00:00Z';
   data.lastCheckedAt = '2026-12-25T12:02:00Z';
   data.unassignedListings = [manual];
   return data;
 };
 const passiveRows = hub.normalizeHub(separated());
-assert.deepEqual({ ...passiveRows.counts }, { unlisted:2, listed:1, review:4, waiting:1, sold:1 });
-for (const state of ['sold','waiting']) {
+assert.deepEqual({ ...passiveRows.counts }, { unlisted:2, listed:1, review:4, waiting:1, sold:1, held:1 });
+assert.deepEqual({ ...hub.purchaseSummary(passiveRows.items) }, { ...hub.purchaseSummary(normalized.items) });
+for (const state of ['sold','waiting','held']) {
   const [row] = hub.filterItems(passiveRows.items, state, 'SKU');
   assert.equal(row.listingState, state);
-  assert.equal(row.canInspect || row.canFindListing || row.canList, false);
+  assert.equal(row.canInspect || row.canFindListing || row.canList || row.canAutoDeliver, false);
   assert.equal(row.candidates.length, 0);
   for (const invalid of [{holdReason:'番号が重複'}, {salesConflict:true}, {delivered:null}]) {
     const guarded = hub.normalizeHub({ ...separated(), items:[{ ...row, ...invalid }] });
@@ -76,6 +79,12 @@ for (const state of ['sold','waiting']) {
   }
 }
 assert.equal(hub.normalizeHub({ ...separated(), snapshotFresh:false }).counts.waiting, 3);
+const awaitingReturn = hub.normalizeHub({ ...finder(), snapshotFresh:false,
+  items:[product(0, { listingState:'held', reviewKind:'unknown', canFindListing:true, rejectedIds:[],
+    reason:'返品を受け取りました。仕入先にはまだ返していません。' })] });
+assert.equal(awaitingReturn.counts.held, 1);
+assert.equal(awaitingReturn.items[0].canList, false);
+assert.equal(hub.findListings(awaitingReturn, awaitingReturn.items[0]).length, 0);
 const inspection = { action: 'inspect', inventoryUuid: uid(1), itemId: listing.itemId };
 const receipt = { ...inspection, inspected: true, delivered: true, listingChecked: true, readbackVerified: true };
 for (const change of [{ inventoryUuid: uid(2) }, { itemId: '' }, { readbackVerified: false }, { listingChecked: false },
@@ -115,7 +124,7 @@ class Element {
   const elements = new Map(), values = new Map(), calls = [], posts = [], starts = [];
   const get = id => { if (!elements.has(id)) elements.set(id, new Element('div')); return elements.get(id); };
   const field = name => get('inventory-hub-' + name);
-  const filters = ['unlisted','listed','review','waiting','sold'].map(name => { const el = new Element('button'); el.dataset.inventoryHubFilter = name; return el; });
+  const filters = ['unlisted','listed','review','waiting','sold','held'].map(name => { const el = new Element('button'); el.dataset.inventoryHubFilter = name; return el; });
   const document = { body: new Element('body'), visibilityState: 'visible', createElement: tag => new Element(tag),
     getElementById: get, querySelector: selector => filters.find(el => selector.includes('"' + el.dataset.inventoryHubFilter + '"')),
     querySelectorAll: () => filters };
@@ -198,17 +207,32 @@ class Element {
   assert.equal(posts[4].itemId, manual.itemId);
   assert.equal(posts[4].expectedTitle, manual.title);
   assert.equal(controller.state.pending, null);
-  data = separated(); await field('refresh').click();
+  data = separated();
+  const heldItem = data.items.pop();
+  await field('refresh').click();
+  assert.equal(field('secondary').hidden, false);
+  assert.equal(filters[5].hidden, true, 'previous Mac without held rows keeps the two existing buttons');
+  data.items.push(heldItem);
+  await field('refresh').click();
   assert.equal(field('secondary').hidden,false);
   assert.equal(field('count-review').textContent,'4');
   assert.equal(field('count-sold').textContent,'1');
   assert.equal(field('count-waiting').textContent,'1');
+  assert.equal(filters[5].hidden, false);
+  assert.equal(field('count-held').textContent,'1');
   assert.match(field('last-checked').textContent,/全件照合.*12\/18.*販売中.*12\/25/);
-  for (const [index, number] of [[3,8],[4,9]]) {
+  for (const [index, number] of [[3,8],[4,9],[5,0]]) {
     filters[index].click();
     assert.equal(field('options').hidden,true);
     assert.equal(list.children.length,1);
     assert.equal(list.findTag('button'),undefined);
+    if (index === 5) {
+      assert.match(field('result-count').textContent, /停止・取消・返品 1件/);
+      assert.ok(list.children[0].children.some(node => node.textContent === heldReason));
+      for (const action of ['match','reject']) {
+        assert.equal(await controller.start('confirm', { action,inventoryUuid:uid(number),itemId:listing.itemId }),false);
+      }
+    }
     assert.equal(await controller.start('confirm', { action:'inspect',inventoryUuid:uid(number) }),false);
     assert.equal(posts.length,5);
     field('search').value='他の商品'; field('search').input();
@@ -217,8 +241,11 @@ class Element {
     assert.match(field('result-count').textContent,/1件を表示/);
     field('search').value=''; field('search').input();
   }
-  filters[0].click();
   data = fixture(); await field('refresh').click();
+  assert.equal(filters[5].hidden, false);
+  assert.match(field('result-count').textContent, /停止・取消・返品 0件/);
+  assert.equal(list.findTag('button'), undefined);
+  filters[0].click();
   assert.equal(field('secondary').hidden,true);
   for (const change of [{purchaseDate:'2025/03/14'}, {purchaseCost:9876}]) {
     data = fixture(); await field('refresh').click();

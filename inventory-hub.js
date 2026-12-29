@@ -5,9 +5,10 @@
 (() => {
   const OPERATION_KEY = 'mercari_inventory_hub_pending_v1';
   const MAIN_STATES = ['unlisted', 'listed', 'review'];
-  const READ_ONLY = ['waiting', 'sold'];
+  const READ_ONLY = ['waiting', 'sold', 'held'];
   const STATES = [...MAIN_STATES, ...READ_ONLY];
-  const STATE_LABELS = { unlisted: '未納品', listed: '納品済み', review: '要確認', waiting: '照合待ち', sold: '取引中・売却済み' };
+  const STATE_LABELS = { unlisted: '未納品', listed: '納品済み', review: '要確認',
+    waiting: '照合待ち', sold: '取引中・売却済み', held: '停止・取消・返品' };
   const REVIEW_LABELS = {
     inspection: '出品済み・検品待ち', candidate: '出品の候補', relist: '再出品の確認',
     sales: '売上記録あり', unknown: 'その他の確認',
@@ -87,6 +88,7 @@
           ITEM_ID.test(text(candidate?.itemId)) && !rejectedIds.includes(candidate.itemId)) : [];
       return { ...item, productName: text(item.productName) || '商品名未登録', listingState: state,
         reviewKind, age: purchaseAge(item.purchaseDate), rejectedIds,
+        canAutoDeliver: actionable && item.canAutoDeliver === true,
         canFindListing: delivery && actionable && item.canFindListing === true
           && !item.listingItemId && !item.listing && !['sales', 'relist', 'inspection'].includes(reviewKind)
           && Array.isArray(item.rejectedIds) && Array.isArray(data.unassignedListings),
@@ -698,7 +700,10 @@
       get('inventory-hub-secondary').hidden = !secondary;
       for (const key of secondary ? STATES : MAIN_STATES) {
         get(`inventory-hub-count-${key}`).textContent = data && data.inventoryComplete && !(key === 'unlisted' && awaiting) ? String(data.counts[key]) : '—';
-        doc.querySelector(`[data-inventory-hub-filter="${key}"]`).setAttribute('aria-pressed', String(filter === key));
+        const control = doc.querySelector(`[data-inventory-hub-filter="${key}"]`);
+        // Keep the selected tab visible if the last held item just left it.
+        if (key === 'held') control.hidden = !data.counts.held && filter !== key;
+        control.setAttribute('aria-pressed', String(filter === key));
       }
       get('inventory-hub-total').hidden = !current || filter !== 'unlisted';
       if (!get('inventory-hub-total').hidden) {
