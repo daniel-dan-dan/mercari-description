@@ -109,6 +109,7 @@
   const methods=new WeakMap();
   const shippingTouched=new WeakSet();
   const selected=new Set(), drafts=new Map(), approved=new Set(), disposers=new Set();
+  let deferred=[];
   const stateKey=()=> 'relist-v1:'+user;
   function connectedId(){
     try{return hasMercariDeviceCredential_()?localStorage.getItem(MERCARI_DEVICE_ID_KEY)||'':'';}
@@ -121,12 +122,22 @@
     if(!drafts.has(row.id)) drafts.set(row.id,newDraft(row));
     return drafts.get(row.id);
   };
+  function uncheck(id){selected.delete(id);approved.delete(id);}
+  function pick(row){
+    const old=drafts.get(row.id);
+    if(old&&old.revision!==row.revision){
+      if(!confirm('元の出品情報が変わりました。\n'+row.title+'\nこの商品の編集を破棄して最新の情報を使いますか？'))return false;
+      drafts.delete(row.id);approved.delete(row.id);
+    }
+    selected.add(row.id);getDraft(row);return true;
+  }
   const guard=row=>!row?'元の出品を確認できません。':
     pending?.ids.includes(row.id)?'Macの受付結果を確認中です。':blocked(row,snapshot.jobs,stale(snapshot));
   function remember(receipt) {
     if(!sameDevice())throw Error('接続端末を確認してください。');
     if(receipt) {
       const raw=JSON.stringify(receipt);
+      if(localStorage.getItem(stateKey())!==null)throw Error('別の画面の受付を確認してください。');
       localStorage.setItem(stateKey(),raw);
       if(localStorage.getItem(stateKey())!==raw)throw Error('受付を記録できません。');
     } else if(pending&&localStorage.getItem(stateKey())===JSON.stringify(pending)) localStorage.removeItem(stateKey());
@@ -186,24 +197,36 @@
     else if(next==='edit')editPage();
     else listPage();
   }
-  async function request(data,{suffix='',signal}={}) {
+  async function request(data,{suffix='',signal,beforeSend}={}) {
     const url=await getMercariServiceUrl(undefined,{signal});
     if(signal?.aborted||!sameDevice())throw Error('接続を確認してください。');
     const options={cache:'no-store',redirect:'error',signal};
     if(data)Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json',
       'X-Operation-Id':data.operationId||createOperationId_('relist')},body:JSON.stringify(data)});
-    const r=await fetchWithTimeout(url+endpoint+suffix,options,data?90000:30000);
+    const send=()=>{
+      if(!sameDevice()||signal?.aborted)throw Error();
+      beforeSend?.();
+      return fetchWithTimeout(url+endpoint+suffix,options,data?90000:30000);
+    };
+    // Resolve the service before reserving. Never queue another tab's write.
+    const locks=globalThis.navigator?.locks;
+    const r=await (data&&locks?.request?locks.request('mercari-relist-write',{ifAvailable:true},lock=>{
+      if(!lock)throw Error();
+      return send();
+    }):send());
     const reply=await readJsonResponse(r,'再出品');
     if(!r.ok||reply?.ok!==true) {
       const reasons={
         RELIST_BUSY:'ほかの処理の終了と端末の接続を確認してください。',
         RELIST_PRICE:'価格の変更結果を先にご確認ください。',
         RELIST_STOCK:'在庫の対応が重なっています。在庫表をご確認ください。',
+        RELIST_DUPLICATE:'同名の下書き、または商品名と価格が同じ選択があります。下書きと選択内容をご確認ください。',
         RELIST_CONFLICT:'元の出品情報や保存履歴を読み直してください。'
       };
       const e=Error('受付を確認できません。');
       if(reply?.ok===false&&([400,401,403,413,422,429].includes(r.status)||
-          data?.action==='save'&&r.status===409&&Object.hasOwn(reasons,reply.code))){
+          r.status===409&&(data?.action==='save'&&Object.hasOwn(reasons,reply.code)||
+            data?.action==='confirm'&&reply.code==='RELIST_CONFLICT'))){
         e.rejected=true;
         if(Object.hasOwn(reasons,reply.code))e.reason=reasons[reply.code];
       }
@@ -236,16 +259,19 @@
       for(const id of selected) {
         const row=rowBy(id);
         if(guard(row)||drafts.get(id)?.revision!==row.revision) {
-          selected.delete(id);drafts.delete(id);approved.delete(id);
+          uncheck(id);
         }
       }
-      if(ids?.length)for(const id of ids) {
-        const row=rowBy(id);if(!guard(row)){selected.add(id);getDraft(row);}
+      if(ids?.length&&pending)deferred=ids;
+      if(!pending&&deferred.length){ids=deferred;deferred=[];}
+      if(!pending&&ids?.length)for(const id of ids) {
+        const row=rowBy(id);if(!guard(row)&&selected.size<20)pick(row);
       }
       const y=body.scrollTop;
-      render(ids?.length&&selected.size?'edit':pending?'history':old);
+      render(pending?'history':ids?.length&&selected.size?'edit':old);
       if(silent)body.scrollTop=y;
-      if(ids&&ids.length!==selected.size)status('一覧にない商品や確認待ちの商品は選択から外しました。');
+      if(pending&&deferred.length)status('前回の受付を確認後に、今回の選択を読み込みます。');
+      else if(ids?.length&&ids.some(id=>!selected.has(id)))status('一覧にない商品や確認待ちの商品は選択から外しました。');
       if(stale(data))status('公式照合が古いか、取得時刻を確認できません。保存は停止中です。');
     } catch(_) {
       if(!current(key)||seq!==counter)return;
@@ -277,7 +303,7 @@
         status('価格改定から開いた画面で「選択をコピー」を押して、もう一度貼り付けてください。');
         return;
       }
-      if(selected.size||drafts.size||pending){
+      if(selected.size||pending){
         status('編集中の内容や受付結果を確認してから、再出品の準備を開き直してください。');
         return;
       }
@@ -317,23 +343,25 @@
       return Number.isInteger(r.days)&&r.days>=Number(filter);
     });
     const allowed=()=>rows().filter(r=>!guard(r));
+    const clearVisible=visible=>visible.length>0&&(visible.every(r=>selected.has(r.id))||
+      selected.size>=20&&visible.some(r=>selected.has(r.id)));
     function update() {
       const visible=allowed();
       bulk.disabled=!visible.length;
-      bulk.textContent=visible.length&&visible.every(r=>selected.has(r.id))?'選択解除':'全選択';
+      bulk.textContent=clearVisible(visible)?'選択解除':'全選択';
       next.disabled=!selected.size;
       next.textContent=selected.size+'件の内容を確認';
       nav.children[1].disabled=!selected.size;
       summary.textContent=rows().length+'件表示 ・ '+selected.size+'件選択 ／ 20件まで';
     }
     function toggle(){
-      const shown=allowed(),clear=shown.every(r=>selected.has(r.id));
+      const shown=allowed(),clear=clearVisible(shown);
       for(const row of shown) {
-        if(clear)selected.delete(row.id);
-        else if(selected.size<20){selected.add(row.id);getDraft(row);}
+        if(clear)uncheck(row.id);
+        else if(selected.size<20)pick(row);
       }
       paint();
-      status(!clear&&shown.some(r=>!selected.has(r.id))?'一度に準備できるのは20件までです。':'');
+      status(!clear&&selected.size>=20&&shown.some(r=>!selected.has(r.id))?'一度に準備できるのは20件までです。':'');
     }
     function paint(){
       cards.replaceChildren();update();
@@ -346,8 +374,8 @@
           status('');
           if(check.checked) {
             if(guard(row)||selected.size>=20){check.checked=false;status('選択上限または照合状態をご確認ください。');return;}
-            selected.add(row.id);getDraft(row);
-          } else selected.delete(row.id);
+            if(!pick(row))check.checked=false;
+          } else uncheck(row.id);
           update();
         });
         const facts=node('div');
@@ -479,7 +507,7 @@
       const manual=savedIDs().some(id=>methods.get(drafts.get(id)));
       const ready=savedIDs().filter(id=>approved.has(id)&&!guard(rowBy(id))&&!problem(drafts.get(id),rowBy(id))).length;
       send.disabled=ready!==selected.size||!!pending||busy||saving;
-      send.textContent=manual?'元の出品をメルカリで操作':ready===selected.size?ready+'件を下書き保存':ready+' / '+selected.size+'件 確認済み';
+      send.textContent=pending?'先に保存・販売履歴をご確認ください':manual?'元の出品をメルカリで操作':ready===selected.size?ready+'件を下書き保存':ready+' / '+selected.size+'件 確認済み';
     }
     for(const id of selected)body.append(editorCard(rowBy(id),count,lookups));
     body.append(note('個別に購入・取引中でないことを確かめてから公開してください。二重出品や検索順位を上げるための繰り返し再出品は避けてください。'));
@@ -577,6 +605,12 @@
     return card;
   }
 
+  async function readProposalReceipt(url,operationId){
+    const response=await fetchWithTimeout(url+'/prep/results?operationId='+encodeURIComponent(operationId),{cache:'no-store',redirect:'error'},18000);
+    const data=await readJsonResponse(response,'改善案の結果');
+    if(!response.ok||data?.ok!==true||!Array.isArray(data.results)||data.results.length!==1)throw Error();
+    return data.results[0];
+  }
   // Only an explicit request sends product photos to the existing preparation queue.
   // Retain the operation ID, not the pictures. Reopening checks the same receipt.
   async function aiProposal(row, draft, photos, audience, background, report, valid) {
@@ -586,11 +620,30 @@
     const digest=await prep.digestString(JSON.stringify([row.revision,images,audience,background]));
     const url=await prep.service();
     if(!valid())throw Error();
-    const prev=JSON.parse(localStorage.getItem(key)||'null');
+    const stored=localStorage.getItem(key),prev=JSON.parse(stored||'null'),productId='relist-'+row.id;
+    if(stored!==null&&(!prev||typeof prev.operationId!=='string'||!/^prep-[A-Za-z0-9._:-]{1,155}$/.test(prev.operationId)||
+        typeof prev.digest!=='string'||!/^[a-f0-9]{64}$/.test(prev.digest)))throw Error();
     if(prev&&prev.digest!==digest) {
-      report('前回のAI受付の結果を先にご確認ください。写真や生成の設定が変わっています。');return;
+      // A daily price change can also change row.revision. Check only the prior
+      // operation and never process its text or background as the current proposal.
+      const prior=await readProposalReceipt(url,prev.operationId);
+      const unchanged=()=>valid()&&localStorage.getItem(key)===stored;
+      if(!unchanged())return;
+      if(prior?.ok!==true||prior.operationId!==prev.operationId||prior.productId!==productId)throw Error();
+      const done=prior.status==='completed'?['none','completed','failed'].includes(prior.backgroundStatus)
+        :['failed','expired'].includes(prior.status)&&prior.backgroundStatus==='none';
+      if(!done){
+        report('前回のAI処理が終わったか確認できません。再送せず、時間をおいて結果を確認してください。');return;
+      }
+      const label={completed:'完了',failed:'失敗',expired:'保管期限切れ'}[prior.status];
+      if(!confirm('商品情報・写真・設定のいずれかが変わっています。\n前回のAI処理は「'+label+'」です。\n前の案を使わず、この端末の受付記録を消しますか？\n今の入力や写真は残ります。新たな生成は行いません。')){
+        report('前回の受付記録を残しました。今の入力には反映していません。');return;
+      }
+      if(!unchanged())return;
+      localStorage.removeItem(key);
+      report('前回の受付記録を消しました。新しい案が必要な場合は「AIで改善案を作る」を押してください。');return;
     }
-    const operationId=prev?.operationId||createOperationId_('prep'),productId='relist-'+row.id;
+    const operationId=prev?.operationId||createOperationId_('prep');
     const job={operationId,productId,count:images.length,expectedDirect:background};
     let receipt;
     if(!prev) {
@@ -611,12 +664,7 @@
       }
     }
     for(let n=0;n<60&&valid();n++){
-      if(!receipt) {
-        const response=await fetchWithTimeout(url+'/prep/results?operationId='+encodeURIComponent(operationId),{cache:'no-store',redirect:'error'},18000);
-        const data=await readJsonResponse(response,'改善案の結果');
-        if(!response.ok||data?.ok!==true||data.results?.length!==1)throw Error();
-        receipt=data.results[0];
-      }
+      if(!receipt)receipt=await readProposalReceipt(url,operationId);
       const result=prep.resultPatch(job,receipt);
       if(!valid())return;
       if(result.status==='failed'){
@@ -809,16 +857,26 @@
         if(!sameDevice()||busy||saving||stale(snapshot)||localStorage.getItem(key))return;
         if(!confirm('元の出品と新しい出品は同じ現物ですか？\n'+link.title+'\n'+link.id+' → '+link.newId+'\n再出品履歴と販売結果だけを関連付けます。'))return;
         saving=true;confirmButton.disabled=true;
+        let reserved=false;
         try{
-          localStorage.setItem(key,'pending');
-          await request({action:'confirm',id:link.id,newId:link.newId,revision:link.revision});
+          await request({action:'confirm',id:link.id,newId:link.newId,revision:link.revision},{beforeSend(){
+            if(stale(snapshot)||localStorage.getItem(key)!==null)throw Error();
+            localStorage.setItem(key,'pending');
+            if(localStorage.getItem(key)!=='pending')throw Error();
+            reserved=true;
+          }});
           localStorage.setItem(key,'saved');
           saving=false;
           await refresh();
           status('履歴に記録しました。'+(link.linked?hint:''));
         }catch(e){
-          if(e.rejected)localStorage.removeItem(key);
-          status('結果を確認できません。再送せず、履歴を読み直してください。');
+          if(!reserved||e.rejected){
+            try{
+              if(reserved&&localStorage.getItem(key)==='pending')localStorage.removeItem(key);
+              confirmButton.disabled=!sameDevice()||stale(snapshot)||localStorage.getItem(key)!==null;
+            }catch(_){}
+            status(e.rejected?'記録できませんでした。履歴を読み直してください。':'記録の依頼は送信していません。接続とほかの画面の履歴をご確認ください。');
+          }else status('結果を確認できません。再送せず、履歴を読み直してください。');
         }finally{saving=false;schedule();}
       });
       confirmButton.disabled=stale(snapshot)||!!localStorage.getItem(key);
@@ -850,13 +908,21 @@
       '\n\n公開も元の出品の停止・削除も行いません。'))return;
     saving=true;nav.inert=true;body.inert=true;bar.inert=true;
     status('Macに下書き保存を依頼しています…');
-    let acknowledged=false;
+    let acknowledged=false,reserved=false;
     try{
-      remember({op,ids});
-      const result=await request(payload);
+      const result=await request(payload,{beforeSend(){
+        if(stale(snapshot))throw Error();
+        remember({op,ids});reserved=true;
+      }});
       acknowledged=result.operationId===op;
     }catch(e){
-      if(!pending||e.rejected){remember(null);status('保存を開始できませんでした。'+(e.reason||'履歴を読み直し、元の出品情報とMacへの接続を確認してください。'));return;}
+      if(!reserved){
+        status('保存依頼は送信していません。入力と写真は残っています。接続とほかの画面の受付履歴をご確認ください。');return;
+      }
+      if(e.rejected){
+        try{remember(null);}catch(_){status('受付記録を更新できません。履歴を読み直してください。');return;}
+        status('保存を開始できませんでした。'+(e.reason||'履歴を読み直し、元の出品情報とMacへの接続を確認してください。'));return;
+      }
     }finally{
       saving=false;nav.inert=false;body.inert=false;bar.inert=false;
     }
@@ -868,8 +934,9 @@
   // Keep only validated IDs in this tab while the existing connection flow runs.
   // Consume once on connection. A close, expiry or new handoff cancels the old one.
   const transferKey='relist-connect-v1', lifetime=30*60*1000;
-  let waiting=null,connectionObserver=null;
+  let waiting=null,connectionObserver=null,expiry=0;
   function forgetSelection(){
+    clearTimeout(expiry);expiry=0;
     waiting=null;
     connectionObserver?.disconnect();connectionObserver=null;
     try{sessionStorage.removeItem(transferKey);}catch(_){}
@@ -881,8 +948,17 @@
       ?idsFromHash(record.hash):[];
   }
   function resumeSelection(){
-    if(!waiting||!connectedId())return;
+    if(!waiting)return;
     const ids=waitingIDs(waiting);
+    if(waiting.hash&&!ids.length){
+      forgetSelection();
+      if(dialog.open){
+        body.replaceChildren();connectPage([]);
+        status('選択の保持期限が過ぎました。価格改定から商品を選び直してください。');
+      }
+      return;
+    }
+    if(!connectedId())return;
     forgetSelection();
     if(dialog.open){++session;release();body.replaceChildren();dialog.close();}
     if(el('setup-screen')?.hidden===false)showScreen('main-screen');
@@ -903,12 +979,14 @@
     const title=hash?'選択した'+ids.length+'件を引き継ぐ':'この画面をMacに接続';
     body.append(node('h3',title),note('この画面では出品AIの接続情報が見つかりません。'));
     if(hash){
+      expiry=setTimeout(()=>{if(held===waiting)resumeSelection();},Math.max(1,lifetime+held.at-Date.now()));
       const panel=box(), result=note(''), fallback=input(hash);
       result.setAttribute('role','status');
       fallback.id='rl-copy-input';fallback.readOnly=true;
       const help=field('長押ししてすべてコピー',fallback);help.hidden=true;
       const copy=action('選択をコピー',async()=>{
         if(held!==waiting)return;
+        if(!waitingIDs(held).length){resumeSelection();return;}
         try{await navigator.clipboard.writeText(hash);}
         catch(_){
           if(held===waiting){help.hidden=false;fallback.focus();fallback.select();}
@@ -924,6 +1002,7 @@
     }
     const setup=box(), connect=action('この画面で接続する',()=>{
       if(held!==waiting)return;
+      if(hash&&!waitingIDs(held).length){resumeSelection();return;}
       if(connectedId()){resumeSelection();return;}
       dialog.close();body.replaceChildren();openSettings();
       if(hash&&waiting===held){
@@ -945,7 +1024,7 @@
     ++session;clearTimeout(polling);release();
     busy=false;body.inert=false;bar.inert=false;nav.inert=false;
     body.replaceChildren();nav.replaceChildren();bar.replaceChildren();dialog.close();
-    selected.clear();drafts.clear();approved.clear();snapshot=null;pending=null;user='';
+    selected.clear();drafts.clear();approved.clear();snapshot=null;pending=null;deferred=[];user='';
   }
   function open(ids,record){
     if(dialog.open)return;
@@ -957,7 +1036,8 @@
     forgetSelection();
     try {
       pending=JSON.parse(localStorage.getItem(stateKey())||'null');
-      if(pending&&(!Array.isArray(pending.ids)||!pending.ids.every(idOK)||!text(pending.op)))throw Error();
+      if(pending&&(!Array.isArray(pending.ids)||!pending.ids.length||pending.ids.length>20||
+          new Set(pending.ids).size!==pending.ids.length||!pending.ids.every(idOK)||!text(pending.op)))throw Error();
     }catch(_){status('前回の受付を確認できません。重複を避けるため停止しました。');return;}
     if(pending)page='history';
     refresh({ids});

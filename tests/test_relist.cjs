@@ -41,7 +41,7 @@ const vm=require('node:vm');
 const settled=()=>new Promise(resolve=>setImmediate(resolve));
 function fixture({lost=false,initial=doc,shipping,pick=[row.id],unpaired=false,clipboard={}}={}){
   class Element {
-    constructor(tag){this.tag=tag;this.children=[];this.options=[];this.scrollTop=0;}
+    constructor(tag){this.tag=tag;this.children=[];this.options=[];this.scrollTop=0;this.dataset={};}
     append(...nodes){this.children.push(...nodes);}
     replaceChildren(...nodes){this.children=nodes;}
     addEventListener(type,fn){this['on'+type]=fn;}
@@ -87,7 +87,7 @@ function fixture({lost=false,initial=doc,shipping,pick=[row.id],unpaired=false,c
   vm.runInNewContext(fs.readFileSync('relist.js','utf8'),ctx);
   const nodes=()=>el('relist-body').all();
   const state=(state,operationId=op)=>({...doc,jobs:[{id:row.id,operationId,state}]});
-  return {el,window,document,store,tab,key,timers,state,queue,calls,nodes,
+  return {ctx,el,window,document,store,tab,key,timers,state,queue,calls,nodes,
     text:()=>nodes().map(x=>x.textContent).join(' '),counts:()=>[reads,posts],
     async submit(){
       await settled();
@@ -286,4 +286,126 @@ async function disconnectedDesk(){
   assert.equal(reads,2);
   console.log('再出品の未接続・選択保持・一度だけ復帰・貼り付け時の重複除外 成功');
 }
-recovery().then(shippingAndWatch).then(disconnectedDesk).catch(error=>{console.error(error);process.exitCode=1;});
+async function oldProposal(){
+  const key='relist-prep-v1:test:'+row.id,operationId='prep-test-relist';
+  const original=JSON.stringify({operationId,digest:'b'.repeat(64)});
+  const newer=JSON.stringify({operationId:'prep-next',digest:'c'.repeat(64)});
+  for(const [status,backgroundStatus,scenario,canDiscard] of [
+    ['completed','none','accept',true],['completed','failed','accept',true],['completed','completed','accept',true],
+    ['failed','none','accept',true],['expired','none','accept',true],['completed','none','cancel',true],
+    ['expired','none','changed',true],['completed','unknown'],['completed','processing'],['completed','queued'],
+    ['unknown','none'],['processing','queued'],['queued','none'],['failed','unknown'],['expired','unknown'],
+    ['completed','none','wrong-item'],['completed','none','wrong-id'],['completed','none','missing'],
+    ['completed','none','error'],['completed','none','other-tab']
+  ]){
+    const f=fixture(),calls=[],questions=[];
+    f.store.set(key,original);await settled();
+    const receipt={ok:true,status,backgroundStatus,operationId,productId:'relist-'+row.id,text:'古い提案'};
+    if(scenario==='wrong-item')receipt.productId='relist-m99999999';
+    if(scenario==='wrong-id')receipt.operationId='prep-other';
+    Object.assign(f.ctx,{
+      IntersectionObserver:class{observe(){}disconnect(){}},
+      processImage:async()=>({base64:'image',mediaType:'image/jpeg'}),
+      MercariPrep:{relist:{service:async()=>'https://fixture.invalid',digestString:async()=>'a'.repeat(64)}},
+      confirm:question=>{
+        questions.push(question);
+        if(scenario==='changed')f.store.set(key,newer);
+        return scenario!=='cancel';
+      },
+      fetchWithTimeout:async(url,opts)=>{
+        calls.push([url,opts.method||'GET']);
+        if(url.includes('/photo?'))return {ok:true,blob:async()=>new Blob(['photo'],{type:'image/jpeg'})};
+        if(scenario==='other-tab')f.store.set(key,newer);
+        if(scenario==='error')throw Error('offline');
+        return {ok:true,results:scenario==='missing'?[]:[receipt]};
+      }
+    });
+    const title=f.nodes().find(e=>e.value===row.title);
+    title.value='手入力';title.oninput();
+    f.nodes().find(n=>n.className==='rl-images').isConnected=true;
+    f.nodes().find(n=>n.className?.includes('rl-card')).ontoggle();
+    const button=f.nodes().find(n=>n.textContent==='AIの結果を確認');
+    await button.onclick();
+    const cleared=canDiscard&&scenario==='accept';
+    assert.equal(questions.length,canDiscard?1:0);
+    assert.equal(f.store.get(key),cleared?undefined:['changed','other-tab'].includes(scenario)?newer:original);
+    assert.equal(button.textContent,cleared?'AIで改善案を作る':'AIの結果を確認');
+    assert.equal(title.value,'手入力');assert.doesNotMatch(f.text(),/古い提案/);
+    assert.ok(calls.every(([,method])=>method==='GET'));
+    assert.deepEqual(calls.filter(([u])=>!u.includes('/photo?')),[['https://fixture.invalid/prep/results?operationId='+operationId,'GET']]);
+  }
+  console.log('再出品の旧AI受付を照会・確定分だけ本人確認で破棄・再送なし 成功');
+}
+async function writeSafety(){
+  const go=(a,n)=>a.el('relist-nav').children[n].onclick();
+  const footer=a=>a.el('relist-actions').children;
+  const rows=a=>a.nodes().filter(e=>e.className==='rl-box rl-select');
+  const change=(e,v)=>{e.checked=v;e.onchange();};
+  const approval=a=>a.nodes().find(e=>e.className==='rl-check'&&e.children[1]?.textContent?.startsWith('実物')).children[0];
+  const offline=async()=>{throw Error('offline before POST');};
+  const a=fixture();await settled();
+  a.ctx.getMercariServiceUrl=offline;
+  const title=a.nodes().find(n=>n.value===row.title);
+  title.value='手入力のタイトル';title.oninput();
+  await a.submit();
+  assert.deepEqual(a.counts(),[1,0]);assert.equal(a.store.has(a.key),false);
+  assert.ok(a.nodes().includes(title));assert.equal(title.value,'手入力のタイトル');
+  assert.match(a.el('relist-msg').textContent,/送信していません/);
+  go(a,0);
+  const toggle=rows(a)[0].children[0];
+  change(toggle,false);change(toggle,true);go(a,1);
+  assert.equal(approval(a).checked,false);assert.equal(footer(a).at(-1).disabled,true);
+  change(approval(a),true);go(a,0);footer(a)[0].onclick();footer(a)[0].onclick();go(a,1);
+  assert.equal(approval(a).checked,false);
+  const items=Array.from({length:21},(_,n)=>({...row,id:'m'+(12345678900+n)}));
+  const c=fixture({initial:{...doc,items},pick:[]});c.el('relist-open').onclick();await settled();
+  footer(c)[0].onclick();assert.equal(rows(c).filter(n=>n.children[0].checked).length,20);
+  assert.equal(footer(c)[0].textContent,'選択解除');
+  footer(c)[0].onclick();assert.equal(rows(c).filter(n=>n.children[0].checked).length,0);
+  const other=items[1].id,prior=JSON.stringify({op:'lost',ids:[other]});
+  const d=fixture({pick:[]});d.store.set(d.key,prior);
+  d.ctx.location.hash='#relist='+row.id;d.window.onhashchange();await settled();
+  assert.match(d.text(),/受付を確認中/);assert.equal(d.timers.size,1);
+  d.queue.push({...doc,jobs:[{id:other,state:'saved',operationId:'lost'}]});await d.tick();
+  assert.equal(approval(d).checked,false);assert.equal(d.store.has(d.key),false);
+  assert.deepEqual(d.counts(),[2,0]);
+  const e=fixture();await settled();
+  go(e,0);change(rows(e)[0].children[0],false);go(e,2);
+  e.queue.push({...doc,items:[{...row,title:'更新済み',revision:'abc123'}]});
+  await footer(e)[0].onclick();await settled();go(e,0);
+  e.ctx.confirm=()=>false;change(rows(e)[0].children[0],true);
+  assert.equal(rows(e)[0].children[0].checked,false);
+  e.ctx.confirm=()=>true;change(rows(e)[0].children[0],true);go(e,1);
+  assert.ok(e.nodes().some(n=>n.value==='更新済み'));assert.equal(approval(e).disabled,false);
+  const link={id:row.id,newId:other,revision:'x',title:row.title,price:row.price};
+  for(const type of ['offline','conflict','unknown']){
+    const f=fixture({initial:{...doc,links:[link]}});await settled();go(f,2);
+    const button=f.nodes().find(n=>n.textContent==='同じ現物として記録する');
+    if(type==='offline')f.ctx.getMercariServiceUrl=offline;
+    else f.ctx.fetchWithTimeout=async()=>type==='conflict'?{ok:false,code:'RELIST_CONFLICT',status:409}:{ok:false,code:'RELIST_UNKNOWN',status:503};
+    await button.onclick();
+    assert.equal([...f.store.keys()].some(k=>k.startsWith('relist-confirm')),type==='unknown');
+    assert.equal(button.disabled,type==='unknown');
+  }
+  for(const type of ['other','locks','switch','quota','duplicate']){
+    const h=fixture();await settled();
+    if(type==='other')h.ctx.confirm=()=>{h.store.set(h.key,prior);return true;};
+    if(type==='locks')h.ctx.navigator.locks={request:(k,o,fn)=>fn(null)};
+    if(type==='switch')h.ctx.getMercariServiceUrl=async()=>{h.store.set('device','other');return 'https://fixture.invalid';};
+    if(type==='quota')h.ctx.localStorage.setItem=()=>{throw Error('quota');};
+    if(type==='duplicate'){
+      h.ctx.navigator.locks={request:(k,o,fn)=>fn({})};
+      h.ctx.fetchWithTimeout=async()=>({ok:false,code:'RELIST_DUPLICATE',status:409});
+    }
+    await h.submit();assert.deepEqual(h.counts(),[1,0]);
+    assert.equal(h.store.get(h.key),type==='other'?prior:undefined);
+    assert.match(h.el('relist-msg').textContent,type==='duplicate'?/同名の下書き/:/送信していません/);
+  }
+  let copies=0;
+  const j=fixture({unpaired:true,clipboard:{writeText:async()=>{copies++;}}});
+  j.ctx.Date={now:()=>Date.now()+31*60*1000};
+  await j.nodes().find(n=>n.id==='rl-copy').onclick();
+  assert.equal(j.tab.size,0);assert.equal(copies,0);assert.match(j.el('relist-msg').textContent,/期限/);
+  console.log('再出品の送信前失敗・端末切替・選択上限・履歴確認・重複・期限の試験 成功');
+}
+recovery().then(shippingAndWatch).then(disconnectedDesk).then(oldProposal).then(writeSafety).catch(error=>{console.error(error);process.exitCode=1;});
