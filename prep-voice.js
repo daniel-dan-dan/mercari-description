@@ -192,6 +192,12 @@
     return String(value || '').split(/(?<=[。！？!])|(?=\n)/).map(chunk => {
       const sentence = chunk.trim().replace(/[。！？!]$/, '');
       if (occasionLines.has(sentence)) return '';
+      // Polish the generated observation before, and only before, the
+      // seller's own text is merged. Preserve all qualifiers and positions.
+      const seat=sentence.match(/^(?:.+ありますが、)?(座面|背もたれ|クッション)の(?:張地|張り地|生地)(?:は|には|が)張り(?:を保って|が残って|が保たれて)います$/);
+      if (seat) return chunk.replace(sentence.slice(sentence.lastIndexOf(seat[1]+'の')),seat[1]+'には張りが残っています');
+      if (/^(?:上部の|側面の)?(?:取っ手|持ち手|引き手)の銀色部分に、塗装の(?:剥がれ|はがれ)があります$/.test(sentence))
+        return chunk.replace('銀色部分に、塗装','銀色の部分に塗装');
       const joined = sentence.match(/^(.*(?:ます|です))が[、,]?(?:それ以外に目立った傷や汚れはなく[、,]?)?(.+)$/s);
       if (joined && occasionLines.has(joined[2])) return chunk.slice(0,chunk.indexOf(sentence)) + end(joined[1]);
       return chunk;
@@ -200,12 +206,13 @@
 
   // Local observations never count as an assessment of the entire item.
   const goodPart = /^(?:[^。！？\n、,]{1,24}(?:に[はも]?|は|も)[、,]?)(?:(?:とても|大変)?(?:きれい|綺麗|キレイ)(?:な状態)?です|(?:状態[はが])?良好です|(?:目立(?:った|つ)|大きな)?(?:傷|キズ|きず|破れ|シミ|汚れ|ダメージ|傷み|使用感)(?:[や・](?:大きな)?(?:傷|汚れ|破れ))?(?:が|は)?(?:ありません|ございません|見当たりません|見られません|なし|無し))$/;
+  const tautPart = /^(?:座面|背もたれ|クッション)には張りが残っています$/;
   function conditionCopy(text, facts) {
     const original = String(text || '').split(/[。\n]/).map(s => s.trim()).filter(Boolean).flatMap(s => {
       // A seller can correct a positive detail even when the model joined it
       // to a defect in the same sentence. Never discard the defect.
       const pair = s.match(/^(.+あります)が、(.+)$/);
-      return pair && goodPart.test(pair[2]) ? [pair[1],pair[2]] : [s];
+      return pair && (goodPart.test(pair[2]) || tautPart.test(pair[2])) ? [pair[1],pair[2]] : [s];
     });
     // Voice recognition joins separate condition statements with a comma.
     // Compare the mark by itself, before the seller's confirmation.
@@ -219,7 +226,7 @@
     const genericGood=s=>/^(?:[ぁ-んァ-ヶ一-龠ー]{1,14}(?:に|には|は)[、,]?)?(?:目立(?:つ|った)|大きな)(?:傷|破れ|シミ|汚れ|傷や汚れ|破れや大きな汚れ|ダメージ)(?:は|が)?(?:ありません|見当たりません|見られません|ございません)$/.test(s)
       && !/(?:あり(?!ません)|ですが|一方|以外|除き|ものの|欠品|破損|故障|不良)/.test(s);
     const keep = original.filter(s =>
-      s !== '---' && !factsSet.has(sameFact(s)) && !genericGood(s) && !overallGoodCondition_(s) &&
+      s !== '---' && !(facts && tautPart.test(s)) && !factsSet.has(sameFact(s)) && !genericGood(s) && !overallGoodCondition_(s) &&
       !(facts && /^(?:[左右]の)?(?:[一-龠ァ-ヶー]{1,9}|かかと|持ち手|背もたれ)(?:は|も)(?:とても|大変)?(?:きれい|綺麗|キレイ)(?:な状態)?です$/.test(s)) &&
       !/^(?:全体的に|全体に)?(?:状態は写真をご確認ください|目立(?:った|つ)(?:傷|汚れ|傷や汚れ|ダメージ)(?:は|が|の)?(?:ない美品です|ありません|なし|見当たりません|見られません)|状態は良好です|綺麗な状態です|美品です|良好です)$/.test(s));
     return [...new Set([...keep,...additions].map(end))].join('');
@@ -374,7 +381,7 @@
       if (sentences.length===2 && /^(?:右|左)側?の/.test(mark) && /^(?:右|左)側?の/.test(detail)
           && mark[0]!==detail[0]) return raw;
       if (sentences.length===2 && /(?:傷|キズ|シミ|汚れ|色あせ|擦れ|スレ|傷み|剥がれ)(?:が|は)?あります$/.test(mark) &&
-          !/^(?:それ以外|その他|ほか|他|全体)/.test(detail) && goodPart.test(detail)) {
+          !/^(?:それ以外|その他|ほか|他|全体)/.test(detail) && (goodPart.test(detail) || tautPart.test(detail))) {
         return mark + 'が、' + end(detail);
       }
     }
@@ -420,6 +427,7 @@
     const contents = contentsInCondition(ai,condition,parts);
     const bodyOnly = declaredOnly || contents.alone;
     data.voiceConflict = conflict;
+    if (condition) data.sellerCondition = true;
     const absent = [...contents.absent, ...parts.filter(x=>missing.test(x)).map(accessoryLabel).filter(Boolean)];
     const damageReported = !overallGoodCondition_(condition) && condition.split(/[、。\n]/).some(line =>
       damage.test(line) && !/(?:傷|汚れ|キズ|使用感|シミ|ヒビ|ひび割れ|割れ|欠け|亀裂|破損|がたつき|ガタつき|変形)(?:は|が)?(?:なし|無し|ありません|のない|見られません)(?:です)?$/.test(line));
