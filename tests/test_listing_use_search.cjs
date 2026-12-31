@@ -145,4 +145,36 @@ const withFeature=withDup.replace('キャスターで','底にある4輪のキ�
 assert.match(c.prioritizeBuyerScene_(moveTrip,withFeature,{}),/底にある4輪のキャスターで/);
 
 
+// Synthetic variants only. A concrete source is still required; preserve free text.
+const lightCase=base(['other','撮影用Ｃスタンド',
+  '支柱のノブで高さを調節し、撮影時の照明位置に合わせられます。','高さ',
+  '脚の高さが違うので、複数のスタンドを使うときに隣の脚と重ねて並べられます。']);
+lightCase.photo_notes=['伸縮式支柱にノブ。高さが異なるカーブした3本脚。'];
+lightCase.title_keywords=['カーブした3本脚','3本脚'];
+const lightCopy=render(lightCase);
+assert.equal((lightCopy.title.match(/3本脚/g)||[]).length,1);
+assert.match(lightCopy.body,/商品撮影や人物撮影/);
+assert.equal(lightCopy.body.split(lightCase.use_guide.text).length,2);
+assert.equal(c.titleFeatureWords_('13本脚 3本脚用 取付部品',lightCase),'13本脚 3本脚用 取付部品');
+for (const edit of [{use_guide:null},{photo_notes:['3本脚のみ。']},{condition:'支柱が破損しています。'}])
+  assert.doesNotMatch(render({...lightCase,...edit}).body,/商品撮影や人物撮影/);
+const luggage=base(['other','スーツケース',
+  '持ち手と、くぼみに収まる引き手を、運び方に合わせて使い分けられます。','持ち手',
+  '階段では、本体の持ち手に持ち替えて運べます。']);
+luggage.photo_notes=['上部に持ち手と引き手。下側にキャスター。'];
+const tripCopy=render(luggage).body;
+assert.match(tripCopy,/平らな道/);
+assert.match(tripCopy,/くぼみに収まり/);
+assert.ok(tripCopy.indexOf('平らな道')<tripCopy.indexOf(luggage.use_guide.text));
+for (const note of ['上部に持ち手と引き手。','上部に持ち手と引き手。キャスターが回らない。'])
+  assert.doesNotMatch(render({...luggage,photo_notes:[note]}).body,/平らな道/);
+const readingChair=base(['other','アームチェア','丸みのある背もたれから、左右の肘掛けがつながっています。',
+  '木目','明るい木目のテーブルに合わせると、黒い座面が映えます。']);
+readingChair.photo_notes=['黒い座面、左右に肘掛け。脚はライトブラウンの木目。'];
+const seatCopy=render(readingChair);
+assert.match(seatCopy.body,/ひと続きのアームチェアです。/);
+assert.ok(seatCopy.body.includes(readingChair.use_guide.text));
+assert.match(seatCopy.title,/木目の脚/);
+assert.doesNotMatch(render({...readingChair,photo_notes:['座面は黒。肘掛け。背景は木目の机。']}).title,/木目の脚/);
+
 console.log('PASS sourced use, matching product, inspection override, app-only links and unchanged titles');

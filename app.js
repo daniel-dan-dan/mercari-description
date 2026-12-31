@@ -5920,7 +5920,7 @@ function operationSubject_(item) {
 
 // The same stand can be labelled by its use, support type or an abbreviated
 // name. Keep the boundary before C so a PC stand doesn't acquire light-stand features.
-const studioStandPattern_ = /撮影用?\s*(?:照明|ライト|機材)?スタンド|(?:^|[^a-z0-9])C[\s-]*(?:スタンド|stand\b)|ライトスタンド|照明スタンド|センチュリースタンド/i;
+const studioStandPattern_ = /撮影用?\s*(?:照明|ライト|機材)?スタンド|(?:^|[^a-z0-9])C[\s\-‐‑–ー]*(?:スタンド|stand\b)|ライトスタンド|照明スタンド|センチュリースタンド/i;
 function otherItemProfile_(data) {
   const item = String(data.item || '').normalize('NFKC');
   const details = [item, ...getAiTitleKeywordList(data)].join(' ').normalize('NFKC');
@@ -6271,6 +6271,8 @@ function unbrandedIntro_(data, kind, details, design) {
   if (design.arms) {
     const joined=first.match(/^((?:丸い|丸みのある|高い|幅広の)?背もたれから(?:両側の|左右の)?肘掛けまで)、?(なだらかに|ゆるやかに|緩やかに)?つながっています$/);
     const seat=kind.match(/^(?:肘掛け付きの?|ひじ掛け付きの?|アーム)?(チェア|椅子|いす|イス)$/);
+    const sides=first.match(/^((?:丸みのある|カーブした|丸い|幅広の)?背もたれ)から、?(?:両側の|左右の)?肘掛けがつながっています$/);
+    if (sides && seat) return join(sides[1]+'から肘掛けまでがひと続きの','');
     if (joined && seat) {
       const shade=mainListingColor_(data);
       const colour=shade && !hasListingColor_(rest,shade) &&
@@ -6669,6 +6671,46 @@ function withSourcedUse_(data,details,review,audience) {
 // Put the one checked example immediately after the introduction. Do
 // this after the name/shape have been composed. A use sentence must stay
 // byte-for-byte identical to the linked source and cannot replace a caveat.
+// Complement a sourced use without changing the sentence or its link.
+// Only expand a full, already affirmative photo sentence. No capacities,
+// new accessories, extra adjustments, suitability or operational guarantees.
+function photographedScene_(data,parts,use,design) {
+  const body=parts.slice(1).filter(line=>line!==use);
+  const item=String(data.item||'').normalize('NFKC');
+  const notes=checkedListingNotes_(data);
+  if (/(?:^|[^a-z0-9])C[\s\-‐‑–ー]*(?:スタンド|stand\b)/i.test(item) &&
+      supportTraits_(data).includes('高さ調節') && /スタンド/.test(use) && /脚[をと]重ね/.test(use) &&
+      /脚の高さ/.test(use) && !/商品撮影|人物撮影|物撮り|ポートレート/.test(parts.join('')) &&
+      notes.some(n=>/支柱/.test(n) && /ノブ|つまみ/.test(n))) {
+    // Class-level lighting examples, not the specifications of another stand:
+    // https://neewer.com/blogs/blog/best-c-stands-for-photography
+    const adjust=/^支柱の(?:継ぎ目の)?(ノブ|つまみ)で高さを調[節整]し、撮影時の(照明|ライト)(?:の)?位置に合わせられます。$/;
+    const example=body.map(s=>s.match(adjust)).find(Boolean);
+    if (example) {
+      const rest=body.filter(s=>!adjust.test(s)).map(s=>s.replace(
+        /^(?:取り付け|取付)位置の高さが異なる([3３三]本の脚)が、足元で(大きく)?カーブしています。$/, '$1は$2カーブしています。'));
+      return ['商品撮影や人物撮影では、支柱の'+example[1]+'で'+example[2]+'の高さを被写体に合わせられます。',
+        ...rest,use];
+    }
+  }
+  if (design.bag && design.grip && design.wheels && /階段|段差/.test(use) &&
+      /本体の持ち手/.test(use) && !/転が|車輪|キャスター/.test(parts.join('')) &&
+      notes.some(n=>/引き手/.test(n)) &&
+      ![...notes,data.condition].some(n=>/使用不可|動きが悪|回らな|回りません|割れ|変形|外れて|亀裂|固着|引っ掛か|伸びな|動作不良|動かない|固定でき/.test(n))) {
+    // Use the rolling handle on level ground and the body grip on stairs.
+    // https://www.ace.jp/customer/manner.html
+    const both=/^(?:持ち上げるための|持ち上げ用の)?持ち手と、(?:本体の)?くぼみに収まる引き手を、運び方に合わせて使い分けられます。$/;
+    if (body.some(s=>both.test(s))) {
+      const rest=body.filter(s=>!both.test(s));
+      const extra=rest.length===1 && rest[0]==='外周をファスナーで開閉します。' ?
+        ['引き手は本体のくぼみに収まり、ケースは外周のファスナーで開閉します。'] :
+        ['引き手は本体のくぼみに収まります。',...rest];
+      return ['旅行中、平らな道では引き手を使ってケースを転がせます。',use,...extra];
+    }
+  }
+  return null;
+}
+
 function prioritizeBuyerScene_(data,overview,review) {
   const use=sourcedUse_(data,review,'other');
   if (!use || !overview.includes(use) || !checkedListingNotes_(data).length ||
@@ -6680,11 +6722,15 @@ function prioritizeBuyerScene_(data,overview,review) {
   const travel=design.bag && /駅|空港|旅行|旅先|構内|ホテル|平らな|平坦|段差|階段/.test(use) &&
     /持ち手|取っ?手|引き手|転が|キャスター|車輪|ハンドル/.test(use);
   const room=design.chair && /テーブル|食卓|ダイニング|インテリア|リビング|家具|北欧|ナチュラル|モダン|デスク|フローリング|モノトーン/.test(use);
-  if (!stand && !travel && !room) return overview;
+  const staggered=studioStandPattern_.test(String(data.item).normalize('NFKC')) &&
+    /脚の高さ/.test(use) && /脚[をと]重ね/.test(use);
+  if (!stand && !travel && !room && !staggered) return overview;
   const parts=overview.split(/(?<=[。！？])\s*/).filter(Boolean);
   const at=parts.indexOf(use);
   if (at<1 || parts.lastIndexOf(use)!==at || !parts[0].endsWith('です。') ||
       parts.some(s=>/^(?:また|この|その|それ|一方|だから|さらに|ただし|こちら|同じ|どちら|両方|なお|これで)/.test(s))) return overview;
+  const scene=photographedScene_(data,parts,use,design);
+  if (scene) return [parts[0],scene.join('\n')].join('\n\n');
   const others=parts.slice(1).filter(s=>s!==use);
   const keep=others.filter(line=>{
     // Remove only a full duplicate action. Measurements, colours, counts,
@@ -7919,6 +7965,12 @@ function titleFeatureWords_(value, data) {
   const review = data.other_review;
   const notes = Array.isArray(data.photo_notes) ? data.photo_notes.join('\n').normalize('NFKC') : '';
   const facts = [data.item, data.condition, review?.extras, notes].join('\n');
+  // Treat "curved three legs" as one photographed trait in the title.
+  // The shape stays in the description. Never split a number or model.
+  if (studioStandPattern_.test(String(data.item||'').normalize('NFKC')) &&
+      supportTraits_(data).includes('3本脚'))
+    text=text.replace(/(^|\s)(?:カーブした|湾曲した|段違いの)?[3３三]本の?脚(?=\s|$)/g,
+      (_,prefix)=>prefix+'3本脚');
   // A photographed outline is a separate selling point, even when the
   // classifier joined it to the noun. Never split models, brands or parts.
   if (/^[LＬ]字(?:形|型)の?\s*(?:スーツケース|キャリーケース|キャリーバッグ)$/i.test(text) &&
@@ -7962,7 +8014,9 @@ function extraTitleEvidence_(data) {
   const extra=supportTraits_(data).filter(x=>!item.includes(x) && !(x==='高さ調節' && /伸縮式|高さ調[整節]/.test(item)));
   const design=photographedDesign_(data);
   if (design.arms && !/肘|ひじ|アーム/.test(item) && /肘掛け|ひじ掛け|アームレスト/.test(data.visual_intro||'')) extra.push('肘掛け付き');
-  if (design.grain && !/木目/.test(item) && /木目/.test(data.visual_intro||'')) extra.push('木目の脚');
+  if (design.grain && !/木目/.test(item) &&
+      (/木目/.test(data.visual_intro||'') || (/木目/.test(data.use_guide?.detail||'') &&
+       /木目/.test(sourcedUse_(data,data.other_review||{}))))) extra.push('木目の脚');
   if (design.collar && !/立ち襟|立ち衿|スタンドカラー|ハイネック/.test(item) &&
       /立ち襟|立ち衿|スタンドカラー/.test(data.appeal||'')) extra.push('スタンドカラー');
   const r=normalizeOtherResearch_(data.research);
