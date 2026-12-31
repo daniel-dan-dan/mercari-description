@@ -666,6 +666,8 @@ function matchGarmentClaims_(data) {
   data.title_keywords = data.title_keywords.filter(w=>supported(w,true));
   if (typeof data.item === 'string') {
     // Strip only a contradicted qualifier, never discard the product noun.
+    data.item = data.item.replace(/(?:綿麻|麻綿|コットンリネン|リネンコットン)(?:混紡?|素材|製)?の?/g,
+      claim=>supported(claim) ? claim : '');
     data.item = data.item.replace(/(?:^|\s)[0-9０-９]+(?:[.．][0-9０-９]+)?\s*[%％](?:の)?(?:カシミ[ヤア]|ウール|羊毛|綿|コットン|絹|シルク|リネン|麻|ポリエステル|ナイロン|アクリル|レーヨン|ポリウレタン)/g,
       claim => supported(claim) ? claim : ' ').replace(/(?:本革|天然皮革|(?:カシミ[ヤア]|羊毛|ウール|リネン|コットン|シルク|ポリエステル|ナイロン|アクリル|レーヨン|ポリウレタン|(?<!中)綿|絹|麻)(?:混紡?|素材|製)?(?:の)?)(?=\s|$|コート|ジャケット|ブラウス|ワンピース|セーター|ニット|スカート|パンツ|スーツ|ベスト|シャツ|カーディガン|マフラー|ストール|ネクタイ|ブルゾン|パーカー|バッグ|ブレザー|ジャンパー|カットソー|手袋|靴|財布)/g,
       claim => supported(claim) ? claim : '').replace(/(?:カシミ[ヤア]|ウール|羊毛|綿|コットン|絹|シルク|リネン|麻|ポリエステル|ナイロン|アクリル|レーヨン|ポリウレタン)\s*[0-9０-９]+(?:[.．][0-9０-９]+)?\s*[%％]/g,
@@ -673,6 +675,66 @@ function matchGarmentClaims_(data) {
         !/^(?:サイズ)?(?:XXXL|XXL|XL|LL|XS|SS|[2-4]XL|S|M|L|\d{1,3}(?:号|cm)?)(?:サイズ)?$/i.test(w.normalize('NFKC'))).join(' ').trim() || '---';
   }
   data.appeal = data.appeal.split(/(?<=[。！？\n])/).filter(s=>supported(s)).join('').trim();
+}
+
+// 「1脚のみの出品」 describes the lot. 「2脚のうち1脚のみ傷あり」
+// describes the condition of one item and must not change the lot size.
+function singleProduct_(text) {
+  return /(?<![0-9.])(?:1|一)(?:脚|点|枚|足|着|台|個|本|客|冊)(?:(?:のみ|だけ|単品)(?=です|となり|になります|[。、,\n]|$)|(?:のみ|だけ)?(?:での|の)(?:出品|販売|お譲り))|(?:^|[。\n、])(?:本体)?単品(?:です|での出品|のみ|[。\n]|$)|左右で(?:1|一)足/.test(text);
+}
+
+// Contradictions in an actual tag, a photograph or a seller's correction
+// override suggested marketing words. Never rewrite the evidence itself.
+function conflictingProductClaims_(data, seller='') {
+  const notes = Array.isArray(data.photo_notes) ? data.photo_notes : [];
+  const evidence = [seller, data.condition, ...notes].join('\n').normalize('NFKC').replace(/[ \t]+/g,'');
+  const material = String(data.material || '').normalize('NFKC');
+  const reject = [];
+  const synthetic = /(?:合成皮革|人工皮革|合皮|フェイクレザー|PUレザー)(?!では|じゃ|でな|以外|不使用)/i;
+  if ((synthetic.test(material) || /(?:素材|品質|材質)(?:表示|タグ|ラベル)?(?:は|に|が|[:：])?(?:合成皮革|人工皮革|合皮|フェイクレザー|PUレザー)/i.test(evidence)) &&
+      !/本革|天然皮革|(?:牛|羊|豚|馬|山羊)[皮革]/.test(material)) {
+    reject.push(/(?:本革|天然皮革|牛革|羊革|ラムレザー|リアルレザー)(?:使用|製|張り|仕様)?の?/);
+  }
+  // Count units, not images, leg construction, numbered photos, or the
+  // individual components of a confirmed bundle.
+  const oneGarment = /(?:ジャケット|パンツ|スカート|コート|シャツ|ニット)(?:は|が)?[1一]着(?:です)?(?:[。\n]|$)/.test(evidence);
+  const bundle = /(?:[2-9]|\d{2,}|[二三四五六七八九十])(?:脚|点|枚|足|着|台|個|本|客|冊)(?:組|セット|一式)/;
+  if (singleProduct_(evidence) || /(?:片耳|[左右]耳)(?:用)?(?:だけ|のみ)の(?:出品|販売)/.test(evidence) || (oneGarment && !bundle.test(evidence) && !/[2-9二三]着|上下|アンサンブル|セットアップ/.test(evidence))) {
+    reject.push(/(?<![\d.])(?:[2-9]|\d{2,}|[二三四五六七八九十])(?:脚|点|枚|足|着|台|個|本|客|冊)(?:組|セット|一式)(?:での出品|の)?/,/ペア(?=グラス|カップ|マグ|食器|セット|ウォッチ|リング)/);
+  }
+  if (/(?:片耳|片側|[左右]耳|[左右]側)(?:用|分)?(?:のみ|だけ)(?!で[もは])/.test(evidence)) reject.push(/両耳用?|両側セット|左右セット/);
+  // Keep unrelated clauses independent (A4が入りますが、製造年は不明).
+  const denied = /^(?:サイズ|口径|ファイル|書類|収納|の可否|機能|性|仕様|への対応|対応|荷物|の有無|に対応|確認|かどうか|するか|か|は|が|も|の|に|を){0,5}(?:非対応|不可|不明|未確認|未検証|わかりません|分かりません|入りません|入らない|できません|できない|していません|しません|ありません|ではありません|ではない|なし)/;
+  for (const line of evidence.split(/[。！\n、,]/)) {
+    if (/背面式(?:のみ|だけ|専用)/.test(line)) reject.push(/両対面(?:式)?/);
+    const missing = topic=>{
+      const m = line.match(topic);
+      return !!m && denied.test(line.slice(m.index+m[0].length));
+    };
+    if (missing(/A4/i)) reject.push(/A4(?:サイズ|書類|ファイル)?(?:が|も)?(?:収納|対応|可|入る|入ります)(?:可能|可|OK)?/i);
+    if (missing(/機内持ち?込み?/)) reject.push(/機内持ち?込み?(?:サイズ|可能|可|OK|対応)?/i);
+    if (missing(/防水/)) reject.push(/(?:完全|生活|日常生活|高)?防水(?:機能|性能|加工|仕様|タイプ|設計)?(?:付き|あり)?/);
+  }
+  return reject;
+}
+
+function removeConflictingClaims_(data, seller='') {
+  const rules = conflictingProductClaims_(data, seller);
+  if (!rules.length) return;
+  const conflicts = value=>rules.some(r=>r.test(String(value).normalize('NFKC')));
+  const trim = value=>{
+    if (!conflicts(value)) return value;
+    let name=String(value).normalize('NFKC');
+    for (const rule of rules) name=name.replace(new RegExp(rule.source,rule.flags+'g'),' ');
+    return name.replace(/\s+/g,' ').trim();
+  };
+  if (typeof data.item==='string') data.item=trim(data.item) || '---';
+  data.title_keywords = getAiTitleKeywordList(data).filter(word=>!conflicts(word));
+  for (const field of ['appeal','visual_intro','reviewed_intro']) {
+    if (typeof data[field] === 'string' && conflicts(data[field])) {
+      data[field] = data[field].split(/(?<=[。！？\n])/).filter(s=>!conflicts(s)).join('').trim();
+    }
+  }
 }
 
 function sanitizeAiDataForSeason(aiData = {}, productGender = getSelectedProductGender()) {
@@ -698,6 +760,7 @@ function sanitizeAiDataForSeason(aiData = {}, productGender = getSelectedProduct
     .filter(word => nonApparel || !isDisallowedSeasonMarketingText(word, rule))
     .filter(word => !isExcludedMercariTitleMarketingText(word));
   if (!nonApparel) matchGarmentClaims_(sanitized);
+  removeConflictingClaims_(sanitized);
   // Neither a keyword nor the writing template is evidence of a test.
   // Leave the seller's later inspection entry and actual defects untouched.
   const operationClaim = /(?:動作確認済み?|動作良好|正常動作|動作品|完動品|通電確認済み?)(?:です)?(?!では|でな|じゃ|しない|せず)/g;
@@ -5745,6 +5808,12 @@ function unconfirmedAccessories_(research, review, data) {
   return labels.filter(key=>!included.has(key));
 }
 
+function bundledParts_() {
+  return ['リモコン','取扱説明書','取扱い説明書','説明書','取説','ケース','ケーブル','アダプタ','アダプター',
+    'ACアダプター','ACアダプタ','充電器','保証書','箱','電源コード','電源ケーブル','収納袋','保存袋',
+    'ストラップ','バッテリー','充電池','レンズキャップ','レンズフード','ノズル','専用スタンド','スタンド'];
+}
+
 // Keep the actual model name and the rest of a title even when a suggested
 // add-on is not established. Do not strip a product type like リモコン itself.
 function confirmedItemName_(data) {
@@ -5752,7 +5821,7 @@ function confirmedItemName_(data) {
   if (!data.research && !data.other_review && data.product_gender !== 'other') return name;
   const blocked = unconfirmedAccessories_(normalizeOtherResearch_(data.research), data.other_review, data);
   const bodyOnly = /^(?:本体のみ|付属品なし|なし)(?:です)?[。]?$/.test(String(data.other_review?.extras || '').trim());
-  if (bodyOnly) blocked.push('リモコン','説明書','ケース','ケーブル','アダプタ','アダプター','充電器','保証書','箱');
+  if (bodyOnly) blocked.push(...bundledParts_().map(accessoryKey_));
   if (!blocked.length) return name;
   const excluded = new Set(blocked);
   return name.replace(/[^\s、・/／]+?(?:付き|つき|付属|付)(?=$|[\s、・/／])/gu, phrase => {
@@ -5818,28 +5887,41 @@ function buyerFacingCopy_(value) {
 
 // Use the item itself before any marketing text. A camera bag or a pair of
 // ski boots must not inherit checks for equipment mentioned alongside it.
+// Strip *included* pieces before testing the listing noun. Do not strip
+// stand-alone 「交換刃セット」 or 「ヘッドセット」. A "for X" reference
+// identifies the host machine, not the item being sold.
+const bundledNoun_ = '(?:交換用|予備の?|専用|収納|ソフト|ハード)?(?:フィルター|替え?ブラシ|替え?刃|インク|ビット|レンズキャップ|スタンド|壁掛け金具|取付金具|三脚|バンド|ノズル|紙パック|ヘッド|保護フィルム|イヤーピース|(?:取扱)?説明書|付属品|収納袋|バッグ|ケース|カバー|ストラップ|ポーチ|椅子|チェア|譜面台|ガード|替芯|電源コード|充電器|充電ケース|充電ケーブル|ケーブル|ACアダプター?|リモコン|バッテリー)';
+const bundlePattern_ = new RegExp(bundledNoun_+'(?:[、・+と]'+bundledNoun_+'){0,5}(?:が?付(?:き|属)?|つき|あり|有り|同梱|を含む|とセット)','gi');
+function operationSubject_(item) {
+  const name = item.replace(/\s+/g,'').replace(bundlePattern_,'');
+  const support = /(?:テレビ|TV|モニター|ディスプレイ|パソコン|レンジ|洗濯機|プリンター?|アイロン|ミシン|カメラ|スピーカー|プロジェクター|掃除機|クリーナー|時計|リール|自転車|タブレット|スマートフォン|スマホ|iPhone|iPad|照明|ランタン|ヘッドホン|ヘッドフォン|イヤホン|マイク|楽器|ギター|電子ピアノ|ウォッチ|キーボード|ライト)(?:の|専?用の?)?(?:交換用?|壁掛け|収納|卓上|固定|取り付け|取付|折りたたみ)?(?:スタンド|ラック|ボード|アーム|取付金具|ホルダー|三脚|一脚|雲台|台(?!座)|バンド|バングル|ハンドル|紙パック|保護フィルム|収納ボックス|ハンガー|ベルト)/i;
+  // Includes component names with no explicit marker, e.g. 充電式工具収納ケース.
+  const parts = /壁掛け金具|取(?:り)?付け?(?:金具|キット)|レンズ(?:キャップ|フード)|保護(?:ガラス|フィルム|シート)|マウスパッド|イヤー(?:ピース|パッド)|シリコンバンド|ランプシェード|ランタンポール|リールシート|ミシン糸|アイロンビーズ|ダスト(?:ボックス|パック)|マッサージ(?:ボール|ローラー|棒)|クリーナー(?:シート|クロス|液)|交換(?:用)?(?:バンド|刃|針|部品|ベルト|ブラシ|ヘッド)|替え?(?:刃|ブラシ|芯)|(?:シェード|スタンド|説明書)のみ/;
+  const supply = /(?:専?用|向け|対応|交換用?|予備|替え)の?[一-龠ぁ-んァ-ヶー]{0,9}(?:クロス|メンテナンスキット|工具(?!用)|内釜|ふた|ぶた|フタ|蓋|部品|インク|トナー|ビット|ブラシ|カートリッジ|ホース|トレー|補修材|ポット|フィルター|シェード|ベルト|バンド|パーツ|カバー|ホルダー|ケース|ストラップ|スタンド|フィルム|パック|シート|ヘッド(?!ホ|フォ|セッ|ライト)|針|コマ|ピース|パッド|グリル|ガード|延長管|羽根|サドル|ヘルメット|かご|タイヤ|ボトルケージ|グローブ|泥よけ|ペダル|スプール|蒸し器|替え芯|デスク(?!トップ)|洗浄液|ノズル|キャップ|ボックス|ブラケット|ディフューザー|風防|スリーブ|ケーブル|用紙|ソケット|テストリード|椅子|スティック|譜面台|マット|クランプ)/;
+  const media = /入門書|教科書|ガイドブック|整備書|解説本|楽譜|レシピ(?:集|本)|マニュアル(?!フォーカス|車)|攻略本|(?:取扱い?|組み立て)?説明書|テレビドラマ|用ソフト(?:ウェア|[0-9]|$)/;
+  const nonMachine = /手動式|直火(?:専用|式)|(?:レンジ|オーブン|食洗機|IH)(?:対応|用).{0,7}(?:食器|皿|容器|弁当箱|鍋|フライパン|ボウル)|(?:カメラ|自転車|スピーカー|ランタン|時計|ギター|ピアノ)(?:柄|模様|プリント|風|モチーフ)|ダウンジャケット|レインコート|レインウェア/;
+  const accessory = support.test(name) || parts.test(name) || supply.test(name) || media.test(name) || nonMachine.test(name) ||
+    /バッグ|リュック|かばん|鞄|ポーチ|収納袋|財布|ケース|カバー|ストラップ|交換用/.test(name);
+  // Power in a host name ("電動工具用ケース") is not power in a part.
+  const activePart = /(?:電動|モーター内蔵)(?:昇降)?(?:スタンド|雲台|アーム|台|マッサージ(?:ボール|ローラー))|(?:ワイヤレス)?充電(?:スタンド|ケース)(?!用|カバー)|バッテリー内蔵ケース/;
+  const powered = activePart.test(name) || (!accessory && /電動|充電式|電気式|電池式|モーター内蔵|電源内蔵/.test(name));
+  return { name, accessory, powered };
+}
+
 function otherItemProfile_(data) {
   const item = String(data.item || '').normalize('NFKC');
   const details = [item, ...getAiTitleKeywordList(data)].join(' ').normalize('NFKC');
-  const subject = item.replace(/(?:交換用|予備の?)?(?:フィルター|替え?ブラシ|替え?刃|インク|ビット|レンズキャップ)(?:付き|同梱)/g,'')
-    .replace(/(?:収納)?(?:バッグ|ケース|カバー|ストラップ|ポーチ)(?:付(?:き)?|セット)/g, '');
-  // Names of unpowered accessories often contain the complete appliance
-  // name. A stand bundled with a device is different from a stand for it.
-  const separatePart = /(?:テレビ|TV|モニター|ディスプレイ|パソコン|レンジ|洗濯機|プリンター|アイロン|ミシン|カメラ|スピーカー|プロジェクター|掃除機|クリーナー|腕?時計|リール|自転車|タブレット|スマートフォン|iPhone|iPad)\s*(?:専?用の?)?\s*(?:交換用?|壁掛け|収納|卓上|固定|取り付け|取付|折りたたみ)?\s*(?:スタンド|ラック|ボード|アーム|取付金具|三脚|一脚|雲台|台(?!座)|バンド|バングル|ハンドル|紙パック|保護フィルム)(?![付つ]|とセット|同梱|を含む)/i.test(subject);
-  const equipmentPart = /(?:照明|ランタン|ヘッドホン|ヘッドフォン|イヤホン|マイク|楽器|ギター|カメラ)(?:専?用)?\s*(?:スタンド|ホルダー|取付金具|アーム|三脚|一脚)(?![付つ]|とセット|同梱|を含む)|(?:ランタン|ライト)ハンガー/.test(subject)
-    || /(?:専?用|交換用?|予備)(?:の)?\s*(?:壁掛け金具|取付け?金具|レンズキャップ|工具|内釜|ふた|蓋|交換部品|部品|インク|ビット|保護ガラス|替え?ブラシ|カートリッジ|ホース|トレー|補修材)(?![付つ]|とセット|同梱)/.test(subject);
-  const partOnly = equipmentPart || separatePart || /(?:用|交換|替え|予備)(?:の)?\s*(?:ガラス)?(?:ポット|フィルター|シェード|ベルト|ブラシ|替刃|パーツ|カバー|ホルダー|ケース|ストラップ|スタンド)|時計(?:の)?ベルト|ランプシェード|(?:シェード|スタンド|説明書)のみ/.test(subject);
-  const powered = partOnly
-    ? /(?:電動|モーター内蔵)(?:昇降)?(?:スタンド|雲台|アーム|台)/.test(subject)
-    : /電動|充電式|電気式|電池式|モーター内蔵|電源内蔵/.test(subject);
-  const accessory = partOnly || /バッグ|リュック|かばん|鞄|ポーチ|収納袋|財布|ケース|カバー|ストラップ|交換用|替え刃|替刃|替えブラシ/.test(subject);
+  const {name:subject, accessory, powered} = operationSubject_(item);
   const shoes = !accessory && /靴(?!箱|棚|入れ|収納|下|べら|乾燥|磨き|ひも|紐)|スニーカー|シューズ(?!ラック|ボックス|キーパー|クローク)|ブーツ(?!キーパー|スタンド)|ローファー|パンプス|サンダル|長靴|スパイク|sneakers?|shoes?|boots?/i.test(item);
   const furniture = /家具|チェア|椅子|いす|(?<!ス|ナ)イス|テーブル|デスク|机|棚|(?<!ブ|ト)ラック|チェスト|ソファ|スツール|ベンチ|ベッド|キャビネット|ドレッサー/.test(item);
   const measured = accessory || furniture || /撮影用?スタンド|センチュリースタンド|(?:^|\s)Cスタンド|三脚|一脚|歩行車|手押し車/.test(item) ||
     /ベビーカー|バギー|シルバーカー|ワゴン|バウンサー|チャイルドシート|抱っこ|照明|ライト|ランプ|テント|タープ|寝袋|アウトドア|スキー板|スノーボード|食器|グラス|プレート|花瓶|食卓|時計|トランク|スーツケース|マット/.test(item);
   const appliance = /家電|電化製品|コーヒーメーカー|コーヒーマシン|エスプレッソマシン|炊飯器|掃除機|クリーナー|ヒーター|ストーブ|扇風機|サーキュレーター|空気清浄機|加湿器|除湿機|エアコン|冷蔵庫|洗濯機|乾燥機|電子レンジ|単機能レンジ|オーブン|トースター|ミキサー|ホットプレート|ケトル|ドライヤー|アイロン|シェーバー|ミシン|マッサージ|テレビ|パソコン|モニター|プリンター|ゲーム機|カメラ|イヤホン|ヘッドホン|スピーカー|アンプ|プレーヤー|レコーダー|ラジオ|プロジェクター|リモコン|スマートフォン|タブレット|充電器|照明|ペンダントライト|シーリングライト|デスクライト|フロアライト|ランタン|ドリル|インパクトドライバー|電気工具|工具用バッテリー|時計|リール|オルゴール|自転車|ステッパー|ルームランナー|フィットネスバイク|iPhone|iPad|MacBook|PlayStation|Nintendo Switch/i;
+  const homeDevice = /電気(?:圧力鍋|鍋|ポット|調理(?:器|なべ|鍋)|フライヤー|ホットサンドメーカー|毛布|カーペット|ストーブ|シェーバー)|ホームベーカリー|IH(?:調理器|クッキングヒーター)|衣類スチーマー|美顔器|脱毛器|ポータブルクーラー|電磁調理器|炊飯ジャー|体重計|体組成計|体温計|血圧計|キッチンタイマー|食洗機|食器洗い?乾燥機|(?:全自動|電動)コーヒーミル|(?:エスプレッソ|カプチーノ)メーカー|低温調理器/i;
+  const electronics = /サウンドバー|ワイヤレス(?:マイク|マウス|キーボード)|ラジカセ|電子(?:辞書|ドラム|ピアノ|サックス|(?:チューナー)?メトロノーム|キーボード)|メカニカルキーボード|(?:Wi[-‐‑]?Fi|無線LAN|モバイル)ルーター?|スキャナー?|ストロボ|LED(?:リング|フロア|ヘッド|デスク|ビデオ)?(?:ライト|ランプ)|スマート電球|デジタル(?:フォトフレーム|ピアノ)|ゲーム(?:用)?コントローラー?|ヘッドセット|ヘッドフォン|シンセサイザー|エフェクター|オーディオインター?フェー?ス|リズムマシン|スマートウォッチ|スマートスピーカー|ドライブレコーダー/i;
+  const equipment = /レーザー(?:距離計|墨出し器)|インパクトレンチ|(?:マルチ|クランプ)メーター?|(?:デジタル|アナログ|マルチ)テスター?|デジタル(?:トルクレンチ|ノギス|温湿度計|スケール|はかり)|カーナビ|ポータブル電源|レーダー探知機|車載用?インバーター|GPS(?:ゴルフ)?ナビ|電源ユニット|ディスプレイオーディオ|(?:Bluetooth|GPS)レシーバー?|ETC車載器|(?:CD|DVD|BD|音楽)プレイヤー?|ApplePencil|アップルペンシル|モバイルバッテリー|ACアダプター?|USBハブ/i;
   const evidence = [details, ...normalizeOtherResearch_(data.research).features.map(f=>f.text)].join(' ');
-  const functional = powered || (!accessory && !shoes && (appliance.test(item) ||
+  const functional = powered || (!accessory && !shoes && (appliance.test(item) || homeDevice.test(subject) || electronics.test(subject) || equipment.test(subject) ||
     /電源ボタン|電源コード|消費電力|電池駆動|AC電源|充電式|モーター駆動|点灯モード|通電|電動リクライニング/.test(evidence)));
   return { shoes, measured: measured && !shoes, functional };
 }
@@ -6263,7 +6345,7 @@ function otherOpening_(data, research, review) {
     (blocked.some(handleStand_) || handleNotIncluded_([review.extras,data.condition].join('\n')) ||
       (data.voiceConflict && research.pictured_accessories.some(handleStand_)));
   if (bodyOnly || data.voiceConflict) {
-    for (const part of ['リモコン','充電器','ケーブル','アダプタ','説明書','バッテリー','スタンド','ケース']) {
+    for (const part of new Set(bundledParts_().map(accessoryKey_))) {
       if (!accessoryKey_(data.item).endsWith(part)) unavailable.push(part);
     }
   }
@@ -6276,7 +6358,9 @@ function otherOpening_(data, research, review) {
     photoUsageNotes_(data.photo_notes).some(note=>/(?:動作|通電|電源|起動|作動)/.test(note) && hasLimitedOperation_(note));
   // Keep a defect or explicit limitation, even if the same sentence describes
   // normal behaviour. Never apply this filter to the seller's own notes.
+  const excludedClaims=conflictingProductClaims_(data,review.extras);
   const cleanLine=line=>line.split(/(?<=[。！？])/).map(s=>s.trim()).filter(s=>{
+    if (excludedClaims.some(r=>r.test(s.normalize('NFKC')))) return false;
     if (!hasOperationProblem_(s) && !hasLimitedOperation_(s) && !/故障|修理|傷|欠品|破損|注意|必要|ません|できない|不可/.test(s)) {
       if (/(?:動作|作動|稼働)(?:は|も|が)?(?:良好|正常|快調|バッチリ|問題(?:なし|ありません))|(?:完動品|動作品)(?:です|で[、す]|の|[。！]|$)|(?:すぐに?|届いてすぐ)(?:お)?(?:使い|使え|使って|使用|利用|利用いただけ)/.test(s)) return false;
       if (powerRisk && /(?:(?<!見)られます|(?:踏み込め|動かせ|弾け|聴け|切り替わり|動き|調整し|調節し|表示され|点灯し|再生し|選べ|変え|使え|温まり|働き|録画し|録音し|撮影し|作動し|回転し|操作し)ます|できます|できる(?:仕様|ので|のが|点が|ところが)|可能です|可能となって|(?:調整|調節|操作|再生|駆動|変更|切り替え)(?:が|も)?(?:可能|でき)|使え[るて]|お使い|いただけます|楽しめます|に最適|にぴったり|に便利|おすすめ|活躍|電池持ち|長持ち|長時間|問題なく|安心して)/.test(s)) return false;
@@ -6345,7 +6429,26 @@ function limitDescriptionOpening_(opening, body) {
 
 // Shared with voice entry, so an incomplete test or a known failure also
 // takes precedence when reported in the condition field instead.
-function hasOperationProblem_(text) {
+function hasOperationProblem_(value) {
+  // Read the scope of a denial locally. Never discard the whole sentence:
+  // 「異音はありませんが、途中で止まります」 still describes a fault.
+  const text = String(value || '').normalize('NFKC')
+    .replace(/(?:入らない|聞こえない|動かない|切れる|止まる|落ちる|途切れる|出ない|漏れる|映らない|つかない|切れない|できない|ちらつく|合わない|開かない)こと[はがも]?(?:ありません|ございません|ない)/g,' ')
+    .replace(/(?:(?:故障|不良|不具合|異音|水漏れ|エラー(?:表示)?|紙詰まり|目詰まり|電池切れ|カビ|膨張)[や・、]?){1,6}(?:等|など)?(?:は|が|も|では|じゃ)?(?:ありません|ございません|見られません|見当たりません|なし|無し|ない|していません|しません)/g,' ');
+  // Only pair a function or part with a matching symptom. A product name,
+  // specification, or an untested feature by itself is not an observed fault.
+  const unavailable = /(?:撮影|吸引|首振り|風量(?:を|の)?変更|給紙|抽出|炊飯|保温|読み取り?|読取|読み込み|再起動|接続|冷暖房|設定|切り替え|切替|調整|送信|受信|出力|検出|同期|計測|測定|スキャン|変速|洗濯|脱水|給湯|沸騰|ロック)[がはを]?(?:し(?:ない|ません|づら|にく)|せず|不可(?!欠)|不能|(?:でき|出来)(?:ない|ません|ず))/;
+  if (unavailable.test(text)) return true;
+  const controls = /(?:ボタン|スイッチ|リモコン|ブレーキ)[がは]?(?:き(?:かない|かず|きません|きづらい)|押せ(?:ません|ない|ず)|切れ(?:ない|ません))|(?:トレ[イー]|蓋|ふた|カバー|扉|ドア)[がは]?(?:開きません|開か(?:ない|ず)|開けられ(?:ません|ない|ず)|閉ま(?:らない|らず|りません))|(?:スイッチ|電源)[がは]?入(?:らない|らず|りません)|ロック[がは]?かか(?:らない|らず|りません)/;
+  const sound = /(?:聞こえ|聴こえ|つながら|繋がら)(?:ません|ない|ず|づら|にく)|(?:つなが|繋が)りません|(?:音(?:声|量)?|映像|接続|通信)[がは]?(?:途切れ(?:ます|る|て|が)|小さい|不安定)|ノイズ[がは]?出(?:ます|て|る)/;
+  const display = /(?:音声?|映像|画面|液晶|表示|煙|インク|黒|カラー|白|レンズ)(?:が|は|だけ|のみ|しか)?(?:出(?:て[来こき])?(?:ない|ず|ません|なくな)|ちらつ(?:き|く|い)|チラつ(?:き|く|い)|真っ暗|真っ黒|真っ白)|(?:画面|液晶|モニター)に(?:横|縦)?線が(?:入|出)/;
+  const mechanism = /(?:シャッター|ピント|ズーム|フラッシュ|ストロボ|ブラシ|車輪|キャスター|バックライト)[がは]?(?:切れ|押せ|合わ|合い|戻ら|戻り|光ら|光り|回ら|回り|つか|つき|点か|点き)(?:ない|ず|ません)|(?:ディスク|CD|DVD)[をがは]?読み込(?:まない|まず|みません)|読み込め(?:ない|ず|ません)/i;
+  const intermittent = /(?:突然|急に|勝手に|途中で|すぐに?|にすると|中に|した後で)(?:電源[がは]?)?(?:落ち|切れ|止ま(?:り|る|って)|停止)(?!ない|ません|ず|ることは)|電源[がは]?(?:たまに|時々|ときどき|突然|急に)(?:落ち|切れ)(?!ない|ません)|(?:時計|秒針|針)[がは]?止ま(?:り|る|って)|(?:時刻|時間)[がは]?[ずズ]れ(?:て|ます|る)/;
+  const powerLoss = /(?:起動|使用開始|充電)[^。、\n]{0,8}(?:秒|分|時間)(?:ほど|程度)?で(?:電源[がは]?)?(?:落ち|止ま)(?!ない|ません)/;
+  const failure = /(?:電池|バッテリー)(?:切れ|[がは]切れ(?:た|てい))|(?:起動|接続|読み込み|ペアリング)に失敗|(?:エラー(?:表示|コード)?|紙詰まり|目詰まり|液漏れ)(?:[がはを]?出(?:ます|る|て)|が?あり|有り|が?発生|が表示され|する|します|して|です|[。、\n]|$)|(?:印刷|文字|印字)[がは]?(?:[か掠]す?れ(?:ます|て|る)|薄(?:い|くな))|(?:水|お湯)[がは]?漏れ(?:ます|る|て)/;
+  const broken = /(?:レンズ|ファインダー|内部)に(?:白い)?[カか][ビび](?:あり|があ|が生)|(?:画面|液晶|ハンドル|持ち手|脚|内釜|蓋|刃|扉|ヒンジ|端子)[がは](?:折れ|割れ|壊れ|欠け)(?:てい(?:ます|る)|ました|あり)/;
+  const partial = /(?:弱|強|低速|高速|片方|片側|片耳|CD|DVD|BD|右|左|[左右]側|片面)(?:のみ|だけ|しか)(?:再生|動作|作動|使え|使用でき|映り|聞こえ|反応|充電|操作|印刷|音が出)/i;
+  if ([controls,sound,display,mechanism,intermittent,powerLoss,failure,broken,partial].some(rule=>rule.test(text))) return true;
   return /(?:故障|不良|不具合|異音|水漏れ)(?![はが]?(?:なし|無し|ありません|見られません))|ジャンク|動作[はが]?不安定/.test(text)
     || /電源[がは]?(?:入(?:ら|り(?:ません|にく|づら)|ったり(?:入ら|落ち|切れ))|[つ付点](?:かない|かず|きません|きにく|きづら|いたり[つ付点]か))|動か(?:な|ず)|動きません|反応[はが]?(?:ない|なし|ありません|悪い)/.test(text)
     || /(?:モーター|ファン|羽根|ドラム)[がは]?回(?:らない|らず|りません)|(?:電池|バッテリー)[のがは]?(?:膨|ふく)ら(?:んで(?:い?ます|いる)|み(?:が)?(?:あり(?!ません)|有り))/.test(text)
@@ -6361,6 +6464,9 @@ function hasOperationProblem_(text) {
 const untestedOperation_ = /(?:動作|作動|通電)(?:の?(?:確認|チェック|テスト))?(?:について|に関して)?[はがを]?(?:未確認|未実施|未検証|未チェック|未テスト|未完了|(?:確認(?:を)?)?(?:し|行っ|でき|出来|取れ)て(?:いない|いません|おりません|おらず|ません|ない))/;
 function hasLimitedOperation_(text) {
   if (untestedOperation_.test(text)) return true;
+  if (/未検査|動作(?:の)?保証(?:は)?(?:なし|無し|対象外)|動作(?:確認)?(?:はまだ|未保証)|(?:動作|通電|作動)(?:を)?確認(?:する|できる)環境[がは]?(?:ありません|ない)|(?:実際の)?(?:撮影|使用|印刷|再生|稼働|試運転|確認)(?:は|を|しか)(?:し|でき)て(?:ない|いない|いません|おりません|ません)|(?:電源[がはを]?入るの[はを]?|(?:充電|起動|点灯|通電)の確認(?:だけ|のみ))/.test(text)) return true;
+  if (/未検証|未テスト|(?:確認|チェック|テスト|検品|検証|試し|試せ)(?:[はがを]?(?:し|行っ|でき|出来)?)?て(?:ない|いない|いません|おりません|ません|おらず)|(?:動作|作動|通電|動く|使える)(?:する)?(?:の?保証|するか|かどうか|か)?[はが]?(?:[分わ]か(?:らない|りません|らず)|不明|できません|出来ません)/.test(text)) return true;
+  if (/(?:電源|起動|通電|点灯|液晶表示|画面表示|音出し|再生|動作|充電|印刷|送信|表示|テスト)(?:が入る|を入れる|投入|オン|ON|する)?(?:こと|ところ|段階)?(?:まで|のみ|だけ|しか)(?:の|は|を)?(?:確認|テスト|チェック|し|です|[。、\n]|$)/i.test(text)) return true;
   return /(?:動作|作動|通電|電源|点灯|起動)(?:確認|チェック|テスト)?(?:は|の|が|を)?(?:未実施|未検証|未チェック|未テスト|未完了|しておらず|未確認|していない|していません|しておりません)|(?:起動|点灯|電源投入)(?:の確認)?(?:しか|のみ|だけ)(?:です|確認|チェック|[。、\n]|$)/.test(text)
     || /未確認|未チェック|未検品|(?:確認|通電)[はを]?(?:し|行っ)て(?:ない|いない|いません|おりません|ません)/.test(text)
     || /(?:^|[、,。\n]|動作の?|通電の?)確認[はが]?(?:でき|出来)(?:て(?:いない|いません|おりません|ない)|ません|ない|ず)|(?:動作|通電)確認済み?(?:では|じゃ)(?:ない|ありません)/.test(text)
@@ -6370,11 +6476,23 @@ function hasLimitedOperation_(text) {
 // The operation template is not an inspection. Check all relevant sources
 // for a sealed item, distinguishing an unopened accessory or a negation.
 function isSealedItem_(data) {
-  const sealed = /^(?:(?:こちら|こちらの商品|本体|商品|外箱|箱)(?:自体)?[はがも]?[、,]?)?(?:(?:購入後|購入時から|購入してから|入手後|新品|未使用|シュリンク付き)[、,・の]?)*(?:未開封(?:品|の(?:商品|状態|お品|まま))?(?=です|で[、,]|で保管|となり|になります|のため|につき|保管|[、,！!]|$)|(?:一度も)?(?:開封して|の?封[をは]?切って|開けて)(?:いません|いない|おりません|おらず))/;
+  const sealed = /^(?:(?:こちら|こちらの商品|本体|商品|外箱|箱)(?:自体)?[はがも]?[、,]?)?(?:(?:購入後に?|購入時のまま|購入時から|購入してから|入手後|新品|未使用|シュリンク付き)[、,・の]?)*(?:購入時のシュリンクのまま(?=です|[、,]|$)|未開[封梱](?:品|の(?:商品|状態|お品|まま))?(?=です|で[、,]|で保管|となり|になります|のため|につき|保管|[、,！!]|$)|(?:一度も)?(?:開封して|の?封[をは]?(?:切って|開けて)|開けて)(?:いません|いない|おりません|おらず))/;
   const compact = s=>String(s||'').normalize('NFKC').replace(/\s+/g,'');
+  const item = String(data.item || '').normalize('NFKC').replace(/[✨️【】()[\]「」]/gu,' ');
+  const inName = /(?:^|\s)(?:新品)?未開[封梱](?:品)?(?!では|でな|じゃ|の?(?:替|付属|電池|説明書|予備|フィルター|シール|カートリッジ|インク))/;
+  const sealLabel = /^(?:(?:本体|外箱|箱|商品)(?:に|は|が)?)?(?:新品)?未開[封梱](?:と(?:記載|表記)|の?シール(?:が貼られ|付き|あり)|の外箱)/;
   return [data.condition,...getAiTitleKeywordList(data),...(Array.isArray(data.photo_notes) ? data.photo_notes : [])]
-    .some(s=>String(s||'').split(/[。\n]/).some(v=>sealed.test(compact(v)))) ||
-    /(?:^|\s)(?:新品)?未開封(?:品)?(?:\s|$)/.test(data.item||'');
+    .some(s=>String(s||'').split(/[。\n]/).some(v=>sealed.test(compact(v)) || sealLabel.test(compact(v)))) || inName.test(item);
+}
+
+function photoTestWarning_(note) {
+  if (hasOperationProblem_(note)) return true;
+  // A generic "cannot confirm from the photograph" is not a failed test.
+  // A legible caution on the actual unit does rule out the positive template.
+  const text = String(note || '').normalize('NFKC');
+  return text.split(/[。\n]/).some(line =>
+    /ラベル|シール|札|記載|メモ|表記/.test(line) &&
+    /通電|動作|電源|起動|テスト|点灯|作動|音出し|液晶表示|画面表示/.test(line) && hasLimitedOperation_(line));
 }
 
 function otherOperationText_(data, review) {
@@ -6385,8 +6503,7 @@ function otherOperationText_(data, review) {
   if (!otherItemProfile_(data).functional) return '';
   const details = [data.item, ...getAiTitleKeywordList(data), buyerFacingCopy_(data.condition)].join('\n');
   if (status || review.operationCaution || hasOperationProblem_(details) || hasLimitedOperation_(details) ||
-      (Array.isArray(data.photo_notes) && data.photo_notes.some(note=>hasOperationProblem_(note) ||
-        /(?:ラベル|シール|札|記載|メモ|表記).{0,12}(?:動作未確認|通電のみ)|(?:動作未確認|通電のみ).{0,8}(?:ラベル|シール|札|記載|メモ|表記)/.test(note)))) return '動作未確認です。';
+      (Array.isArray(data.photo_notes) && data.photo_notes.some(photoTestWarning_))) return '動作未確認です。';
   if (isSealedItem_(data)) return '';
   return '動作確認済です。';
 }
@@ -7242,7 +7359,7 @@ function titleConditionHighlight_(data) {
   const condition = String(data.condition || '');
   const keywordIssues = getAiTitleKeywordList(data).some(v =>
     /欠品|欠損|故障|ジャンク|破損|不具合|使用不可|要修理|難あり|訳あり|動作不良|(?:傷|キズ|汚れ|傷み|シミ)(?:あり|有り?)/.test(v));
-  if (keywordIssues) return '';
+  if (keywordIssues || photoUsageNotes_(data.photo_notes).some(hasOperationProblem_)) return '';
   const positiveOnly = overallGoodCondition_(condition);
   const facts = [positiveOnly ? '' : condition, data.item, data.other_review?.operation].join('\n');
   // A generic positive ending or keyword alone is not evidence of condition.
@@ -7283,7 +7400,7 @@ function titleFeatureWords_(value, data) {
   const facts = [data.item, data.condition, review?.extras, notes].join('\n');
   if (/チェア|椅子|いす|イス|スツール/.test(data.item)) {
     const counts = new Set(Array.from(notes.matchAll(/\d+脚(?!分|目|用|式|タイプ|か|\?)/g), m => m[0]));
-    const denied = /単品|バラ売り|[1１]脚のみ|脚数不明|脚数未確認/.test(facts);
+    const denied = singleProduct_(facts.normalize('NFKC')) || /単品|バラ売り|脚数不明|脚数未確認/.test(facts);
     text = text.replace(/(^|\s|チェア|椅子|いす|イス|スツール)([0-9０-９]+)脚(組|セット)?(?=\s|$)/g, (word, before, digits, set) => {
       const count = digits.normalize('NFKC');
       if (Number(count)<2) return word;

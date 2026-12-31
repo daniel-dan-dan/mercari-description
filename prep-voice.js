@@ -63,7 +63,7 @@
   const missingPrefix = /^(?:欠品|紛失|付属なし|付属品なし|別売り?)[:：]\s*/;
   const onlyBody = /^(?:なし|無し|ありません|ございません|付属品(?:は)?(?:なし|無し|ありません)|本体(?:のみ|だけ))(?:です|になります)?[。]?$|^本体しかありません[。]?$/;
   const accessory = /(?:付き|つき|付属|あります|あり|同梱|付いています|ついています|含みます|のみ|だけ)(?:です)?$/;
-  const accessoryName = /リモコン|アダプタ|ベルト|ケース|説明書|ケーブル|カバー|フード|ライナー|コード|箱|袋|充電器|保証書|電池|パーツ|付属/;
+  const accessoryName = /リモコン|アダプタ|ベルト|ケース|説明書|ケーブル|カバー|フード|ライナー|コード|箱|袋|充電器|保証書|電池|パーツ|付属|ストラップ|バッテリー|レンズキャップ|ノズル|取説|スタンド/;
   const uncertain = /[?？]|かもしれ|多分|たぶん|おそらく|と思|わから|分から|不明|記憶|かどうか|でしょう|ようです|たしか|訂正/;
   const confirmedUsable = /^(?:使用(?:するの)?に(?:は)?問題(?:は|が)?(?:なし|ありません|ございません)|問題なく(?:使用|利用)できます|正常に(?:使用|利用)できます|使用可能)(?:です)?$/;
   function classify(fragment, pending) {
@@ -81,7 +81,8 @@
       }
       return {key:'operation', text};
     }
-    if (operation.test(text) || hasOperationProblem_(text)) return {key:'operation', text};
+    if (operation.test(text) || hasOperationProblem_(text) ||
+        (hasLimitedOperation_(text) && /動作|作動|通電|電源|起動|音出し|液晶表示|画面表示|充電|テスト|試し|試せ|チェック|検証|検品|操作|点灯|動く/.test(text))) return {key:'operation', text};
     if (damage.test(text) || overallGoodCondition_(text) || confirmedUsable.test(text) || /未使用|美品/.test(text)) return {key:'condition', text};
     if ((/^本体/.test(text) && onlyBody.test(text)) || (accessoryName.test(text)
         && (missing.test(text) || missingPrefix.test(text) || accessory.test(text)))) return {key:'accessories', text};
@@ -92,15 +93,19 @@
     const chunks = [];
     // Only a number next to a measurement label is eligible. In particular
     // 「右横に傷が2箇所」 is not the width. Keep decimal points and full names.
-    const keys = dictionary.flatMap(x => x.keys).sort((a,b) => b.length - a.length);
+    const keys = (dictionary || []).flatMap(x => x.keys).filter(Boolean).sort((a,b) => b.length - a.length);
     const number = '[0-9〇零一二三四五六七八九十百]+(?:(?:[.点・]|てん)[0-9〇零一二三四五六七八九]+)?';
     // Do not backtrack to the integer part of a rejected value such as
     // 12.5ミリ, or silently take the first endpoint of a range.
-    const unit = '(?:センチ(?:メートル)?|cm)?(?![0-9〇零一二三四五六七八九十百.点~〜]|[・ー−-](?=[0-9〇零一二三四五六七八九十百])|てん|から|センチ|cm|ミリ|メートル|mm?|インチ|箇所|か所|本|個|枚)';
-    const name = '(?:' + keys.join('|') + ')';
+    const unit = '(?:センチ(?:メートル)?|cm)?(?![0-9〇零一二三四五六七八九十百.点~〜]|[・ー−-](?=[0-9〇零一二三四五六七八九十百])|てん|から|センチ|cm|ミリ|メートル|mm?|インチ|箇所|[ヵケヶかカ]所|本|個|枚|列|重|つ|段|脚|点セット|足組|回|か月|年)';
+    const name = keys.length ? '(?:' + keys.join('|') + ')' : '(?!)';
     const labelNumber = new RegExp(name + '(?:は|が|:)?(?:約)?' + number + unit, 'gi');
     let text = String(transcript || '').normalize('NFKC').replace(/\s+/g, '')
-      .replace(/(\d)(?:点|てん|・)(?=\d)/g,'$1.').replace(labelNumber, part => {
+      .replace(/(\d)(?:点|てん|・)(?=\d)/g,'$1.').replace(labelNumber, (part, index, full) => {
+        // A mark's length and a count of handles or rows are not the
+        // dimensions of the item. Keep the full observation in its sentence.
+        const after = full.slice(index + part.length);
+        if (/^(?:程|ほど|くらい|ぐらい|程度|大|弱|強)?(?:の|ほどある|程度ある)(?:小さな|大きな|目立つ|目立った|深い|薄い)?(?:傷|キズ|きず|スレ|擦れ|汚れ|シミ|しみ|破れ|穴|跡|線|ひび|ヒビ|割れ|ほつれ|欠け|へこみ|凹み|剥がれ)/.test(after)) return part;
         chunks.push(part); return '。';
       });
     if (!chunks.length && new RegExp('^' + number + unit + name + '[。]?$','i').test(text)) {
@@ -119,7 +124,7 @@
       }
       // Japanese recognition may omit punctuation between labelled phrases.
       const fragments = sentence
-        .replace(/(付き|付属|なし|あり|のみ|だけ確認|確認済み|未確認|ません|ました)(?=リモコン|説明書|取扱説明書|ケース|コード|通電|電源|動作|[右左両]側|背面|表面|天面|[左右]袖|目立つ)/g, '$1。')
+        .replace(/(付き|付属|なし|あり|(?<!弱|強|低速|高速|片方|片側|片耳|CD|DVD|BD|[左右]側)のみ|だけ確認|確認済み|未確認|ません|ました)(?=リモコン|説明書|取扱説明書|ケース|コード|通電|電源|動作|[右左両]側|背面|表面|天面|[左右]袖|目立つ)/g, '$1。')
         .replace(/(?:付属品|同梱品|コンディション|状態|動作確認|動作は)/g, (marker,index,all) => {
           if (!index || /[。！、,]$/.test(all.slice(0,index))) return marker;
           if (/^(付属品|状態)$/.test(marker) && /[いなの]$/.test(all.slice(0,index))) return marker;
@@ -220,7 +225,7 @@
     return [...new Set([...keep,...additions].map(end))].join('');
   }
 
-  const confirmed = /^(?:動作(?:確認)?(?:済み?|良好|正常)|正常に動作します)(?:です)?(?:が?[、,]|が?$)/;
+  const confirmed = /^(?:動作(?:確認)?(?:済み?|良好|正常)|正常に動作します|動作品|完動品|正常動作|問題なく動作します)(?:です)?(?:が?[、,]|が?$)/;
   function operationCopy(value, conflicting = false) {
     const failed = conflicting || hasOperationProblem_(value) || hasLimitedOperation_(value);
     return value.split(/[。\n]/).map(line => {
@@ -275,6 +280,42 @@
     const parts=[...facts.values()];
     if (bodyOnly && !positive) parts.unshift('本体のみ');
     return {parts, bodyOnly, conflict:!!conflicts.size};
+  }
+
+  function accessoryAliases(labels) {
+    const result = new Set(labels);
+    for (const group of [['取扱説明書','取扱い説明書','説明書','取説'],['ACアダプタ','ACアダプター'],['アダプタ','アダプター'],['電源コード','電源ケーブル']]) {
+      if (group.some(x=>result.has(x))) group.forEach(x=>result.add(x));
+    }
+    return result;
+  }
+
+  // Accept only explicit statements about the contents. 「箱に傷がありません」
+  // and 「1枚目は本体のみが写っています」 are not accessory corrections.
+  function contentsInCondition(ai, condition, parts) {
+    const names = new Set([...bundledParts_(), 'ベルト','フード','ライナー','カバー','ポット',
+      ...normalizeOtherResearch_(ai.research).standard_accessories.map(x=>x.name)].map(accessoryKey_));
+    const included = new Set([...accessoryAliases(parts.filter(x=>!missing.test(x) && !onlyBody.test(x)).map(accessoryLabel))].map(accessoryKey_));
+    let alone = false;
+    const absent = [];
+    const inspect = (chunk, fromAI)=>{
+      const line=chunk.trim().replace(/[。！]$/,'');
+      if (!line || uncertain.test(line)) return true;
+      if (/^(?:本体(?:だけ|のみ)|付属品|本体しか)/.test(line) &&
+          (onlyBody.test(line) || /^本体(?:のみ|だけ)の(?:出品|販売)(?:です)?$/.test(line))) {
+        if (fromAI && included.size) return false;
+        alone=true;
+      } else if (missing.test(line)) {
+        const label=accessoryLabel(line), key=accessoryKey_(label);
+        if (!names.has(key)) return true;
+        if (fromAI && included.has(key)) return false;
+        absent.push(label);
+      }
+      return true;
+    };
+    const generated = String(ai.condition||'').split(/(?<=[。！\n])/).filter(x=>inspect(x,true)).join('').trim();
+    for (const line of condition.split(/[、,。！\n]/)) inspect(line,false);
+    return {generated,alone,absent};
   }
 
   function accessoryReview(review, research, parts) {
@@ -359,12 +400,18 @@
     delete data.voiceSections;
     delete data.other_review;
     const { condition, accessories, operation:testing, review:pending } = normalize(notes);
-    const {parts,bodyOnly,conflict} = accessoryFacts(accessories,pending);
+    const {parts,bodyOnly:declaredOnly,conflict} = accessoryFacts(accessories,pending);
+    const contents = contentsInCondition(ai,condition,parts);
+    const bodyOnly = declaredOnly || contents.alone;
     data.voiceConflict = conflict;
-    const absent = parts.filter(x=>missing.test(x)).map(accessoryLabel).filter(Boolean);
+    const absent = [...contents.absent, ...parts.filter(x=>missing.test(x)).map(accessoryLabel).filter(Boolean)];
     const damageReported = !overallGoodCondition_(condition) && condition.split(/[、。\n]/).some(line =>
       damage.test(line) && !/(?:傷|汚れ|キズ|使用感|シミ|ヒビ|ひび割れ|割れ|欠け|亀裂|破損|がたつき|ガタつき|変形)(?:は|が)?(?:なし|無し|ありません|のない|見られません)(?:です)?$/.test(line));
-    const malfunction = hasOperationProblem_(testing) || hasOperationProblem_(condition);
+    // A new concrete check can replace an earlier "not checked". A plain
+    // positive label cannot resolve a specific fault recorded on another input.
+    const observedFault = hasOperationProblem_(ai.condition) ||
+      photoUsageNotes_(ai.photo_notes).some(hasOperationProblem_);
+    const malfunction = observedFault || hasOperationProblem_(testing) || hasOperationProblem_(condition);
     // A negative can arrive in a separate utterance, or in the condition
     // field. Keep the concrete issue, and suppress an unrelated positive.
     const restricted = malfunction || hasLimitedOperation_(condition) || hasLimitedOperation_(testing);
@@ -374,7 +421,7 @@
       data.item = String(data.item||'').replace(positive,' ').trim();
       if (testing.split(/[。、,\n]/).some(part=>confirmed.test(part))) data.voiceConflict=true;
     }
-    if (ai.condition) data.condition = observedCondition(ai.condition);
+    if (ai.condition) data.condition = observedCondition(contents.generated);
     if (condition || malfunction) data.condition = conditionCopy(data.condition, condition);
     // Negative statements override decorative claims. The seller still chooses the listing grade.
     data.voiceCaution = damageReported || malfunction;
@@ -383,19 +430,22 @@
       data.item = String(data.item || '').replace(/^(?:✨|【)?(?:タグ付き?未使用|極美品|超美品|美品|良品|新品同様|新品|未使用(?:に近い|級|品)?)(?:✨|】)?\s*/, '');
     }
     if (bodyOnly || conflict || absent.length) {
-      const labels = new Set(absent);
-      if (labels.has('説明書')) labels.add('取扱説明書');
-      if (labels.has('取扱説明書')) labels.add('説明書');
+      const labels = accessoryAliases(absent);
       if (bodyOnly || conflict) {
-        for (const name of ['リモコン','説明書','取扱説明書','ケース','ケーブル','アダプター','充電器','箱','保証書']) labels.add(name);
+        for (const name of bundledParts_()) labels.add(name);
         for (const entry of normalizeOtherResearch_(ai.research).standard_accessories) labels.add(entry.name);
       }
       const claims = [...labels].sort((a,b)=>b.length-a.length)
-        .flatMap(label => ['付き','つき','付属','が付属','を同梱','がセット','付'].map(suffix => label + suffix));
+        .flatMap(label => ['付き','つき','付属','が付属','も付属','を同梱','がセット','あり','も付いて','が付いて','もついて','がついて','付'].map(suffix => label + suffix));
       const unsupported = s => claims.some(claim => s.includes(claim));
       data.title_keywords = getAiTitleKeywordList(data).filter(word => !unsupported(word));
-      data.item = claims.reduce((item,word)=>item.replaceAll(word,''), data.item || '').trim();
-      for (const field of ['appeal','visual_intro']) {
+      // A compound product name (ストラップ付きポーチ) can be the item
+      // itself. Remove a separate bundle qualifier, not part of a longer noun.
+      data.item = claims.reduce((item,word)=>item.replaceAll(word, (match,index,full)=>{
+        const next=full.slice(index+match.length);
+        return /^(?:[ァ-ヶ一-龠]|き[ァ-ヶ一-龠])/.test(next) ? match : '';
+      }),data.item || '').replace(/\s+/g,' ').trim();
+      for (const field of ['appeal','visual_intro','reviewed_intro']) {
         if (data[field]) data[field] = String(data[field]).split(/(?<=。)|\n/).filter(s=>!unsupported(s)).join('\n');
       }
     }
@@ -408,10 +458,19 @@
         review.operationCaution = true;
       }
       if (accessories || conflict) accessoryReview(review, ai.research, parts);
+      if (contents.alone || contents.absent.length) {
+        const blocked = new Set([...accessoryAliases(contents.absent)].map(accessoryKey_));
+        const withheld = part=>contents.alone || blocked.has(accessoryIdentity_(part).key);
+        if (review.pictured) review.pictured=review.pictured.filter(x=>!withheld(x));
+        const standard=normalizeOtherResearch_(ai.research).standard_accessories;
+        review.choices = review.choices.map((choice,i)=>
+          choice==='included' && withheld(standard[i].name) ? 'unknown' : choice);
+      }
     } else {
       data.voiceSections = (parts.length ? '\n\n【付属品】\n' + parts.join('、') : '') +
         (testing ? '\n\n【動作確認】\n' + operationCopy(testing) : '');
     }
+    if (condition || accessories) removeConflictingClaims_(data,[condition,accessories].join('\n'));
     if (!bodyOnly && !absent.length && data.condition) {
       data.condition = finishCondition(data, {condition, operation:testing, accessories, review:pending}, audience);
     }
