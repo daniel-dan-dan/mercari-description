@@ -68,7 +68,7 @@ const AI_REQUIRED_STRING_FIELDS = [
   'brand', 'brand_en', 'item', 'tag_size', 'color', 'material',
   'condition', 'appeal', 'mercari_category_key', 'mercari_condition',
 ];
-const AI_TAG_SIZE_ALLOWLIST_PATTERN = /^(?:---|XS|SS|S|M|L|LL|XL|XXL|XXXL|2L|3L|2XL|3XL|4XL|FREE(?:\s*SIZE)?|ONE\s*SIZE|ONESIZE|F|フリー(?:サイズ)?|W\s*\d{2,3}|(?:(?:SIZE|EU|IT|US|UK|JP)\s*)?\d{1,3}(?:\.\d)?(?:\s*(?:CM|センチ))?)$/i;
+const AI_TAG_SIZE_ALLOWLIST_PATTERN = /^(?:---|XS|SS|S|M|L|LL|XL|XXL|XXXL|2L|3L|2XL|3XL|4XL|FREE(?:\s*SIZE)?|ONE\s*SIZE|ONESIZE|F|フリー(?:サイズ)?|[1-9]\d?号|W\s*\d{2,3}|(?:(?:SIZE|EU|IT|US|UK|JP)\s*)?\d{1,3}(?:\.\d)?(?:\s*(?:CM|センチ))?)$/i;
 const MERCARI_CONDITION_VALUES = new Set([
   '新品、未使用', '未使用に近い', '目立った傷や汚れなし',
   'やや傷や汚れあり', '傷や汚れあり', '全体的に状態が悪い',
@@ -533,6 +533,8 @@ function sellerIntroSentence_(sentence) {
   if (/^(?:私|私自身|当方)(?:は|が|も)、?[^。！？]{1,50}(?:愛用|使用|着用|購入|重宝)(?:していました|しておりました|しました|しています|しております)[。！]?$/.test(text)
       && !/傷|シミ|破れ|汚れ|不良|修理|補修|交換|欠け|劣化/.test(text)) return '';
   return describePairing_(text)
+    .replace(/(周囲|周り)を(細い|太い|同色の)?縁取りで囲んでいます(?=。?$)/,'$1に$2縁取りが入っています')
+    .replace(/(両サイド|左右の両側)の両方に/g, '$1に')
     .replace(/^(?:こちら(?:のお品|の商品)?|本製品)は[、,，]?(?=[^、,，。]{1,26}(?:には|を開ける(?:と|ことで)|を外すと|を折り返すと|を閉じると))/, '')
     .replace(/(開ける|閉める|外す|折り返す|立てる|合わせる|重ねる|広げる)と(?=[^、。]{1,30}のが(?:特徴|特長|ポイント)です。?$)/, '$1と、')
     .replace(/^ゲレンデでの(?:滑走に向けた|スキーに使う)、?(?=女性用モデル|男性用モデル|フレックス)/, 'ゲレンデ向けの')
@@ -620,6 +622,15 @@ function matchGarmentClaims_(data) {
   const fabric = norm(mainFabric_(data.material));
   const size = norm(data.tag_size).toUpperCase();
   const letterSize = /^(?:XS|SS|S|M|L|LL|XL|XXL|XXXL|[2-4]XL)$/;
+  // Read a composition from left to right ONCE. In a blend, the first
+  // percentage must never be attached to the following fabric.
+  const fiber = '(カシミヤ|ウール|綿|絹|リネン|麻|ポリエステル|ナイロン|アクリル|レーヨン|ポリウレタン)';
+  const percentage = '(\\d+(?:\\.\\d+)?)%';
+  const composition = new RegExp('(?<!中)'+fiber+'(?:が|は|を|の|:)?'+percentage+
+    '|(?<![\\d.])'+percentage+'(?:の)?'+fiber,'g');
+  const blends = text=>Array.from(text.matchAll(composition),m=>(m[1]||m[4])+':'+(m[2]||m[3]));
+  const confirmedBlend = new Set(blends(fabric));
+  const numericSize = size.match(/^(?:サイズ|表記)?(\d{1,3}(?:\.\d+)?)(号|CM)?$/);
   const supported = (phrase, isolated=false) => {
     const text = norm(phrase);
     if (letterSize.test(size)) {
@@ -629,10 +640,17 @@ function matchGarmentClaims_(data) {
       if ((label && label[1].toUpperCase() !== size) ||
           (isolated && letterSize.test(text.toUpperCase()) && text.toUpperCase() !== size)) return false;
     }
-    // Keep explicitly scoped lining information in the material section.
-    for (const [,fiber,percentage] of text.matchAll(/(?<!中)(カシミヤ|ウール|綿|絹|リネン|麻|ポリエステル|ナイロン|アクリル|レーヨン|ポリウレタン)(?:が|は|を|の|:)?(\d+(?:\.\d+)?)%/g)) {
-      if (!fabric.includes(fiber + percentage + '%')) return false;
+    // A tag size is not a garment measurement, model suffix or country conversion.
+    if (numericSize) {
+      const labels = /(?<![A-Za-z0-9])(?:サイズ(?:表記)?[:はが]?(\d{1,3}(?:\.\d+)?)(号|cm)?|(\d{1,3}(?:\.\d+)?)(号|cm)?サイズ)(?![.0-9a-z]|cm|mm|インチ|相当)/gi;
+      for (const m of text.matchAll(labels)) {
+        const unit = (m[2] || m[4] || '').toUpperCase();
+        if ((unit === (numericSize[2] || '') || !unit) && (m[1] || m[3]) !== numericSize[1]) return false;
+      }
+      if (numericSize[2] === '号' && Array.from(text.matchAll(/(?<![\d.])(\d{1,2})号(?!相当|機|車)/g)).some(m=>m[1]!==numericSize[1])) return false;
     }
+    // Keep explicitly scoped lining information in the material section.
+    if (blends(text).some(pair=>!confirmedBlend.has(pair))) return false;
     if (/本革|天然皮革/.test(text) && /合成皮革|人工皮革|合皮|フェイクレザー/.test(fabric) && !/本革|天然皮革|牛革|羊革/.test(fabric)) return false;
     if (/カシミヤ|(?<!ポリ)ウール|リネン|絹/.test(text) && /(?:ポリエステル|ナイロン|綿|アクリル)100%/.test(fabric) &&
         !/カシミヤ|ウール|リネン|絹/.test(fabric) && !/風|調|タッチ|のよう/.test(text)) return false;
@@ -641,10 +659,11 @@ function matchGarmentClaims_(data) {
   data.title_keywords = data.title_keywords.filter(w=>supported(w,true));
   if (typeof data.item === 'string') {
     // Strip only a contradicted qualifier, never discard the product noun.
-    data.item = data.item.replace(/(?:本革|天然皮革|ウール混|カシミ[ヤア]混)(?=[\sァ-ヶ])/g,
+    data.item = data.item.replace(/(?:^|\s)[0-9０-９]+(?:[.．][0-9０-９]+)?\s*[%％](?:の)?(?:カシミ[ヤア]|ウール|羊毛|綿|コットン|絹|シルク|リネン|麻|ポリエステル|ナイロン|アクリル|レーヨン|ポリウレタン)/g,
+      claim => supported(claim) ? claim : ' ').replace(/(?:本革|天然皮革|ウール混|カシミ[ヤア]混)(?=[\sァ-ヶ])/g,
       claim => supported(claim) ? claim : '').replace(/(?:カシミ[ヤア]|ウール|羊毛|綿|コットン|絹|シルク|リネン|麻|ポリエステル|ナイロン|アクリル|レーヨン|ポリウレタン)\s*[0-9０-９]+(?:[.．][0-9０-９]+)?\s*[%％]/g,
       claim => supported(claim) ? claim : '').split(/\s+/).filter(w=>supported(w,true) ||
-        !/^(?:サイズ)?(?:XXXL|XXL|XL|LL|XS|SS|[2-4]XL|S|M|L)(?:サイズ)?$/i.test(w)).join(' ').trim() || '---';
+        !/^(?:サイズ)?(?:XXXL|XXL|XL|LL|XS|SS|[2-4]XL|S|M|L|\d{1,3}(?:号|cm)?)(?:サイズ)?$/i.test(w.normalize('NFKC'))).join(' ').trim() || '---';
   }
   data.appeal = data.appeal.split(/(?<=[。！？\n])/).filter(s=>supported(s)).join('').trim();
 }
@@ -973,6 +992,7 @@ function normalizeMercariSizeLabel(raw, categoryKey) {
   const upper = text.toUpperCase().replace(/\s+/g, '');
   if (/^(FREE|ONESIZE|FREESIZE|フリー|フリーサイズ)$/.test(upper)) return 'FREE SIZE';
 
+  if (/^\d{1,2}号$/.test(upper)) return '';
   if (isShoeCategoryKey(categoryKey)) {
     const cm = upper.match(/(\d{2}(?:\.\d)?)(?:CM|センチ)?/);
     if (cm) {
@@ -5929,6 +5949,30 @@ function emptySellingPoint_(sentence) {
 
 // A stylistic edit may replace the product's mechanism with secondary
 // features. Keep the original sourced paragraph intact in that case.
+function alteredPhotoDetail_(edited, facts) {
+  // Compare the complete measurement with its subject. The same number
+  // on a different shelf, dimension or part is not the same information.
+  const norm = x=>String(x || '').normalize('NFKC').toLowerCase().replace(/\s/g,'')
+    .replace(/(?:ジッパー|チャック)/g,'ファスナー').replace(/横幅/g,'幅')
+    .replace(/奥行き/g,'奥行').replace(/およそ/g,'約').replace(/後脚/g,'後ろ脚');
+  const attributes = /(?:座面|天板|本体|背もたれ|マチ|上段|下段|中段|袖口|表地|裏地|内側|外側|左側|右側)?(?:の|は|:)?(?:上限|耐荷重|重量|重さ|容量|高さ|幅|奥行|長さ|直径|深さ|厚さ|着丈|袖丈|肩幅|フレックス|ラスト幅|ポケット|バックル|仕切り)(?:は|が|:)?(?:約|最大|最小|それぞれ|各|合計)?\d+(?:\.\d+)?(?:cm|mm|kg|ml|[glmw]|個|か所|つ|本|段階)?(?:ずつ|まで|以下|以上|未満|以内|前後)?/g;
+  const linked = s=>new Set(Array.from(s.matchAll(attributes),m=>m[0].replace(/[のはが:]/g,'')));
+  const source=norm(facts), revision=norm(edited);
+  const original=linked(source), proposed=linked(revision);
+  if ([...original].some(v=>!proposed.has(v)) || [...proposed].some(v=>!original.has(v))) return true;
+  // For locatable details, keep the side as well as the component. Avoid
+  // transferring a statement from the inside to the outside of a bag.
+  const placements = s=>s.split(/[、。\n,]/).flatMap(clause=>{
+    const places=clause.match(/内側|外側|左側|右側|左胸|右胸|上段|下段|背面|正面|前脚|後ろ脚|座面|背もたれ/g)||[];
+    const details=clause.match(/ポケット|刺繍|ロゴ|ファスナー|スリット|プリント|飾り|カーブ|ワッペン|ボタン/g)||[];
+    return places.length===1 && details.length ? details.map(d=>[places[0],d]) : [];
+  });
+  const pairs=placements(source), proposedPairs=placements(revision);
+  if (pairs.some(([p,f])=>!revision.includes(p) || !revision.includes(f) ||
+      (!proposedPairs.some(([q,g])=>q===p && g===f) && proposedPairs.some(([q,g])=>q!==p && g===f)))) return true;
+  return false;
+}
+
 function losesMainFeature_(edited, research) {
   const source = research.features.map(f=>f.text).join('。');
   // Do not silently lose the measurable difference between two variants.
@@ -5956,7 +6000,7 @@ function reviewedOtherIntro_(data, research) {
   const facts = [data.visual_intro, ...research.features.map(f=>f.text)].filter(v=>v && v!=='---').join('\n');
   if (!facts.trim() || /禁止|不可|別売|部品取り|非対応|施設専用|使えない|注意|別途|必要|欠品|破損/.test(facts) ||
       hasOperationProblem_(facts) || hasLimitedOperation_(facts)) return '';
-  if (splitAppealSentences_(text).some(emptySellingPoint_) || losesMainFeature_(text,research)) return '';
+  if (splitAppealSentences_(text).some(emptySellingPoint_) || losesMainFeature_(text,research) || alteredPhotoDetail_(text,facts)) return '';
   return text;
 }
 
@@ -6131,21 +6175,66 @@ function labelIntro_(data, text) {
   return lines.slice(0, Math.max(0, 4 - (text.match(/[。！？]/g)||[]).length)).join('\n');
 }
 
+// Only add a second photo detail when both the structured keywords AND
+// a concrete observation identify it. Never infer performance, add-ons or
+// material from shape. Do not copy a free-form observation into the listing.
+function extraPhotoDetail_(data, review, text) {
+  if (!review.checkedPhotos || data.modelEdited || data.voiceConflict || data.voiceCaution ||
+      !Array.isArray(data.photo_notes) || !data.photo_notes.length ||
+      (data.photo_count != null && data.photo_count !== data.photo_notes.length) ||
+      !data.photo_notes.every(n=>typeof n==='string' && n.trim()) ||
+      (text.match(/[。！？]/g)||[]).length>=2 || /別売|部品|交換用|パーツ|用ケース/.test(data.item)) return '';
+  const norm = s=>String(s).normalize('NFKC').replace(/\s/g,'');
+  const keywords = new Set(getAiTitleKeywordList(data).map(norm));
+  const observations = data.photo_notes.flatMap(n=>String(n).split(/[。\n]/).flatMap(line=>/要確認|取説|外箱|説明書|カタログ/.test(line) ? [norm(line)] : line.split('／').map(norm)));
+  if (!keywords.size || observations.some(n=>/別商品|別機種|型番違い|混在|異なる型番|矛盾|不一致/.test(n))) return '';
+  const existing = norm(data.item+' '+text);
+  const deny = /要確認|未確認|不明|推測|推定|らしき|かも|かどうか|ような|ように|見える|似た|別売|記載|印刷|イラスト|カタログ|外箱|パッケージ|取説|説明書|別の|見えず|見えな|写ら|欠|破|壊|外れ|紛失|故障|劣化|なし|無し|せず|ない|ません|不可|異常|不良|[?]/;
+  const candidates = [
+    [/バッグ|リュック|鞄|財布|ポーチ|かばん/, ['内ポケット','ファスナー付き内ポケット','内側ファスナーポケット'], /ポケット/, /内側に(?:は)?ファスナー付き(?:の)?ポケット|ファスナー付き(?:の)?内ポケット/, '内側にはファスナー付きのポケットがあります。'],
+    [/バッグ|リュック|鞄|財布|ポーチ|かばん/, ['ダブルファスナー','両開きファスナー'], /ファスナー|開口|両開き/, /(?:開口部|メイン収納|メインの口|上部)(?:は|に|が|の|:)?(?:両開きの|ダブル)ファスナー/, 'メインの収納はダブルファスナーです。'],
+    [/バッグ|リュック|鞄|かばん/, ['サイドポケット','両サイドポケット'], /ポケット/, /(?:両脇|両サイド|左右の側面)に(?:は)?(?:それぞれ)?ポケット/, '両サイドにもポケットが付いています。'],
+    [/椅子|チェア|スツール/, ['猫脚','猫足','曲線脚'], /脚(?!セット)|猫足|カーブ/, /前脚(?:が|は|に|の)(?:ゆるやかに|緩やかに)?カーブ|カーブした前脚/, '横から見ると、前脚がカーブしています。'],
+    [/チェア|椅子/, ['背もたれ装飾','背もたれの飾り'], /飾り|装飾/, /背もたれに(?:は)?丸い飾り/, '背もたれには丸い飾りが付いています。'],
+    [/ステッパー|エアロバイク|フィットネスバイク|ルームランナー/, ['液晶表示','液晶表示部','液晶パネル'], /表示|メーター|カウンター|液晶/, /液晶表示部|液晶パネル/, '本体に液晶表示部が付いています。'],
+    [/扇風機|サーキュレーター|ヒーター|加湿器|ラジオ|スピーカー/, ['持ち手付き','ハンドル付き'], /持ち手|ハンドル/, /本体の?上部に(?:は)?持ち手/, '本体の上に持ち手が付いています。']
+  ];
+  for (const [genre, words, topic, proof, sentence] of candidates) {
+    if (!genre.test(data.item) || !words.some(word=>keywords.has(word)) || topic.test(existing)) continue;
+    const parts=observations.filter(n=>topic.test(n) || proof.test(n));
+    if (!parts.some(n=>proof.test(n)) || parts.some(n=>deny.test(n)) ||
+        [data.condition, review.operation, review.extras].some(v=>topic.test(v) && deny.test(v))) continue;
+    return sentence;
+  }
+  return '';
+}
+
 function otherOpening_(data, research, review) {
   const blocked=unconfirmedAccessories_(research,review);
   const bodyOnly=/^(?:本体のみ|付属品なし)[。]?$/.test(String(review.extras||'').trim());
+  const unavailable = globalThis.MercariPrepVoice?.missingLabels?.(review.extras) || [];
+  // A separately sold stand can also be referred to by its grips in prose.
+  const noGrips = /ステッパー|足踏み運動器/.test(data.item) && !/台座|グリップ/.test(data.item) &&
+    (blocked.some(handleStand_) || handleNotIncluded_([review.extras,data.condition].join('\n')) ||
+      (data.voiceConflict && research.pictured_accessories.some(handleStand_)));
+  if (bodyOnly || data.voiceConflict) {
+    for (const part of ['リモコン','充電器','ケーブル','アダプタ','説明書','バッテリー','スタンド','ケース']) {
+      if (!accessoryKey_(data.item).endsWith(part)) unavailable.push(part);
+    }
+  }
   const seen=new Set();
   const practical = otherItemProfile_(data).functional && !/照明|ライト|ランプ|時計/.test(data.item || '');
   const caution = usageCaution_(data,review,'');
   const limited = [data.condition, review.operation, review.extras, ...(Array.isArray(data.photo_notes) ? data.photo_notes : [])].join('\n');
   const powerRisk = review.operationCaution || hasOperationProblem_(limited) ||
-    hasLimitedOperation_(review.operation || '') || hasLimitedOperation_(data.condition || '');
+    hasLimitedOperation_(review.operation || '') || hasLimitedOperation_(data.condition || '') ||
+    photoUsageNotes_(data.photo_notes).some(note=>/(?:動作|通電|電源|起動|作動)/.test(note) && hasLimitedOperation_(note));
   // Keep a defect or explicit limitation, even if the same sentence describes
   // normal behaviour. Never apply this filter to the seller's own notes.
   const cleanLine=line=>line.split(/(?<=[。！？])/).map(s=>s.trim()).filter(s=>{
     if (!hasOperationProblem_(s) && !hasLimitedOperation_(s) && !/故障|修理|傷|欠品|破損|注意|必要|ません|できない|不可/.test(s)) {
       if (/(?:動作|作動|稼働)(?:は|も|が)?(?:良好|正常|快調|バッチリ|問題(?:なし|ありません))|(?:完動品|動作品)(?:です|で[、す]|の|[。！]|$)|(?:すぐに?|届いてすぐ)(?:お)?(?:使い|使え|使って|使用|利用|利用いただけ)/.test(s)) return false;
-      if (powerRisk && /(?:できます|できる(?:仕様|ので|のが|点が|ところが)|可能です|可能となって|使えます|使え[るて]|お使い|いただけます|楽しめます|に最適|にぴったり|に便利|おすすめ|活躍|電池持ち|長持ち|長時間|問題なく|安心して)/.test(s)) return false;
+      if (powerRisk && /(?:(?<!見)られます|(?:踏み込め|動かせ|弾け|聴け|切り替わり|動き|調整し|調節し|表示され|点灯し|再生し|選べ|変え|使え|温まり|働き|録画し|録音し|撮影し|作動し|回転し|操作し)ます|できます|できる(?:仕様|ので|のが|点が|ところが)|可能です|可能となって|(?:調整|調節|操作|再生|駆動|変更|切り替え)(?:が|も)?(?:可能|でき)|使え[るて]|お使い|いただけます|楽しめます|に最適|にぴったり|に便利|おすすめ|活躍|電池持ち|長持ち|長時間|問題なく|安心して)/.test(s)) return false;
     }
     if (caution && /方に(?:も)?おすすめです[。！]?$/.test(s) && !/注意|不具合|故障|傷|欠品|破損|修理/.test(s)) return false;
     // Preserve useful design details and warnings. Drop decorative filler only.
@@ -6155,7 +6244,10 @@ function otherOpening_(data, research, review) {
     const key=accessoryKey_(s).replace(/[。！？]+$/,'');
     if (!key || /^(?:動作未確認|付属品なし|動作確認は不要)(?:です)?[。！]?$/.test(s)) return false;
     // Research describes this model, not the contents or tests of this unit.
-    if (blocked.some(name=>key.includes(name)) ||
+    if (unavailable.some(name=>key.includes(name)) && !/欠品|不足|ありません|付属しません|別売|必要|非対応|できません|できない|故障|不具合|破損/.test(s)) return false;
+    const missingDetail=!/[、,]/.test(s) && !/(?:が付属し(?!ません)|付きで|が付き|がセット|同梱し(?!ません)|を使)/.test(s) && /(?:は|が|の)?(?:別売(?:り)?|欠品|付属しません|ありません|不足|破損|不具合|故障)(?:です|しています|があります)?[。！]?$/.test(s);
+    if (!missingDetail && noGrips && /グリップ|ハンドル|手すり/.test(s)) return false;
+    if ((!missingDetail && blocked.some(name=>key.includes(name))) ||
         (bodyOnly && /(?:リモコン|ケーブル|充電器|ケース|取扱説明書|アダプタ[ー]?)(?:付き|付|が付属|を同梱|がセット)/.test(s)) ||
         /(?:通電|動作|作動)(?:を)?確認(?:済|しました)|正常に(?:作動|動作)します|付属品は(?:全て|すべて)揃/.test(s) ||
         /^(?:・\s*)?(?:詳し(?:く|い操作方法)は|洗濯方法は)?(?:メーカーの?)?取扱説明書(?:に記載されています|をご(?:覧|確認)ください)[。！]?$/.test(s)) return false;
@@ -6164,7 +6256,14 @@ function otherOpening_(data, research, review) {
   const greeting='ご覧いただきありがとうございます✨';
   const opening = text=>{
     const extra = !powerRisk && !caution && review.checkedPhotos ? labelIntro_(data,text) : '';
-    const details = [text,extra].filter(Boolean).join('\n');
+    const physical=cleanLine(extraPhotoDetail_(data,review,text+extra));
+    // A catalogue width is a model spec, not a measurement of this pair.
+    if (research.status==='verified' && /スキー(?:用)?ブーツ|スキー靴/.test(data.item) &&
+        Array.isArray(data.photo_notes) && data.photo_notes.some(n=>/サイズ[^。／\n]{0,24}(?:写ってい?な|写っておらず|不明|未確認|判読不可|判読でき|読めな|読み取れな)/.test(n))) {
+      text=text.replace(/(^|\n)(フレックスは\d+、ラスト幅は\d+(?:\.\d+)?mmです。)(?=\n|$)/g,
+        (line,br,spec)=>research.features.some(f=>f.text===spec) ? br+'このモデルの'+spec : line);
+    }
+    const details = [text,extra,physical].filter(Boolean).join('\n');
     return [greeting,productOverview_(data,details,research)].filter(Boolean).join('\n\n');
   };
   // Run the existing buyer/inspection checks on the whole edit. A partial
@@ -6223,6 +6322,16 @@ function hasLimitedOperation_(text) {
     || /(?:通電|電源)[^。、\n]{0,10}(?:だけ|のみ|しか)|(?:動作|通電)(?:確認)?[はが]?(?:不明|未実施|未検証|未テスト|不可|できません|できない|なし|しておらず)/.test(text);
 }
 
+// The operation template is not an inspection. Check all relevant sources
+// for a sealed item, distinguishing an unopened accessory or a negation.
+function isSealedItem_(data) {
+  const sealed = /^(?:(?:こちら|こちらの商品|本体|商品|外箱|箱)(?:自体)?[はがも]?[、,]?)?(?:(?:購入後|購入時から|購入してから|入手後|新品|未使用|シュリンク付き)[、,・の]?)*(?:未開封(?:品|の(?:商品|状態|お品|まま))?(?=です|で[、,]|で保管|となり|になります|のため|につき|保管|[、,！!]|$)|(?:一度も)?(?:開封して|の?封[をは]?切って|開けて)(?:いません|いない|おりません|おらず))/;
+  const compact = s=>String(s||'').normalize('NFKC').replace(/\s+/g,'');
+  return [data.condition,...getAiTitleKeywordList(data),...(Array.isArray(data.photo_notes) ? data.photo_notes : [])]
+    .some(s=>String(s||'').split(/[。\n]/).some(v=>sealed.test(compact(v)))) ||
+    /(?:^|\s)(?:新品)?未開封(?:品)?(?:\s|$)/.test(data.item||'');
+}
+
 function otherOperationText_(data, review) {
   const status = String(review.operation || '').trim();
   if (/^(?:不要|(?:動作確認|確認)(?:が|は)?不要(?:な商品)?)(?:です)?[。.]?$/.test(status)) return '';
@@ -6233,6 +6342,7 @@ function otherOperationText_(data, review) {
   if (status || review.operationCaution || hasOperationProblem_(details) || hasLimitedOperation_(details) ||
       (Array.isArray(data.photo_notes) && data.photo_notes.some(note=>hasOperationProblem_(note) ||
         /(?:ラベル|シール|札|記載|メモ|表記).{0,12}(?:動作未確認|通電のみ)|(?:動作未確認|通電のみ).{0,8}(?:ラベル|シール|札|記載|メモ|表記)/.test(note)))) return '動作未確認です。';
+  if (isSealedItem_(data)) return '';
   return '動作確認済です。';
 }
 
@@ -7056,6 +7166,14 @@ function titleConditionHighlight_(data) {
 
 // Normalize only explicit title facts. Never count pictures, legs or
 // buckles, or assume that everything pictured is sold as a set.
+function handleStand_(part) {
+  return /^ハンドル付(?:き)?(?:専用)?台座$/.test(accessoryKey_(part));
+}
+
+function handleNotIncluded_(facts) {
+  return /本体のみ|付属品なし|(?:ハンドル(?:付(?:き)?(?:専用)?台座)?|(?:専用)?台座)(?:は|が|の)?(?:なし|無し|ない|欠品|欠損|破損|別売|不明|未確認|不足|紛失|付属しな|付属しません|ありません)/.test(facts);
+}
+
 function titleFeatureWords_(value, data) {
   let text = String(value || '');
   const review = data.other_review;
@@ -7072,16 +7190,16 @@ function titleFeatureWords_(value, data) {
     });
   }
   if (/ハンドル付/.test(text)) {
-    const denied = /本体のみ|付属品なし|ハンドル(?:付き台座)?(?:は|が)?(?:なし|無し|ない|欠品|別売|不明|未確認|付属しな|付属しません)/.test(facts);
+    const denied = handleNotIncluded_(facts);
     const withheld = unconfirmedAccessories_(normalizeOtherResearch_(data.research),review,data).some(name=>name.startsWith('ハンドル'));
     const blocked = denied || withheld || data.voiceConflict;
     // A stand for sale on its own keeps its noun. Only shorten a stand
     // recorded as an included accessory of the main product.
-    if (/ハンドル付(?:き)?台座/.test(text) && !/台座/.test(data.item)) {
+    if (/ハンドル付(?:き)?(?:専用)?台座/.test(text) && !/台座/.test(data.item)) {
       const current = review || initialOtherReview_(data.research, data);
       const included = [...photoAccessoryList_(current), ...String(current.extras || '').split('\n')]
-        .some(part => /^ハンドル付き?台座$/.test(accessoryKey_(part)));
-      text = text.replace(/ハンドル付き?台座(?=\s|$)/g, !blocked && included ? 'ハンドル付き' : '');
+        .some(handleStand_);
+      text = text.replace(/ハンドル付(?:き)?(?:専用)?台座(?=\s|$)/g, !blocked && included ? 'ハンドル付き' : '');
     }
     text = text.replace(/ハンドル付(?:き)?(?=\s|$)/g, blocked ? '' : 'ハンドル付き');
   }
@@ -7102,8 +7220,7 @@ function extraTitleEvidence_(data) {
   if (!review.manualAccessories && !review.sellerAccessories && !review.extras?.trim() &&
       !review.choices?.includes('missing') && !/ハンドル/.test(item)) {
     const parts=photoAccessoryList_(review);
-    if (parts.some(p=>/^ハンドル付き?台座$/.test(accessoryKey_(p))) &&
-        !/(?:本体のみ|ハンドル(?:付(?:き)?台座)?(?:は|が)?(?:欠品|なし|別売|不明|破損|欠損))/.test(data.condition||'')) {
+    if (parts.some(handleStand_) && !handleNotIncluded_([data.condition, ...notes].join('\n'))) {
       extra.push('ハンドル付き台座');
     }
   }

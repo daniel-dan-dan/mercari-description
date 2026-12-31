@@ -418,5 +418,13 @@
     return data;
   }
 
-  globalThis.MercariPrepVoice = Object.freeze({ collect, restore, hasNotes, mount, parse, record, apply });
+  // Use the same negation parser for a missing accessory and for an
+  // operating claim that needs it. Do not add anything to saved records.
+  function missingLabels(extras) {
+    return String(extras || '').split(/\n/).map(s=>s.trim().replace(/[。！]$/,''))
+      .filter(s=>missing.test(s)).map(s=>accessoryIdentity_(accessoryLabel(s)).key)
+      .filter(key=>key.length>=2);
+  }
+
+  globalThis.MercariPrepVoice = Object.freeze({ missingLabels, collect, restore, hasNotes, mount, parse, record, apply });
 })();
