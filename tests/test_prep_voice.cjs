@@ -230,7 +230,7 @@ console.log('PASS localized observations, no canned wishes and no invented usage
 // photographed part, not a clean bill of health for the pair or its use.
 {
   const scuff='片方のつま先に擦れ跡があります。';
-  const shape='奥の履き口の形は保たれています。';
+  const shape='奥の履き口はきれいです。';
   const note='手前の靴のつま先に擦れ跡。'+shape+'要確認：サイズ・素材の表示と靴底全体は写っていません。';
   const sample={item:'ブーツ',condition:scuff,photo_count:1,photo_notes:[note],mercari_condition:'やや傷や汚れあり'};
   const extract=(data,notes={})=>form(data,notes).split('【状態】\n')[1].split('\n\n')[0];
@@ -239,7 +239,7 @@ console.log('PASS localized observations, no canned wishes and no invented usage
   assert.equal(extract({...sample,condition:added}),added);
   // Naming a detail of the same part is not a second condition assessment.
   // Both the generated sentence and a later seller correction must survive.
-  const trim='袖口の形は保たれています。';
+  const trim='袖口はきれいです。';
   const sleeve={...sample,item:'ジャケット',condition:'裾にシミがありますが、'+trim,
     photo_notes:['全体、袖口に小さなボタン／裾にシミ。'+trim+'要確認：品番の表記が写っておらず、品番は不明。']};
   assert.equal(extract(sleeve),sleeve.condition);
@@ -252,7 +252,8 @@ console.log('PASS localized observations, no canned wishes and no invented usage
   assert.equal(extract({...sample,condition:clean}),clean);
   assert.equal(sample.condition,scuff);
   assert.deepEqual(sample.photo_notes,[note]);
-  for (const unsafe of ['履き口の形は保たれていません。','履き口の形が保たれているようです。',
+  assert.equal(extract({...sample,condition:scuff+'\n奥の履き口の形は保たれています。',photo_notes:['奥の履き口の形は保たれています。']}),scuff);
+  for (const unsafe of ['奥の履き口の形は保たれています。','履き口の形は保たれていません。','履き口の形が保たれているようです。',
       '要確認：履き口の形は保たれています。','履き口の形は保たれていますか？','つま先は綺麗です。',
       '内側に目立つ破れはありません。','説明書の見本／履き口の形は保たれています。',
       shape+'履き口の縁に傷あり。',shape+'要確認：破れの有無。',shape+'ベルト欠品。']) {

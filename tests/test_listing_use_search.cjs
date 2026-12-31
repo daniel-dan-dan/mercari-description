@@ -168,6 +168,12 @@ assert.match(tripCopy,/くぼみに収まり/);
 assert.ok(tripCopy.indexOf('平らな道')<tripCopy.indexOf(luggage.use_guide.text));
 for (const note of ['上部に持ち手と引き手。','上部に持ち手と引き手。キャスターが回らない。'])
   assert.doesNotMatch(render({...luggage,photo_notes:[note]}).body,/平らな道/);
+const hands={...luggage,use_guide:{...luggage.use_guide,text:'階段や段差では本体の持ち手で運べます。'}};
+const joined=render(hands).body;
+assert.match(joined,/平らな道では引き手を使って転がし、階段や段差では本体の持ち手で運べます。/);
+assert.equal(joined.split(hands.use_guide.text).length,2);
+assert.doesNotMatch(render({...hands,condition:'車輪が回りません。'}).body,/平らな道/);
+assert.doesNotMatch(render({...hands,photo_notes:['引き手のみ。']}).body,/平らな道/);
 const readingChair=base(['other','アームチェア','丸みのある背もたれから、左右の肘掛けがつながっています。',
   '木目','明るい木目のテーブルに合わせると、黒い座面が映えます。']);
 readingChair.photo_notes=['黒い座面、左右に肘掛け。脚はライトブラウンの木目。'];

@@ -62,7 +62,8 @@ assert.match(travel.lead,/段差のあるL字型のスーツケースです。/)
 assert.match(travel.lead,/横にポケット/);
 assert.match(travel.lead,/階段/);
 assert.doesNotMatch(travel.lead,/キャスターで転がして運べます/);
-assert.match(travel.body,/塗装が一部剥がれています。[\s\S]+目印/);
+assert.match(travel.body,/【状態】\n引き手の塗装が一部剥がれています。\n\n/);
+assert.doesNotMatch(travel.body.split('【状態】')[1],/目印|旅行先/);
 assert.doesNotMatch(travel.body,/安心|問題なく|綺麗|動作確認済/);
 for (const intro of ['L字型の本体に沿ってファスナーがあります。','上の部分が一段低くなったL字型です。',
   '本体はL字型で、前側にポケットが付いています。','キャリーケースです。片側が一段低くなっています。']) {
@@ -89,11 +90,51 @@ assert.match(chair.title,/ブラック/);
 assert.equal(chair.title.match(/ブラック|黒/g).length,1);
 assert.match(chair.lead,/ひと続きになった椅子/);
 assert.match(chair.lead,/脚の先/);
-assert.match(chair.body,/肘掛けにスレがありますが、座面には張りが残っています。/);
+assert.match(chair.body,/肘掛けにスレがありますが、座面には張りがあります。/);
 const edited=display('椅子',{...seat,condition:seat.condition.replace('ます。座','ますが、座')},{condition:'座面にたるみがあります。'});
 assert.match(edited.body,/肘掛けにスレ/);
 assert.match(edited.body,/座面にたるみ/);
-assert.doesNotMatch(edited.body,/張りが残って|張りを保って|テーブル/);
+assert.doesNotMatch(edited.body,/張りがあり|張りが残って|張りを保って|テーブル/);
+// Automatic condition text should answer what matters. Only complete
+// shape-only clauses can go; preserve every caution and the seller's edits.
+{
+  const sample=(condition,notes=[],seller={},item='サンプル品',audience='other')=>
+    display(item,{condition,photo_notes:notes,photo_count:notes.length},seller,audience)
+      .body.split('【状態】')[1].trim().split('\n\n')[0];
+  const mark='引き手に約3cmの擦れ傷が2か所あります。';
+  const filler='ケース側面の形は保たれています。';
+  const atSeat='座面には張りがあり、背もたれの形も保たれています。';
+  for (const end of [filler,'本体の形は維持されています。','外装は形を保っています。']) {
+    for (const join of ['が、','。','。\n']) {
+      assert.equal(sample(mark.slice(0,-1)+join+end,[end]),mark);
+    }
+  }
+  assert.equal(sample('背もたれの形が保たれており、左側にひびがあります。'), '背もたれの左側にひびがあります。');
+  assert.equal(sample('背もたれの形は保たれていますが、約2cmの傷があります。'),'背もたれに約2cmの傷があります。');
+  assert.equal(sample('側面の形は保たれていますが、引き手に傷があります。'),'引き手に傷があります。');
+  assert.equal(sample('背もたれの形は保たれていますが、補修が必要です。'),'背もたれの形は保たれていますが、補修が必要です。');
+  assert.equal(sample(atSeat,['背もたれの形も保たれています。']), '座面には張りがあります。');
+  assert.equal(sample('2脚とも座面の張りが保たれています。'),'2脚とも座面に張りがあります。');
+  assert.equal(sample('支柱と脚の塗装は、おおむねきれいに残っています。'),'支柱と脚の塗装はおおむねきれいです。');
+  assert.equal(sample(filler,[filler]),'状態は写真をご確認ください。');
+  assert.equal(sample('片方のつま先に傷があります。',['奥の履き口の形が保たれています。']),'片方のつま先に傷があります。');
+  for (const audience of ['men','women']) {
+    assert.equal(sample('裾にシミがありますが、袖口の形は保たれています。',['袖口の形は保たれています。'],{},'コート',audience),'裾にシミがあります。');
+  }
+  for (const line of ['ケース側面の形は保たれていません。','背もたれが曲がっています。','襟元の形が崩れています。',
+                      '座面の張りが一部失われています。','背もたれの形はかろうじて保たれています。',
+                      '塗装がほとんど残っていません。','左側に約2cmのへこみがあります。','右の靴はかかとに補修跡があります。']) {
+    assert.equal(sample(line),line);
+  }
+  assert.equal(sample(atSeat,[],{condition:'座面にたるみがあります。'}),'座面にたるみがあります。');
+  assert.equal(sample('肘掛けに傷が見られますが、座面には張りがあります。',[],{condition:'座面に破れあり'}),
+               '肘掛けに傷が見られます。座面に破れがあります。');
+  assert.equal(sample('支柱と脚の塗装は、おおむねきれいに残っています。',[],{condition:'支柱に深い傷があります。'}),
+               '支柱に深い傷があります。');
+  assert.ok(sample(mark,[],{condition:filler}).includes(filler));
+  const grain=display('チェア',{...seat,condition:'肘掛けにスレがあります。'});
+  assert.doesNotMatch(grain.body.split('【状態】')[1],/木のテーブル|木目|よく合います/);
+}
 for (const note of ['座面は白。','本体は黒か紺か不明。','黒い脚と白い本体。','背景に黒い布。','別商品が混在。']) {
   assert.doesNotMatch(display('チェア',{...seat,photo_notes:[note]}).title,/ブラック|黒/,note);
 }

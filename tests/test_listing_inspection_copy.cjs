@@ -248,7 +248,7 @@ console.log('PASS negated operation, body-only, accessory conflicts, title and m
 // only the untouched generated block, including after a restored result.
 {
   const mark='裾に汚れがあります。';
-  const detail='襟元の形は保たれています。';
+  const detail='襟元はきれいです。';
   for (const condition of [mark,mark+'\n'+detail]) {
     const photoData={...garment,condition,photo_notes:['裾に汚れあり。',detail],mercari_condition:'やや傷や汚れあり'};
     generate(photoData,'women');

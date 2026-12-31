@@ -3272,7 +3272,7 @@ function buildAppealWritingRules_(productGender = getSelectedProductGender()) {
 - 選ぶのに必要な数値は短い一文で添え、単位・対象サイズ・適用条件を残す。数値をもとに適性や快適さを決めつけない。
 - 紹介の一文目から、同じ種類の中でこの品を見分ける形、開き方、仕立てなどを一つ具体的に。次にそれが役立つ場面や組み合わせを自然につなぐ。「座れる」「車輪で転がせる」「服として着られる」だけなら書き直す。一般的な使い方より、この品を選ぶ理由が残るように。
 - 本体の主な色をcolorの先頭に。複数色なら本体と各部の色をphoto_Nで区別。光や背景で判断が難しい色を推測しない。特徴を表す検索語を、同じ部位の観察にも残す。最も伝えたい特徴をtitle_keywordsの先頭へ。ブランド名・雰囲気だけの言葉を強調しない。
-- 外観の傷みを伝えたら、目に見える良い状態も探す。別の部分の形や張り、柄の残り方など、はっきり写っている場合に限り、部位を主語にした短い一文をphoto_Nとconditionの末尾に。傷の説明を消さず、使用に問題がないとは推測しない。「張地は張りを保つ」のように音が重なる箇所を「座面には張りがあります」など普段の話し言葉に整える。
+- 状態は買い手に直接答えるように。目立つ傷や汚れは場所と程度を具体的に。良い点は実際に分かることだけにし、無関係な部位の形や使い道を足して締めない。外観から使用に問題がないとは推測しない。
 - 品名や色の羅列、決まり文句の挨拶は省く。自然な段落は段落のまま、関連する話を細切れにしない。合わせる物や選ぶ理由を伝えたら、改めておすすめしない。
 - 書き終えたら紹介文全体を読み直し、同じ意味の二文は具体的な方だけにする。語尾を変えるために不自然な体言止めを入れない。推敲の過程は書かない。
 - 読み上げて「〜を備えた仕様となっております」「〜を演出します」など硬い表現を短い動詞に。「特徴です」「魅力です」「おすすめです」を決まり文句にせず、最後まで読んで新しい情報のない一文は省く。
@@ -6705,7 +6705,11 @@ function photographedScene_(data,parts,use,design) {
       const extra=rest.length===1 && rest[0]==='外周をファスナーで開閉します。' ?
         ['引き手は本体のくぼみに収まり、ケースは外周のファスナーで開閉します。'] :
         ['引き手は本体のくぼみに収まります。',...rest];
-      return ['旅行中、平らな道では引き手を使ってケースを転がせます。',use,...extra];
+      // Only join this exact contrast. The verified sentence is still
+      // present verbatim, and the two handles retain their distinct uses.
+      const carryTogether = /^(?:階段(?:や段差)?|段差)では本体の持ち手で運べます。$/.test(use);
+      return carryTogether ? ['平らな道では引き手を使って転がし、'+use,...extra]
+                           : ['平らな道では引き手を使ってケースを転がせます。',use,...extra];
     }
   }
   return null;
@@ -6958,9 +6962,58 @@ function otherConditionFacts_(condition, operation) {
   }).join('').trim() || '状態は写真をご確認ください。';
 }
 
+// The Mac now writes this way. Also cover older AI responses before any
+// inspection memo is merged. Never pass the seller's editable text here.
+function plainGeneratedCondition_(value) {
+  // Only whole, affirmative shape clauses. A dent, qualifier, question,
+  // negation, measurement or repair is not a reassurance to discard.
+  const ordinaryShape = /^((?:(?:(?:写真|画像)の?)?(?:[左右]足?|奥|手前|片方)側?の(?:靴|ブーツ|椅子|チェア|スニーカー)?[のは]?)?(?:(?:[2２二両]脚|両方|どちら)とも)?(?:(?:キャリーケース|スーツケース|ケース|バッグ|かばん|本体|靴|帽子|ジャケット)の?)?(?:本体|側面|背面|底面|角|外装|背もたれ|肘掛け|座面|クッション|フレーム|持ち手|履き口|かかと|つま先|アッパー|袖口|襟元|襟|裾|全体|シルエット)?)(?:の|[はも])?(?:形状?|フォルム|シルエット)(?:[はがも](?:きれいに|綺麗に|しっかりと?)?(?:保たれ|維持され)|を(?:保っ|維持し))て(?:います|おります)$/;
+  const tension = /^((?:(?:[2２二両]脚|両方|どちら)とも|(?:[左右]|手前|奥)側?の(?:椅子|チェア)の)?(?:座面(?:上部)?|背もたれ|クッション))(?:(?:の(?:張地|張り地|生地))?(?:には?|は|が|も)|の)張り(?:[がはも]保たれて|を保って|が残って)(?:います|おります)$/;
+  const paint = /^((?:(?:本体|支柱|脚|フレーム|外装)(?:[とや]脚)?の)?塗装[はも])[、,]?(おおむね|概ね)?(綺麗|きれい)に(?:残って|保たれて)います$/;
+  const plain = chunk => {
+    const sentence = chunk.trim();
+    if (!sentence) return chunk;
+    const stop = sentence.endsWith('。') ? '。' : '';
+    let text = sentence.replace(/。$/, '');
+    for (let pass=0; pass<2; pass++) {
+      if (ordinaryShape.test(text)) return '';
+      const i = Math.max(text.lastIndexOf('、'),text.lastIndexOf(','));
+      if (i<0 || !ordinaryShape.test(text.slice(i+1).trim())) break;
+      const left = text.slice(0,i);
+      if (/(?:ます|です|ません)が$/.test(left)) text = left.slice(0,-1);
+      else if (/[がはも]あり$/.test(left)) text = left + 'ます';
+      else if (/[がはも]なく$/.test(left)) text = left.slice(0,-2)+'ありません';
+      else if (/ており$/.test(left)) text = left.slice(0,-3)+'ています';
+      else break;
+    }
+    const first = text.split(/[、,]/,1)[0];
+    if (first.length+1<text.length && !/^(?:[左右]|写真|画像|奥|手前|片方|[2２二両]|どちら)/.test(first)) {
+      const head = first.replace(/(?:ており|ていますが|ておりますが)$/, 'ています');
+      const match = head !== first && head.match(ordinaryShape);
+      if (match) {
+        // The subject can be the only location of a subsequent mark.
+        // When a repair or qualification is ambiguous keep the whole sentence.
+        const topic = match[1].replace(/の$/,'');
+        const detail = text.slice(first.length+1).trimStart();
+        if (!topic || /^(?:脚|引き手|持ち手|キャスター|座面|背もたれ|肘掛け|ファスナー|袖口|襟元|内側|外側)(?:に|は|が|の)/.test(detail)) text = detail;
+        else if (/^(?:[左右](?:端|側|上|下)?|中央|角|端|縁|上部|下部|周辺)に/.test(detail)) text = topic+'の'+detail;
+        else if (/^(?:約?[0-9０-９.．]+(?:[mMcCｍＭｃＣ]{2}|㎝|㎜|ミリ|センチ|か所|箇所)の)?(?:目立つ|目立った|大きな|小さな|深い)?(?:傷み?|汚れ|シミ|ひび|亀裂|へこみ|破れ|擦れ傷|割れ|ぐらつき)(?:があります|が見られます|はありません)$/.test(detail)) text = topic+'に'+detail;
+      }
+    }
+    // Isolate only the stock wording; keep a preceding fault verbatim.
+    const [,prefix,last] = text.match(/^(.+(?:ますが|ですが|ませんが)[、,]\s*)(.+)$/) || [null,'',text];
+    const taut = last.match(tension);
+    text = prefix + (taut ? taut[1]+(taut[1].includes('とも')?'に':'には')+'張りがあります'
+                          : last.replace(paint,'$1$2$3です'));
+    return chunk.replace(sentence,() => text+stop);
+  };
+  return String(value || '').split(/(?<=[。！？!?])|(?=\n)/).map(plain).join('').trim() || '状態は写真をご確認ください。';
+}
+
 // Keep the description grounded when an earlier result omitted a useful
 // observation, or a later inspection contradicts an automatic ending.
 function observedConditionEnding_(data, text) {
+  if (!data.sellerCondition) text = plainGeneratedCondition_(text);
   const notes = data.photo_notes;
   if (!Array.isArray(notes) || !notes.length || (data.photo_count != null && data.photo_count !== notes.length) ||
       notes.some(note => typeof note !== 'string' || !note.trim())) return text;
@@ -6979,7 +7032,7 @@ function observedConditionEnding_(data, text) {
     !['目立った傷や汚れなし','やや傷や汚れあり'].includes(data.mercari_condition);
   // Only a complete statement about a visible part can be quoted. An
   // inventory number, a guessed feature or absence of a defect is not one.
-  const good = /^(?:(手前|奥)側?の(?:(?:靴|ブーツ|スニーカー)の)?)?((?:側面の|正面の|背面の|胸元の)?(履き口|かかと|アッパー|袖口|襟元|裏地|持ち手|内側|刺繍|プリント|印字|ロゴ|背もたれ|座面|天板|グリップ|ペダル|操作パネル|ベルト|ファスナー周り)(?:の(?:形|張り)[はが]保たれています|(?:の(?:形|張り|柄))?[はが](?:(?:きれい|綺麗|鮮明)に(?:保たれて|残って)います|(?:きれい|綺麗)(?:な状態)?です)))$/;
+  const good = /^(?:(手前|奥)側?の(?:(?:靴|ブーツ|スニーカー)の)?)?((?:側面の|正面の|背面の|胸元の)?(履き口|かかと|アッパー|袖口|襟元|裏地|持ち手|内側|刺繍|プリント|印字|ロゴ|背もたれ|座面|天板|グリップ|ペダル|操作パネル|ベルト|ファスナー周り)(?:(?:の柄)?[はが](?:(?:きれい|綺麗|鮮明)に(?:保たれて|残って)います|(?:きれい|綺麗)(?:な状態)?です)))$/;
   // A second mention can be a neutral description of a nearby component.
   // Treat any other observation as a potential conflict, even on another
   // photo. Never ignore a correction, an ambiguous note or a missing part.
@@ -7011,20 +7064,8 @@ function observedConditionEnding_(data, text) {
     if ([data.visual_intro,data.reviewed_intro,data.appeal].some(s => String(s || '').includes(fact))) continue;
     return text + '\n' + detail;
   }
-  // With just a cosmetic mark and no second inspection fact, close on
-  // a demonstrated design benefit, in a separate paragraph. Do not call
-  // the rest clean or the item functional based on a photograph.
-  if (!caution && !data.voiceCaution && !data.sellerCondition && mark.test(text) &&
-      !/のみ|点検|強い|ひどい|深い|広範囲|大きな|目立つ|支障|注意|限り|多く|全体に/.test(text) &&
-      !/欠品|故障|不良|使用不可|破損|ひび|亀裂|割れ|がたつ|ぐらつ|未検品|確認が必要|破れ|ほつれ|紛失/.test(status)) {
-    const design=photographedDesign_(data);
-    const used=[data.visual_intro,data.reviewed_intro,data.appeal].join('\n');
-    if (design.shape && !/目印|見分け|見つけ|探すとき|探しやす|目を引/.test(used)) {
-      return text+'\n\n旅行先で荷物を探すときも、特徴的なL字型が目印になります。';
-    }
-    if (design.grain && !/テーブル|インテリア|家具|お部屋/.test(used))
-      return text+'\n\n脚に木目があるので、木のテーブルにもよく合います。';
-  }
+  // Keep design and use in the introduction. A flaw does not need
+  // a sales pitch or a claim about the shape of a different part.
   return text;
 }
 
