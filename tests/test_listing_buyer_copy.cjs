@@ -110,3 +110,34 @@ assert.match(knit.body,/袖口と裾/);
 assert.match(knit.body,/デニム/);
 assert.doesNotMatch(knit.body,/組み合わせる着こなし|プチプチ|動作確認/);
 console.log('PASS product highlights, grounded introductions, practical detail, condition and colour',cases);
+
+// Noun variants must share the same evidence gate. A computer stand or a
+// separated bag part must not inherit properties of the supported equipment.
+for (const name of ['Cスタンド','撮影用Ｃスタンド','撮影用 Cスタンド','C-stand','センチュリースタンド']) {
+  const example=display(name,{...gear,title_keywords:['高さ調節式','段違いの3本脚','三本脚']});
+  assert.match(example.title,/^✨高さ調節✨/);
+  assert.equal(example.title.match(/3本脚/g).length,1);
+  assert.ok(ctx.otherItemProfile_({item:name}).measured);
+}
+for (const item of ['PCスタンド','Ｃスタンド収納袋','撮影用Cスタンド専用ケース']) {
+  const result=display(item,gear);
+  assert.doesNotMatch(result.title,/高さ調節|3本脚/);
+}
+for (const style of ['L字型ボディ','Ｌ字形の本体','L字型のシルエット']) {
+  const example=display('キャリーバッグ',{...luggage,title_keywords:[style,'L字型'],
+    visual_intro:'上部がくぼんだブルーのL字型で、ベルトは白です。底面に車輪があります。'});
+  assert.equal(example.title.match(/[LＬ]字/g).length,1);
+  assert.match(example.lead,/L字型のキャリーバッグです。/);
+  assert.match(example.lead,/本体はブルーで、ベルトは白です。/);
+  assert.match(example.lead,/底面に車輪/);
+}
+const curved=display('アームチェア',{color:'ブラック（黒）・ブラウン（茶）',
+  title_keywords:['木目の脚'],photo_notes:['黒い座面。脚2本はブラウンの木目。背もたれと肘掛け。'],
+  visual_intro:'丸い背もたれが両側の肘掛けへつながり、腕を預けられます。木目の脚が付いています。',
+  reviewed_intro:'丸い背もたれが、両側の肘掛けへつながっています。木目の脚です。'});
+assert.match(curved.title,/^✨木目の脚✨ アームチェア ブラック/);
+assert.doesNotMatch(curved.body,/無垢|天然木|本革/);
+for (const note of ['脚は金属。座面が木目。','背景の椅子に木目の脚。','木目の脚かは不明。','脚は銀色で、木目は天板。']) {
+  assert.doesNotMatch(display('チェア',{title_keywords:['木目の脚'],photo_notes:[note]}).title,/木目/,note);
+}
+console.log('PASS alternative names, finishes and duplicate features',cases);
