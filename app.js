@@ -6666,6 +6666,39 @@ function withSourcedUse_(data,details,review,audience) {
   return [...lines,use].join('\n');
 }
 
+// Put the one checked example immediately after the introduction. Do
+// this after the name/shape have been composed. A use sentence must stay
+// byte-for-byte identical to the linked source and cannot replace a caveat.
+function prioritizeBuyerScene_(data,overview,review) {
+  const use=sourcedUse_(data,review,'other');
+  if (!use || !overview.includes(use) || !checkedListingNotes_(data).length ||
+      /^(?:その|この|また|さらに|それ|一方|こうした)/.test(use) ||
+      /制限|破損|不具合|固定でき|場合に限り|条件|説明書|別売|注意|禁止|未確認|要確認|のみ|必要|不可|欠け|ません|ない[たの場。]/.test(overview)) return overview;
+  const design=photographedDesign_(data);
+  const stand=studioStandPattern_.test(String(data.item).normalize('NFKC')) &&
+    /(?:商品|人物|料理|小物)(?:の?撮影|を撮|写真)|物撮り|ポートレート|フード撮影/.test(use);
+  const travel=design.bag && /駅|空港|旅行|旅先|構内|ホテル|平らな|平坦|段差|階段/.test(use) &&
+    /持ち手|取っ?手|引き手|転が|キャスター|車輪|ハンドル/.test(use);
+  const room=design.chair && /テーブル|食卓|ダイニング|インテリア|リビング|家具|北欧|ナチュラル|モダン|デスク|フローリング|モノトーン/.test(use);
+  if (!stand && !travel && !room) return overview;
+  const parts=overview.split(/(?<=[。！？])\s*/).filter(Boolean);
+  const at=parts.indexOf(use);
+  if (at<1 || parts.lastIndexOf(use)!==at || !parts[0].endsWith('です。') ||
+      parts.some(s=>/^(?:また|この|その|それ|一方|だから|さらに|ただし|こちら|同じ|どちら|両方|なお|これで)/.test(s))) return overview;
+  const others=parts.slice(1).filter(s=>s!==use);
+  const keep=others.filter(line=>{
+    // Remove only a full duplicate action. Measurements, colours, counts,
+    // placement, conditions and any additional feature stay in the listing.
+    if (stand && /高さ/.test(use) && /(?:ノブ|つまみ)/.test(use) &&
+        /^(?:支柱の)?(?:固定ノブ|つまみ|ノブ)(?:で|を回して、?)(?:支柱|ライト|照明)の高さを調[整節](?:し|でき)ます。$/.test(line)) return false;
+    if (travel && /キャスター|車輪|転が/.test(use) && /持ち手|取っ?手/.test(use) &&
+        /^(?:(?:本体|荷物)を)?(?:キャスター|車輪)で転がして(?:移動でき|運べ)ます。$/.test(line)) return false;
+    return true;
+  });
+  return [parts[0],[use,...keep].join('\n')].join('\n\n');
+}
+
+
 // A compact, separate source link; never paste a URL into the Mercari description.
 function updateUseSource_() {
   const link=el('use-source');
@@ -6741,7 +6774,8 @@ function otherOpening_(data, research, review) {
         (line,br,spec)=>research.features.some(f=>f.text===spec) ? br+'このモデルの'+spec : line);
     }
     const details = withSourcedUse_(data,[text,extra,physical].filter(Boolean).join('\n'),review,'other');
-    return [greeting,productOverview_(data,details,research)].filter(Boolean).join('\n\n');
+    const overview=productOverview_(data,details,research);
+    return [greeting,prioritizeBuyerScene_(data,overview,review)].filter(Boolean).join('\n\n');
   };
   // Run the existing buyer/inspection checks on the whole edit. A partial
   // edit can lose a qualifier, so fall back as a unit, without touching seen.

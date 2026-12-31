@@ -109,4 +109,40 @@ const top=base(['men','前開きニット','無地の編み地に、首元に高
 top.photo_notes=['金色のフルジップ。スタンドカラー。襟・袖口・裾はリブ。'];
 assert.match(c.withSourcedUse_(top,top.appeal,{},'men'),/立ち襟と袖口、裾はリブ/);
 assert.match(c.withSourcedUse_(top,top.appeal.replace('袖口と裾','袖口の裏と裾'),{},'men'),/袖口の裏/);
+// A use stays independent from the maker, model, quantity and condition.
+// The linked sentence is not paraphrased and a warning cannot be moved.
+for (const values of [
+  ['撮影用照明スタンド','支柱に固定ノブが2つあります。','固定ノブ',
+    '商品撮影では、固定ノブで照明の高さを被写体に合わせられます。'],
+  ['アームチェア','座面は黒で、脚が外側へ開いています。','座面',
+    '明るい色のテーブルに合わせると、黒い座面が映えます。'],
+  ['キャリーケース','側面に持ち手があり、下部にはキャスターがあります。','キャスター',
+    '駅ではキャスターで転がし、階段では持ち手に持ち替えて運べます。']
+]) {
+  const entry=base(['other',...values]);
+  const [name,visible,part,tip]=values;
+  const lead=name+'です。';
+  const raw=lead+'\n\n'+visible+'\n'+tip;
+  const ordered=c.prioritizeBuyerScene_(entry,raw,{});
+  assert.equal(ordered,lead+'\n\n'+tip+'\n'+visible);
+  assert.equal(c.prioritizeBuyerScene_(entry,ordered,{}),ordered);
+  const listing=render(entry).body;
+  assert.equal(listing.split(tip).length,2,listing);
+  assert.ok(listing.indexOf(tip)<listing.indexOf('【商品名】'));
+  for (const variation of [{modelEdited:true},{voiceConflict:true},{photo_count:2},{use_guide:null}])
+    assert.equal(c.prioritizeBuyerScene_({...entry,...variation},raw,{}),raw);
+  for (const warning of ['注意が必要です。','そのうち1つは固定できません。','ただし、色が違います。'])
+    assert.equal(c.prioritizeBuyerScene_(entry,raw+warning,{}),raw+warning);
+  assert.equal(c.prioritizeBuyerScene_(entry,raw.replace(tip,'手書きの内容です。'),{}),raw.replace(tip,'手書きの内容です。'));
+}
+const moveTrip=base(['other','キャリーケース','底にキャスター、上部に持ち手。','持ち手',
+    '駅の構内ではキャスターで転がし、階段では上部の持ち手で運べます。']);
+const movingTip=moveTrip.use_guide.text;
+const leadCase='キャリーケースです。';
+const withDup=leadCase+'\n\nキャスターで転がして運べます。\n'+movingTip;
+assert.equal(c.prioritizeBuyerScene_(moveTrip,withDup,{}),leadCase+'\n\n'+movingTip);
+const withFeature=withDup.replace('キャスターで','底にある4輪のキャスターで');
+assert.match(c.prioritizeBuyerScene_(moveTrip,withFeature,{}),/底にある4輪のキャスターで/);
+
+
 console.log('PASS sourced use, matching product, inspection override, app-only links and unchanged titles');
