@@ -4479,6 +4479,18 @@ body:has(#main-screen:not([hidden])) { background: #fff; }
   border-color: var(--text-line);
 }
 .listing-copy textarea:not(:focus), .listing-copy .btn { border-color: var(--text-line); }
+.listing-copy label[for="result-text"]:has(+ #use-source:not([hidden])) { display: inline-block; }
+.listing-copy #use-source {
+  float: right;
+  color: #355b49;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  line-height: 1.5;
+  padding: 10px 0 5px 10px;
+}
+.listing-copy #result-text { clear: both; }
 #measurement-fields .measurement-section, #mercari-settings {
   background: var(--details-surface);
   border-color: var(--details-line);

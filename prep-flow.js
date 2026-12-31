@@ -412,7 +412,7 @@ globalThis.MercariPrep = (() => {
     // Background retries reuse the existing result, including any seller edits.
     if (refresh) return {backgroundFor:prev.descriptionId};
     return {images,productAudience,systemPrompt:buildDescriptionSystemPrompt('',productAudience),
-      sellerStyle:{category:s.category,notes:''},copyEditor:'seller-v1',background:s.prepBackground!==false,
+      sellerStyle:{category:s.category,notes:''},copyEditor:'seller-v1',useResearch:'visible-v1',background:s.prepBackground!==false,
       ...(productAudience==='other'?{descriptionPlan:'sourced-v2'}:{})};
   }
   // Each tap sends one saved product. Keep the ordering fields for earlier receipts.

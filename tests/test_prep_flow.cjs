@@ -103,6 +103,7 @@ for (const audience of ['men','women','other']) {
   for (const prepBackground of [true,false]) {
     const input=p.prepInput({...state,category:audience==='other'?'other':'tops',prepBackground},photos,audience,false);
     assert.equal(input.copyEditor,'seller-v1');
+    assert.equal(input.useResearch,'visible-v1');
     assert.equal(input.background,prepBackground);
     assert.equal(input.descriptionPlan,audience==='other'?'sourced-v2':undefined);
     assert.equal(input.images.length,2);
