@@ -6250,7 +6250,7 @@ function unbrandedIntro_(data, kind, details, design) {
     [replacement,rest].filter(Boolean).join('\n'));
   if (design.shape && !/L字|Ｌ字/i.test(kind)) {
     if (/^(?:本体は|全体は|形は)?[LＬ]字(?:型|形)(?:になっています|です)$/i.test(first)) return join('L字型の','');
-    const profile=first.match(/^((?:上部|片側|上の部分|中央|上側)[^。、]{1,22}(?:た|の|ある|な|る))[LＬ]字(?:型|形)です$/i);
+    const profile=first.match(/^((?:上部|片側|上の部分|中央|上側)[^。、]{1,22}(?:た|だ|の|ある|な|る))[LＬ]字(?:型|形)です$/i);
     if (profile) return join(profile[1]+'L字型の','');
     if (/^[LＬ]字(?:型|形)の(?:本体|外周|側面|くぼみ|形)(?:に|を|には|は|が|と|から)/i.test(first))
       return join('L字型の',first.replace(/^[LＬ]字(?:型|形)の/i,'')+'。');
@@ -6269,6 +6269,15 @@ function unbrandedIntro_(data, kind, details, design) {
       return kind+'の'+details;
   }
   if (design.arms) {
+    const joined=first.match(/^((?:丸い|丸みのある|高い|幅広の)?背もたれから(?:両側の|左右の)?肘掛けまで)、?(なだらかに|ゆるやかに|緩やかに)?つながっています$/);
+    const seat=kind.match(/^(?:肘掛け付きの?|ひじ掛け付きの?|アーム)?(チェア|椅子|いす|イス)$/);
+    if (joined && seat) {
+      const shade=mainListingColor_(data);
+      const colour=shade && !hasListingColor_(rest,shade) &&
+        checkedListingNotes_(data).some(n=>/(?:張地|本体|座面)(?:は|が|:)/.test(n) && shade.some(c=>n.includes(c))) ?
+        (/^(?:ブラック|ホワイト)$/.test(shade[0])?shade[1]:shade[0])+'の':'';
+      return pair(joined[1]+(joined[2]||'')+'つながった'+colour+seat[1]+'です。',rest);
+    }
     const curve=first.match(/^((?:丸みのある|丸い|高い|低い|幅広の)?背もたれから(?:左右の|両側の)?肘掛けまで)(?:が)?(?:一続き|ひと続き)(?:になっていて|で)、(.+)$/);
     if (curve) return join(curve[1]+'がひと続きになった',curve[2].replace(/^両肘を自然に預けられます$/,'読書のときなど、両肘を預けて座れます')+'。');
     const linked=first.match(/^((?:丸みのある|丸い|幅広の)?背もたれから(?:左右の|両側の)?肘掛けまで)(?:が)?(?:一続き|ひと続き)(?:になっています|です)$/);
@@ -6308,6 +6317,8 @@ function productOverview_(data, details, research = null) {
   let model = verified ? label(research.verified_name || research.model) : '';
   const brands = [brand,label(data.brand_en)].filter(Boolean).join(' ');
   let kind = newNameWords_(noun,brands).replace(/\s+サイズ\s*(?:\d+(?:\.\d+)?(?:cm)?|[XSML]{1,4}|フリー|FREE)$/i,'').trim();
+  if (!model && !brand && /^L字型 (?:スーツケース|キャリーバッグ|キャリーケース)$/.test(kind) &&
+      photographedDesign_(data).shape) kind=kind.replace(/^L字型 /,'');
   if (model && nameKey_(kind)===nameKey_(model)) model='';
   if (model) {
     const key=nameKey_(kind), token=nameKey_(model), start=key.indexOf(token);
@@ -6365,6 +6376,9 @@ function productOverview_(data, details, research = null) {
   if (studioStandPattern_.test(kind.normalize('NFKC')) && supportTraits_(data).includes('高さ調節')) {
     // A stepped base is deliberate construction, not a bent or unstable leg.
     // Rephrase only a complete matching observation, never a fault or inspection.
+    const croppedFoot=checkedListingNotes_(data).some(n=>/(?:脚|足)(?:の)?先.{0,8}(?:画面外|写っていない|見えない|切れ)/.test(n));
+    details=details.replace(/(^|[。\n])足元は外側で下に曲がる[3３三]本脚で、中央の支柱から[3３三]方向に広がります。/g,
+      (_,before)=>before+(croppedFoot?'中央の支柱から3本の脚が放射状に広がります。':'中央の支柱から広がる3本の脚は、先端が下向きにカーブしています。'));
     const stepped=checkedListingNotes_(data).some(line=>/段違い(?:の)?[3三]本脚|[3三]本の脚.{0,9}段違い/.test(line));
     if (stepped) {
       const span=checkedListingNotes_(data).some(line=>/左右に広がる脚先/.test(line))?'左右':'外側';
@@ -6593,6 +6607,34 @@ function withSourcedUse_(data,details,review,audience) {
   const norm=s=>s.normalize('NFKC').replace(/[、。 　]/g,'');
   const lines=details.split(/(?<=[。！？])\s*|\n/).filter(Boolean);
   if (lines.some(s=>norm(s)===norm(use))) return details;
+  // Merge only a whole, unqualified duplicate. Never rewrite the sourced
+  // sentence: the link and later manual edits are keyed to its exact text.
+  const design=photographedDesign_(data);
+  const visual=checkedListingNotes_(data);
+  for (let i=0;i<lines.length;i++) {
+    const line=lines[i];
+    if (design.bag && design.grip && /階段|段差/.test(use) && /上部の持ち手/.test(use)) {
+      const grip=line.match(/^(?:持ち上げるための|持ち上げ用の)?上部の持ち手とは別に、?引き手が((?:本体|側面)のくぼみ)に収まっています。$/);
+      if (grip && visual.some(n=>n.includes(grip[1]) && n.includes('引き手')))
+        lines[i]='引き手は'+grip[1]+'に収まります。';
+    }
+    if (design.bag && design.belt) {
+      const palette=line.match(/^本体は([ァ-ヶー一-龥]{1,12})で、([ァ-ヶー一-龥ぁ-ん・]{2,26})は([ァ-ヶー一-龥]{1,12})、(くぼみ周辺|上部|側面)のベルトには長さ調[節整]金具があります。$/);
+      if (palette && colorToken_(palette[1]) && colorToken_(palette[3]) &&
+          colorToken_(palette[1])===mainListingColor_(data) &&
+          /^(?:(?:持ち手|ファスナー周り|ベルト|引き手)・){1,3}(?:持ち手|ファスナー周り|ベルト|引き手)$/.test(palette[2]))
+        lines[i]='本体は'+palette[1]+'、'+palette[2].replace('・','や').replaceAll('・','、')+'は'+palette[3]+'です。\n'+palette[4]+'のベルトには長さ調節用の金具が付いています。';
+    }
+    if (audience!=='other' && design.collar && design.zipper && /(?:ジップ|ファスナー)を開け/.test(use)) {
+      const rib=line.match(/^([白黒赤青]い)?無地の編み地に、首元に高さのあるリブ編みの(襟|衿)と、前(?:中心|面)の(銀色|金色)のファスナーが目を引きます。$/);
+      if (rib && use.includes(rib[3]) && /^(?:袖口と裾|裾と袖口)もリブで切り替えられています。$/.test(lines[i+1]||'') &&
+          (!rib[1] || mainListingColor_(data)?.includes(rib[1][0])) &&
+          visual.some(n=>n.includes('袖口') && n.includes('裾') && n.includes('リブ'))) {
+        lines[i]='シンプルな無地で、立ち'+rib[2]+'と袖口、裾はリブ編みになっています。';
+        lines.splice(i+1,1);
+      }
+    }
+  }
   const style=/(?:羽織|重ね|前を開け|ファスナーを|ジップを|合わせ|着こな)/;
   const found=lines.findIndex(s=>{
     if (/[0-9０-９]|不明|不可|注意|未確認|欠|傷|制限|必要|のみ|ない|ません|破損/.test(s)) return false;
@@ -6602,13 +6644,26 @@ function withSourcedUse_(data,details,review,audience) {
     if (/階段|段差/.test(use) &&
         /^(?:階段では上の持ち手に持ち替えられます|駅の構内ではキャスターで転がし、階段では上の持ち手に持ち替えられます)。$/.test(s)) return true;
     if (!/(?:ライト|照明|支柱).{0,28}高さ/.test(use) || !/(?:ノブ|つまみ)/.test(use)) return false;
-    return /^(?:(?:撮りたいもの|被写体)に合わせて、)?支柱の(?:大きな)?(?:固定ノブ|ノブ|つまみ)(?:で|を回して、?)(?:ライトの|撮影時の)?高さを調[節整](?:でき|し)ます。$/.test(s);
+    return /^(?:(?:撮りたいもの|被写体)に合わせて、)?支柱の(?:大きな)?(?:固定ノブ|ノブ|つまみ)(?:で|を回して)、?(?:ライトの|照明の|撮影時の|撮影機材を取り付ける)?高さを調[節整](?:でき|し)ます。$/.test(s);
   });
   if (found>=0) {
+    const prior=lines[found];
     lines[found]=use;
+    // Preserve the number and place of photographed controls when replacing
+    // a generic explanation of the adjustment. Never borrow a catalogue count.
+    if (/固定ノブ/.test(use) && /支柱の大きな固定ノブ/.test(prior) &&
+        studioStandPattern_.test(String(data.item).normalize('NFKC')) && supportTraits_(data).includes('高さ調節')) {
+      const seen=visual.filter(n=>n.includes('ノブ'));
+      const counts=new Set(seen.flatMap(n=>Array.from(n.matchAll(/(?:固定)?ノブ(?:が|は)?([0-9]+)(?:個|つ)/g),m=>m[1])));
+      const [count]=counts;
+      if (counts.size===1 && /^[2-9]$/.test(count) && seen.some(n=>/支柱の?上部に(?:大きな)?固定ノブ(?:が|は)?[2-9](?:個|つ)/.test(n)) &&
+          !seen.some(n=>/要確認|不明|未確認|見えな|以上|以下|欠|別売|外箱|予備|説明書|イラスト|背景|少なくとも|[?？]|[0-9](?:つ|個)の(?:固定)?ノブ/.test(n)) &&
+          !lines.some(n=>/ノブ.{0,4}[0-9]|[0-9].{0,5}ノブ/.test(n)))
+        lines.splice(found,0,'支柱の上部には大きな固定ノブが'+count+'つあります。');
+    }
     return lines.join('\n');
   }
-  return [details,use].filter(Boolean).join('\n');
+  return [...lines,use].join('\n');
 }
 
 // A compact, separate source link; never paste a URL into the Mercari description.
@@ -7580,7 +7635,12 @@ function mainListingColor_(data) {
     const pair=group.match(/^([ァ-ヶー一-龥ぁ-ん]+)(?:\s*\(([ァ-ヶー一-龥ぁ-ん]+)\)|\s+([ァ-ヶー一-龥ぁ-ん]+))?$/);
     if (!pair) return;
     const color=colorToken_(pair[1]), alias=pair[2]||pair[3];
-    if (!color || (alias && colorToken_(alias)!==color &&
+    // Keep a specific colour over a broader parenthetical description
+    // only when it appears on the actual main body, never a background.
+    const shadeNote=pair[1]==='ミントグリーン' && /^(?:薄緑|淡緑)(?:色)?$/.test(alias||'') &&
+      notes.some(n=>/(?:^|、)(?:本体|本体色|全体)(?:は|が|:)?ミントグリーン(?:$|、|で|の)/.test(n) &&
+        !/参考|背景|外箱|別商品|可能性|不明/.test(n));
+    if (!color || (alias && !shadeNote && colorToken_(alias)!==color &&
         !color.some(x=>alias===x+'色'))) return;
     if (!colors.includes(color)) colors.push(color);
   }
@@ -7825,6 +7885,11 @@ function titleFeatureWords_(value, data) {
   const review = data.other_review;
   const notes = Array.isArray(data.photo_notes) ? data.photo_notes.join('\n').normalize('NFKC') : '';
   const facts = [data.item, data.condition, review?.extras, notes].join('\n');
+  // A photographed outline is a separate selling point, even when the
+  // classifier joined it to the noun. Never split models, brands or parts.
+  if (/^[LＬ]字(?:形|型)の?\s*(?:スーツケース|キャリーケース|キャリーバッグ)$/i.test(text) &&
+      !data.research?.model && !data.research?.verified_name && photographedDesign_(data).shape)
+    text=text.replace(/^[LＬ]字(?:形|型)の?\s*/i,'L字型 ');
   if (/チェア|椅子|いす|イス|スツール/.test(data.item)) {
     const counts = new Set(Array.from(notes.matchAll(/\d+脚(?!分|目|用|式|タイプ|か|\?)/g), m => m[0]));
     const denied = singleProduct_(facts.normalize('NFKC')) || /単品|バラ売り|脚数不明|脚数未確認/.test(facts);

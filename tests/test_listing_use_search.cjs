@@ -68,4 +68,45 @@ assert.equal(link.href,example);
 fields['result-text'].value=fields['result-text'].value.replace(use.text,'ここは自分で書き直した文です。');
 c.updateUseSource_();
 assert.ok(link.hidden && !link.href);
+// Automatically filled copy only. With a photographed shape the label
+// must not appear twice in any of the three independently generated fields.
+for (const noun of ['スーツケース','キャリーケース','キャリーバッグ']) {
+  const luggage=base(['other','Ｌ字形の'+noun,'上部がくぼんだL字型です。輪郭に沿って開きます。','持ち手','階段では、上部の持ち手を使って運べます。']);
+  luggage.photo_notes=['本体はミントグリーン、全体はL字形。上部に持ち手。'];
+  luggage.color='ミントグリーン（薄緑）・グレー';
+  assert.ok(render(luggage).title.startsWith('✨美品✨ L字型 '+noun));
+  luggage.condition='底に擦れがあります。';
+  luggage.mercari_condition='やや傷や汚れあり';
+  luggage.title_keywords=['L字型','ファスナー'];
+  const {body,title}=render(luggage);
+  assert.ok(title.startsWith('✨L字型✨ '+noun+' ミントグリーン'),title);
+  for (const fragment of [title,body.split('【商品名】')[0],body.split('【商品名】')[1].split('【')[0]])
+    assert.equal((fragment.match(/[LＬ]字/g)||[]).length,1,fragment);
+  assert.ok(body.includes(luggage.use_guide.text));
+  assert.ok(body.includes('上部がくぼんだL字型の'+noun+'です。'),body);
+  assert.equal(c.mainListingColor_({...luggage,photo_notes:['背景はミントグリーン。本体の色は不明。']}),undefined);
+  assert.equal(c.mainListingColor_({...luggage,photo_notes:['本体は黒。']}),undefined);
+  assert.equal(c.titleFeatureWords_('L字型'+noun,{...luggage,research:{model:'XY-12'}}),'L字型'+noun);
+  assert.equal(c.titleFeatureWords_('L字型'+noun,{...luggage,photo_notes:['金具がL字型。']}),'L字型'+noun);
+}
+const fixture=base(['other','ライトスタンド','支柱の大きな固定ノブで、照明の高さを調節します。','固定ノブ','撮影時は、固定ノブでライトの高さを調節できます。']);
+fixture.photo_notes=['支柱の上部に固定ノブが2個。支柱は高さ調節式。'];
+const merged=c.withSourcedUse_(fixture,fixture.visual_intro,{},'other');
+assert.equal(merged.split('高さ').length,2);
+assert.ok(merged.includes('固定ノブが2つ') && merged.includes(fixture.use_guide.text));
+for(const bad of ['固定ノブが3個。','固定ノブは破損。','固定ノブの個数は不明。','説明書に固定ノブ。'])
+  assert.ok(!c.withSourcedUse_({...fixture,photo_notes:[...fixture.photo_notes,bad]},fixture.visual_intro,{},'other').includes('2つ'));
+assert.ok(c.withSourcedUse_(fixture,'支柱の高さは固定ノブで調節しますが、途中で止まります。',{},'other').includes('止まります'));
+const room=base(['other','肘掛け付き椅子','丸い背もたれから肘掛けまで、なだらかにつながっています。','肘掛け','読書のときに肘掛けに腕を預けられます。']);
+assert.match(render(room).body,/背もたれから肘掛けまでなだらかにつながった椅子です。/);
+assert.ok(!render(room).body.includes('肘掛け付き椅子の丸い背もたれから肘掛け'));
+const travel=base(['other','キャリーバッグ','引き手は側面に収納できます。','持ち手','階段では、上部の持ち手を握って運べます。']);
+travel.photo_notes=['上部に持ち手。側面のくぼみに引き手。長さ調節金具付きベルト。'];
+const storage='上部の持ち手とは別に、引き手が側面のくぼみに収まっています。';
+assert.equal(c.withSourcedUse_(travel,storage,{},'other'),'引き手は側面のくぼみに収まります。\n'+travel.use_guide.text);
+assert.match(c.withSourcedUse_(travel,'上部の持ち手には擦れがあります。',{},'other'),/擦れ/);
+const top=base(['men','前開きニット','無地の編み地に、首元に高さのあるリブ編みの襟と、前面の金色のファスナーが目を引きます。袖口と裾もリブで切り替えられています。','金色のフルジップ','金色のフルジップを開けて、シャツをのぞかせても素敵です。']);
+top.photo_notes=['金色のフルジップ。スタンドカラー。襟・袖口・裾はリブ。'];
+assert.match(c.withSourcedUse_(top,top.appeal,{},'men'),/立ち襟と袖口、裾はリブ/);
+assert.match(c.withSourcedUse_(top,top.appeal.replace('袖口と裾','袖口の裏と裾'),{},'men'),/袖口の裏/);
 console.log('PASS sourced use, matching product, inspection override, app-only links and unchanged titles');
