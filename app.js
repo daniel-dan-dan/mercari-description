@@ -289,18 +289,7 @@ function invalidateGeneratedResultAfterInputChange_(changedFieldLabel) {
       return false;
     }
     if (changedFieldLabel === '採寸' && lastAiData.measurements && description?.value) {
-      const current = collectMeasurements();
-      const size = sanitizeAiTagSize_(lastAiData.tag_size);
-      const tag = size === '---' ? '' : size;
-      const previous = apparelSizeBlock_(tag, formatMeasurements(lastAiData.measurements));
-      const updated = apparelSizeBlock_(tag, formatMeasurements(current));
-      const blocks = description.value.split('\n\n');
-      if (blocks.filter(block => block === previous).length === 1) {
-        blocks[blocks.indexOf(previous)] = updated;
-        description.value = blocks.join('\n\n');
-        lastAiData.description = description.value;
-        lastAiData.measurements = current;
-      }
+      syncApparelMeasurements_(lastAiData,description,collectMeasurements());
     }
     lastAiData.generation_input_fingerprint = '';
     showStatus('status', changedFieldLabel + 'を変更しました。手直しした文章を残しています。内容を確認するか、「商品名・説明文を再生成」を押してください。', 'warn');
@@ -533,6 +522,13 @@ function sellerIntroSentence_(sentence) {
   if (/^(?:私|私自身|当方)(?:は|が|も)、?[^。！？]{1,50}(?:愛用|使用|着用|購入|重宝)(?:していました|しておりました|しました|しています|しております)[。！]?$/.test(text)
       && !/傷|シミ|破れ|汚れ|不良|修理|補修|交換|欠け|劣化/.test(text)) return '';
   return describePairing_(text)
+    .replace(/^足元の脚(?=は|が)/,'脚')
+    .replace(/(大きく|ゆるやかに|緩やかに)曲がった形が目を引きます(?=。?$)/,'$1カーブしています')
+    .replace(/^座面は前側も丸く、/,'座面の手前にも丸みがあり、')
+    .replace(/^(立ち上がる襟|立ち襟|襟元|襟|首元|袖口)(と袖口)?(?:、|と)裾のリブが、?(無地|ボーダー柄|シンプル)の編み地にメリハリを(?:添え|与え)ます。$/,
+      (_,collar,cuff,knit)=>(knit==='シンプル'?'シンプルな編み地':knit)+'で、'+collar.replace('立ち上がる襟','立ち襟')+(cuff?'と袖口、':'と')+'裾はリブ編みです。')
+    .replace(/^(前は|前身頃は)裾まで開くファスナーで、/,'前のファスナーが裾まで開くので、')
+    .replace(/(シャツ|カットソー|ブラウス|ワンピース)の上に羽織って(デニム|パンツ|スカート|ジーンズ)と合わせる着こなしにも向いています。$/,'$1の上からも羽織れます。$2にもよく合います。')
     .replace(/(周囲|周り)を(細い|太い|同色の)?縁取りで囲んでいます(?=。?$)/,'$1に$2縁取りが入っています')
     .replace(/(両サイド|左右の両側)の両方に/g, '$1に')
     .replace(/^(?:こちら(?:のお品|の商品)?|本製品)は[、,，]?(?=[^、,，。]{1,26}(?:には|を開ける(?:と|ことで)|を外すと|を折り返すと|を閉じると))/, '')
@@ -629,7 +625,18 @@ function matchGarmentClaims_(data) {
   const composition = new RegExp('(?<!中)'+fiber+'(?:が|は|を|の|:)?'+percentage+
     '|(?<![\\d.])'+percentage+'(?:の)?'+fiber,'g');
   const blends = text=>Array.from(text.matchAll(composition),m=>(m[1]||m[4])+':'+(m[2]||m[3]));
-  const confirmedBlend = new Set(blends(fabric));
+  const mainBlend = blends(fabric);
+  const confirmedBlend = new Set(mainBlend);
+  // A complete composition can contradict "wool coat" even without a
+  // percentage in the generated name. Never infer what an incomplete tag
+  // contains. A lining, filling or trim is not the main fabric.
+  const fullLabel = Math.abs(mainBlend.reduce((n,p)=>n+Number(p.split(':')[1]),0)-100)<0.001;
+  const inLabel = new Set(mainBlend.map(v=>v.split(':')[0]));
+  if (inLabel.has('麻')) inLabel.add('リネン');
+  if (inLabel.has('リネン')) inLabel.add('麻');
+  const fabricWords = /カシミヤ|ウール|リネン|ポリエステル|ナイロン|アクリル|レーヨン|ポリウレタン|(?<!中)綿|絹|麻/g;
+  const contradictsFiber = text => fullLabel && Array.from(mainFabric_(text).matchAll(fabricWords)).some(m=>
+    !inLabel.has(m[0]) && !/^(?:風|調|タッチ|ライク|のよう|に似た|見え|柄|糸の刺繍)/.test(text.slice(m.index+m[0].length)));
   const numericSize = size.match(/^(?:サイズ|表記)?(\d{1,3}(?:\.\d+)?)(号|CM)?$/);
   const supported = (phrase, isolated=false) => {
     const text = norm(phrase);
@@ -650,7 +657,7 @@ function matchGarmentClaims_(data) {
       if (numericSize[2] === '号' && Array.from(text.matchAll(/(?<![\d.])(\d{1,2})号(?!相当|機|車)/g)).some(m=>m[1]!==numericSize[1])) return false;
     }
     // Keep explicitly scoped lining information in the material section.
-    if (blends(text).some(pair=>!confirmedBlend.has(pair))) return false;
+    if (blends(text).some(pair=>!confirmedBlend.has(pair)) || contradictsFiber(text)) return false;
     if (/本革|天然皮革/.test(text) && /合成皮革|人工皮革|合皮|フェイクレザー/.test(fabric) && !/本革|天然皮革|牛革|羊革/.test(fabric)) return false;
     if (/カシミヤ|(?<!ポリ)ウール|リネン|絹/.test(text) && /(?:ポリエステル|ナイロン|綿|アクリル)100%/.test(fabric) &&
         !/カシミヤ|ウール|リネン|絹/.test(fabric) && !/風|調|タッチ|のよう/.test(text)) return false;
@@ -660,7 +667,7 @@ function matchGarmentClaims_(data) {
   if (typeof data.item === 'string') {
     // Strip only a contradicted qualifier, never discard the product noun.
     data.item = data.item.replace(/(?:^|\s)[0-9０-９]+(?:[.．][0-9０-９]+)?\s*[%％](?:の)?(?:カシミ[ヤア]|ウール|羊毛|綿|コットン|絹|シルク|リネン|麻|ポリエステル|ナイロン|アクリル|レーヨン|ポリウレタン)/g,
-      claim => supported(claim) ? claim : ' ').replace(/(?:本革|天然皮革|ウール混|カシミ[ヤア]混)(?=[\sァ-ヶ])/g,
+      claim => supported(claim) ? claim : ' ').replace(/(?:本革|天然皮革|(?:カシミ[ヤア]|羊毛|ウール|リネン|コットン|シルク|ポリエステル|ナイロン|アクリル|レーヨン|ポリウレタン|(?<!中)綿|絹|麻)(?:混紡?|素材|製)?(?:の)?)(?=\s|$|コート|ジャケット|ブラウス|ワンピース|セーター|ニット|スカート|パンツ|スーツ|ベスト|シャツ|カーディガン|マフラー|ストール|ネクタイ|ブルゾン|パーカー|バッグ|ブレザー|ジャンパー|カットソー|手袋|靴|財布)/g,
       claim => supported(claim) ? claim : '').replace(/(?:カシミ[ヤア]|ウール|羊毛|綿|コットン|絹|シルク|リネン|麻|ポリエステル|ナイロン|アクリル|レーヨン|ポリウレタン)\s*[0-9０-９]+(?:[.．][0-9０-９]+)?\s*[%％]/g,
       claim => supported(claim) ? claim : '').split(/\s+/).filter(w=>supported(w,true) ||
         !/^(?:サイズ)?(?:XXXL|XXL|XL|LL|XS|SS|[2-4]XL|S|M|L|\d{1,3}(?:号|cm)?)(?:サイズ)?$/i.test(w.normalize('NFKC'))).join(' ').trim() || '---';
@@ -3189,6 +3196,7 @@ function buildAppealWritingRules_(productGender = getSelectedProductGender()) {
   return `購入者向け紹介文の書き方:
 - 目の前の一人に実物を見せながら話すつもりで、普段の丁寧な「です・ます」調で書く。近い商品の例からは語り口、タイトルは語順と強調の置き方を参考にする。
 - ${nonApparel ? '見た目と調べた機能を一続きの紹介として読む。写真ではその品ならではの形を、資料ではそれがどう役立つかを、別々に同じことを言わずに伝える。' : '見える特徴と着こなしをひと続きに。色や素材の一覧は後の欄に任せ、何と合わせるとどこが引き立つかを一つ具体的に伝える。'}
+- 本体と周りの小物、専用パーツと対応する機器を区別。素材名の「風」「調」「合成」は省かない。画像や品名から使用感や安全性を推測しない。
 - まず、この品を比べている購入者が一番知りたいことを考える。使う場面と、そこで役立つ具体的な形や機能を、読み手がつながりを追える順で紹介する。根拠の薄い使い方は足さない。
 - 買い手が自分で使う場面を一つ思い浮かべられるように。使い勝手を伝えるときは、どの部分がどう働くか、写真や確認済みの資料を根拠に書く。効能や体感を創作しない。同じ色の小物で色をそろえる等、後付けのメリットは不要。
 - 商品概要はアプリで「ブランドの品名『型番』です。」と紹介する。続きの本文だけを書く。メーカー・型番・種類を繰り返さず、実物を見て目に留まる点から話し始める。仕様と品名を一文に詰め込まない。
@@ -5813,18 +5821,21 @@ function buyerFacingCopy_(value) {
 function otherItemProfile_(data) {
   const item = String(data.item || '').normalize('NFKC');
   const details = [item, ...getAiTitleKeywordList(data)].join(' ').normalize('NFKC');
-  const subject = item.replace(/(?:収納)?(?:バッグ|ケース|カバー|ストラップ|ポーチ)(?:付(?:き)?|セット)/g, '');
+  const subject = item.replace(/(?:交換用|予備の?)?(?:フィルター|替え?ブラシ|替え?刃|インク|ビット|レンズキャップ)(?:付き|同梱)/g,'')
+    .replace(/(?:収納)?(?:バッグ|ケース|カバー|ストラップ|ポーチ)(?:付(?:き)?|セット)/g, '');
   // Names of unpowered accessories often contain the complete appliance
   // name. A stand bundled with a device is different from a stand for it.
   const separatePart = /(?:テレビ|TV|モニター|ディスプレイ|パソコン|レンジ|洗濯機|プリンター|アイロン|ミシン|カメラ|スピーカー|プロジェクター|掃除機|クリーナー|腕?時計|リール|自転車|タブレット|スマートフォン|iPhone|iPad)\s*(?:専?用の?)?\s*(?:交換用?|壁掛け|収納|卓上|固定|取り付け|取付|折りたたみ)?\s*(?:スタンド|ラック|ボード|アーム|取付金具|三脚|一脚|雲台|台(?!座)|バンド|バングル|ハンドル|紙パック|保護フィルム)(?![付つ]|とセット|同梱|を含む)/i.test(subject);
-  const partOnly = separatePart || /(?:用|交換|替え|予備)(?:の)?\s*(?:ガラス)?(?:ポット|フィルター|シェード|ベルト|ブラシ|替刃|パーツ|カバー|ホルダー|ケース|ストラップ|スタンド)|時計(?:の)?ベルト|ランプシェード|(?:シェード|スタンド|説明書)のみ/.test(subject);
+  const equipmentPart = /(?:照明|ランタン|ヘッドホン|ヘッドフォン|イヤホン|マイク|楽器|ギター|カメラ)(?:専?用)?\s*(?:スタンド|ホルダー|取付金具|アーム|三脚|一脚)(?![付つ]|とセット|同梱|を含む)|(?:ランタン|ライト)ハンガー/.test(subject)
+    || /(?:専?用|交換用?|予備)(?:の)?\s*(?:壁掛け金具|取付け?金具|レンズキャップ|工具|内釜|ふた|蓋|交換部品|部品|インク|ビット|保護ガラス|替え?ブラシ|カートリッジ|ホース|トレー|補修材)(?![付つ]|とセット|同梱)/.test(subject);
+  const partOnly = equipmentPart || separatePart || /(?:用|交換|替え|予備)(?:の)?\s*(?:ガラス)?(?:ポット|フィルター|シェード|ベルト|ブラシ|替刃|パーツ|カバー|ホルダー|ケース|ストラップ|スタンド)|時計(?:の)?ベルト|ランプシェード|(?:シェード|スタンド|説明書)のみ/.test(subject);
   const powered = partOnly
     ? /(?:電動|モーター内蔵)(?:昇降)?(?:スタンド|雲台|アーム|台)/.test(subject)
     : /電動|充電式|電気式|電池式|モーター内蔵|電源内蔵/.test(subject);
   const accessory = partOnly || /バッグ|リュック|かばん|鞄|ポーチ|収納袋|財布|ケース|カバー|ストラップ|交換用|替え刃|替刃|替えブラシ/.test(subject);
   const shoes = !accessory && /靴(?!箱|棚|入れ|収納|下|べら|乾燥|磨き|ひも|紐)|スニーカー|シューズ(?!ラック|ボックス|キーパー|クローク)|ブーツ(?!キーパー|スタンド)|ローファー|パンプス|サンダル|長靴|スパイク|sneakers?|shoes?|boots?/i.test(item);
-  const furniture = /家具|チェア|椅子|いす|(?<!ス|ナ)イス|テーブル|デスク|机|棚|ラック|チェスト|ソファ|スツール|ベンチ|ベッド|キャビネット|ドレッサー/.test(item);
-  const measured = accessory || furniture ||
+  const furniture = /家具|チェア|椅子|いす|(?<!ス|ナ)イス|テーブル|デスク|机|棚|(?<!ブ|ト)ラック|チェスト|ソファ|スツール|ベンチ|ベッド|キャビネット|ドレッサー/.test(item);
+  const measured = accessory || furniture || /撮影用?スタンド|センチュリースタンド|(?:^|\s)Cスタンド|三脚|一脚|歩行車|手押し車/.test(item) ||
     /ベビーカー|バギー|シルバーカー|ワゴン|バウンサー|チャイルドシート|抱っこ|照明|ライト|ランプ|テント|タープ|寝袋|アウトドア|スキー板|スノーボード|食器|グラス|プレート|花瓶|食卓|時計|トランク|スーツケース|マット/.test(item);
   const appliance = /家電|電化製品|コーヒーメーカー|コーヒーマシン|エスプレッソマシン|炊飯器|掃除機|クリーナー|ヒーター|ストーブ|扇風機|サーキュレーター|空気清浄機|加湿器|除湿機|エアコン|冷蔵庫|洗濯機|乾燥機|電子レンジ|単機能レンジ|オーブン|トースター|ミキサー|ホットプレート|ケトル|ドライヤー|アイロン|シェーバー|ミシン|マッサージ|テレビ|パソコン|モニター|プリンター|ゲーム機|カメラ|イヤホン|ヘッドホン|スピーカー|アンプ|プレーヤー|レコーダー|ラジオ|プロジェクター|リモコン|スマートフォン|タブレット|充電器|照明|ペンダントライト|シーリングライト|デスクライト|フロアライト|ランタン|ドリル|インパクトドライバー|電気工具|工具用バッテリー|時計|リール|オルゴール|自転車|ステッパー|ルームランナー|フィットネスバイク|iPhone|iPad|MacBook|PlayStation|Nintendo Switch/i;
   const evidence = [details, ...normalizeOtherResearch_(data.research).features.map(f=>f.text)].join(' ');
@@ -5958,6 +5969,21 @@ function alteredPhotoDetail_(edited, facts) {
   const attributes = /(?:座面|天板|本体|背もたれ|マチ|上段|下段|中段|袖口|表地|裏地|内側|外側|左側|右側)?(?:の|は|:)?(?:上限|耐荷重|重量|重さ|容量|高さ|幅|奥行|長さ|直径|深さ|厚さ|着丈|袖丈|肩幅|フレックス|ラスト幅|ポケット|バックル|仕切り)(?:は|が|:)?(?:約|最大|最小|それぞれ|各|合計)?\d+(?:\.\d+)?(?:cm|mm|kg|ml|[glmw]|個|か所|つ|本|段階)?(?:ずつ|まで|以下|以上|未満|以内|前後)?/g;
   const linked = s=>new Set(Array.from(s.matchAll(attributes),m=>m[0].replace(/[のはが:]/g,'')));
   const source=norm(facts), revision=norm(edited);
+  // An edit can use different grammar, not turn an imitation finish into
+  // an actual material or add capabilities absent from the source.
+  const protectedWords = /(?:合成|人工|天然|フェイク|エコ)?(?:レザー|皮革)|本革|合皮|牛革|木目|木製|天然木|無垢|金属|アルミ(?:ニウム)?|ステンレス|樹脂|機内|持ち込|乗せ[らてる]|乗れ|乗用|安全|耐熱|耐衝撃|食洗機|食器洗い|電子レンジ|止水|折り[畳た]|取り外|防水|撥水|新生児|座り心地|肌触り|回転|静音|片手|ワンタッチ/g;
+  const protectedClaims = s=>Array.from(s.matchAll(protectedWords),m=>
+    m[0]+(/^(?:調|風|柄|のよう|タッチ|ライク|に似た|を思わせる)/.test(s.slice(m.index+m[0].length))?'調':''));
+  const originalClaims=new Set(protectedClaims(source));
+  if (protectedClaims(revision).some(word=>!originalClaims.has(word))) return true;
+  // Prefer the intact first draft over an edit that lists parts but
+  // loses a useful, evidenced operation. Keep equivalent phrasings.
+  const adjustable = /(?:調整|調節|変えられ|変える|変更)/;
+  for (const noun of ['高さ','明るさ','長さ','角度','風量','温度']) {
+    const linkedTo = text=>text.split(/[、。\n]/).some(s=>s.includes(noun) && adjustable.test(s));
+    if (linkedTo(source) && !linkedTo(revision)) return true;
+  }
+  if (/両(?:側|端)から[^。、]{0,14}開/.test(source) && !/両(?:側|端)から[^。、]{0,14}開|両開き/.test(revision)) return true;
   const original=linked(source), proposed=linked(revision);
   if ([...original].some(v=>!proposed.has(v)) || [...proposed].some(v=>!original.has(v))) return true;
   // For locatable details, keep the side as well as the component. Avoid
@@ -6120,6 +6146,18 @@ function productOverview_(data, details, research = null) {
     } else return details;
   } else if (alreadyNamed && (includes(first,kind) || includes(first,model))) return details;
   if (!brand && !series && !set && !data.photo_notes?.length) return details;
+  // A short unbranded noun benefits from one observed feature up front.
+  // Never bind an accessory, limitation or a model spec to the main item.
+  if (!brand && !series && !set && data.photo_notes?.length && kind.length<=16 && !/\s/.test(kind)) {
+    if (/^(?:キャリーバッグ|キャリーケース|スーツケース|デスク|ソファ|テーブル)$/.test(kind) &&
+        /^(?:上部に段差がある|角に丸みのある|横長の)?(?:[LＬ]字型|横長|半円形|楕円形|長方形)です$/.test(first)) {
+      return replaceFirst(first.slice(0,-2)+'の'+kind+'です。');
+    }
+    if (/^(?:ダイニング|アーム|デスク|ラウンジ)?(?:チェア|椅子)$/.test(kind) &&
+        /^(?:丸みのある|丸い|高い|低い|幅広の)?背もたれが、?(?:左右の)?肘掛けにつながっています$/.test(first)) {
+      return replaceFirst(first.replace('が、','が').replace(/つながっています$/,'つながった')+kind+'です。');
+    }
+  }
   return [summary,details].filter(Boolean).join('\n\n');
 }
 
@@ -6191,6 +6229,13 @@ function extraPhotoDetail_(data, review, text) {
   const existing = norm(data.item+' '+text);
   const deny = /要確認|未確認|不明|推測|推定|らしき|かも|かどうか|ような|ように|見える|似た|別売|記載|印刷|イラスト|カタログ|外箱|パッケージ|取説|説明書|別の|見えず|見えな|写ら|欠|破|壊|外れ|紛失|故障|劣化|なし|無し|せず|ない|ません|不可|異常|不良|[?]/;
   const candidates = [
+    [/撮影用?スタンド|ライトスタンド|センチュリースタンド|照明スタンド|三脚/, ['固定ノブ','固定つまみ'], /ノブ|つまみ/, /支柱に(?:は)?固定ノブ/, '支柱に固定ノブが付いています。'],
+    [/スーツケース|キャリーケース|キャリーバッグ/, ['持ち手','持ち手付き','上部ハンドル'], /持ち手|取っ手|ハンドル/, /(?:上部|上側)に(?:は)?持ち手/, '上部に持ち手が付いています。'],
+    [/チェア|椅子/, ['肘掛け','肘付き','肘掛け付き'], /背もたれ|肘掛け|ひじ掛け/, /背もたれから肘掛けまで(?:が)?一続き/, '背もたれから肘掛けまでが一続きになっています。'],
+    [/ペンダントライト|照明|ランプ/, ['木目調','木目調の縁取り'], /木目|縁取り/, /シェードの上部に(?:は)?木目調の縁取り/, 'シェードの上には木目調の縁取りがあります。'],
+    [/ベビーカー|バギー/, ['小窓','小窓付き','幌に小窓'], /小窓|窓付き|のぞき窓/, /幌に(?:は)?小窓/, '幌に小窓が付いています。'],
+    [/グラス|カップ|湯呑/, ['金色のライン','金色の縁取り'], /金色|縁取り|金彩|金縁/, /飲み口に(?:は)?金色のライン/, '飲み口に金色のラインが入っています。'],
+    [/デジタルカメラ|デジカメ|一眼レフ|ミラーレス/, ['ダイヤル','上部ダイヤル'], /ダイヤル/, /本体の?上部に(?:は)?ダイヤル/, '本体の上にダイヤルがあります。'],
     [/バッグ|リュック|鞄|財布|ポーチ|かばん/, ['内ポケット','ファスナー付き内ポケット','内側ファスナーポケット'], /ポケット/, /内側に(?:は)?ファスナー付き(?:の)?ポケット|ファスナー付き(?:の)?内ポケット/, '内側にはファスナー付きのポケットがあります。'],
     [/バッグ|リュック|鞄|財布|ポーチ|かばん/, ['ダブルファスナー','両開きファスナー'], /ファスナー|開口|両開き/, /(?:開口部|メイン収納|メインの口|上部)(?:は|に|が|の|:)?(?:両開きの|ダブル)ファスナー/, 'メインの収納はダブルファスナーです。'],
     [/バッグ|リュック|鞄|かばん/, ['サイドポケット','両サイドポケット'], /ポケット/, /(?:両脇|両サイド|左右の側面)に(?:は)?(?:それぞれ)?ポケット/, '両サイドにもポケットが付いています。'],
@@ -6460,7 +6505,39 @@ function restoreOtherReview_(data) {
     choices: research.standard_accessories.map((x, i) => ['included','missing'].includes(saved.choices?.[i]) ? saved.choices[i] : 'unknown') };
 }
 
+function syncApparelMeasurements_(data, field, current) {
+  if (!field?.value || !data.measurements || !current) return;
+  const size = sanitizeAiTagSize_(data.tag_size);
+  const tag = size === '---' ? '' : size;
+  const oldText = formatMeasurements(data.measurements);
+  const previous = data.generatedSizeBlock ?? apparelSizeBlock_(tag,oldText);
+  const updated = apparelSizeBlock_(tag,formatMeasurements(current));
+  const blocks = field.value.split('\n\n');
+  const sizes = blocks.filter(b=>b.startsWith('【サイズ】'));
+  if (sizes.length) {
+    // Older saved products had an always-visible size heading. Never
+    // overwrite a seller's additions, even when the tag itself matches.
+    const legacy = data.generatedSizeBlock == null && !oldText && sizes[0]==='【サイズ】'+tag+'（平置き採寸）';
+    if (sizes.length!==1 || (sizes[0]!==previous && !legacy)) return;
+    const index=blocks.indexOf(sizes[0]);
+    if (updated) blocks[index]=updated;
+    else blocks.splice(index,1);
+  } else {
+    if (previous || data.generatedSizeBlock!=='' || !updated ||
+        !data.generatedName || blocks.filter(b=>b.startsWith('【商品名】')).length!==1 ||
+        field.value.includes('【サイズ】')) return;
+    const at=blocks.indexOf('【商品名】'+data.generatedName);
+    if (at<0 || !/^【(?:カラー|素材|状態)】/.test(blocks[at+1]||'')) return;
+    blocks.splice(at+1,0,updated);
+  }
+  field.value=blocks.join('\n\n');
+  data.description=field.value;
+  data.measurements=current;
+  data.generatedSizeBlock=updated;
+}
+
 function apparelSizeBlock_(tagSize, measurementText) {
+  if (!measurementText) return tagSize ? '【サイズ】'+tagSize : '';
   return [`【サイズ】${tagSize}（平置き採寸）`, measurementText,
       measurementText ? '※多少の誤差はご了承ください。' : ''].filter(Boolean).join('\n');
 }
@@ -6609,6 +6686,11 @@ function syncInspectionNotes_(selectedGrade) {
   return true;
 }
 
+function safeApparelTag_(data) {
+  const tag = sanitizeAiTagSize_(data.tag_size);
+  return tag === '---' ? '' : tag;
+}
+
 function buildDescription(
   aiData,
   measurementText,
@@ -6617,8 +6699,7 @@ function buildDescription(
 ) {
   aiData = withListingPattern_(aiData);
   const productName = buildDescriptionProductName(aiData, mercariTitle);
-  const safeTagSize = sanitizeAiTagSize_(aiData.tag_size);
-  const tagSize = safeTagSize === '---' ? '' : safeTagSize;
+  const tagSize = safeApparelTag_(aiData);
   const color = buyerFacingCopy_(aiData.color) || '---';
   const material = buyerFacingCopy_(aiData.material) || '---';
   const nonApparel = isNonApparelProductAudience(productGender);
@@ -6626,7 +6707,7 @@ function buildDescription(
   const condition = observedConditionEnding_(aiData, buyerFacingCopy_(aiData.condition) || '状態は写真をご確認ください。');
   const appeal = sellerIntroText_(polishAppealText_(String(aiData.appeal || '').split(/\n\s*\n/).map(buyerFacingCopy_).filter(Boolean).join('\n\n')));
   const sizeBlock = apparelSizeBlock_(tagSize, measurementText);
-  const materialLabel = '素材';
+  const attribute = (name,value)=>/^(?:[-ー—―−]{1,3}|不明|未確認|判読不可|記載なし|なし|unknown|n\/a)$/i.test(value.trim()) ? '' : '【'+name+'】'+value;
   const closingBlock = `${INSTANT_PURCHASE}
 
 【購入元】
@@ -6647,17 +6728,8 @@ function buildDescription(
 `;
 
   const opening = `${followDiscount}ご覧いただきありがとうございます✨`;
-  const body = `【商品名】${productName}
-
-${sizeBlock}
-
-【カラー】${color}
-
-【${materialLabel}】${material}
-
-【状態】${condition}${aiData.voiceSections || ''}
-
-${closingBlock}`;
+  const body = ['【商品名】'+productName,sizeBlock,attribute('カラー',color),attribute('素材',material),
+    '【状態】'+condition+(aiData.voiceSections || ''),closingBlock].filter(Boolean).join('\n\n');
   const intro = limitDescriptionOpening_(productOverview_(aiData,appeal), opening + '\n\n' + body);
   return [opening, intro, body].filter(Boolean).join('\n\n');
 }
@@ -7023,6 +7095,33 @@ function removeDeniedTitleFacts_(value, aiData) {
   return text.replace(/[✨\uFE0E\uFE0F]/g, '').replace(/\s+/g, ' ').trim();
 }
 
+function matchingVisibleTitlePoint_(word, data) {
+  const tests = [
+    [/^[LＬ]字(?:型|形)$/i,/キャリー(?:バッグ|ケース)|スーツケース|ソファ|デスク|机|棚/,/[LＬ]字(?:型|形)/i],
+    [/^肘掛け付き$/, /椅子|チェア|ソファ/, /肘掛け|ひじ掛け|アームレスト/],
+    [/^収納式引き手$/, /キャリー(?:バッグ|ケース)|スーツケース/, /引き手/],
+    [/^フルジップ$/, /ニット|ジャケット|カーディガン|パーカー|ブルゾン|ジャージ/, /フルジップ|前開きファスナー/]
+  ];
+  const rule=tests.find(([name])=>name.test(word));
+  if (!rule) return true;
+  const [,genre,attribute]=rule;
+  const notes=data.photo_notes;
+  if (!genre.test(data.item) || data.modelEdited || data.voiceConflict || data.voiceCaution ||
+      !Array.isArray(notes) || !notes.length || !notes.every(n=>typeof n==='string' && n.trim()) ||
+      (data.photo_count!=null && data.photo_count!==notes.length)) return false;
+  const spans=notes.flatMap(n=>n.normalize('NFKC').split(/[。\n]/)).filter(v=>attribute.test(v));
+  const conflicts = /背景|別売|別商品|参考|イラスト|図示|付属せず|説明書|外箱|取り外した|不明|要確認|未確認|疑い|判別|可能性|なし|無し|ではな|ありません|欠品|欠損|破損|外れて|付いていない|付属しない|付属しません|写っていない|見えない|取り外し済|[?？]/;
+  // “No tears on the seat” does not negate the armrests. Remove only
+  // explicit denials of wear, never a denial of the feature itself.
+  const deniesFeature = v => {
+    const line=String(v||'').replace(/(?:目立(?:つ|った)|大きな)?(?:傷や汚れ|破れ|汚れ|傷|擦れ|ダメージ)(?:は|が|の)?(?:なし|無し|ありません|ございません)/g,'');
+    return attribute.test(line) && conflicts.test(line);
+  };
+  if (!spans.length || [...spans,data.condition,data.other_review?.extras].some(deniesFeature)) return false;
+  if (word==='収納式引き手') return spans.some(s=>/収納式引き手|引き手.{0,10}(?:収ま|収納)|(?:収まった|収納した)引き手/.test(s));
+  return true;
+}
+
 function extractTitleAppealWords(aiData) {
   const source = [
     aiData.appeal,
@@ -7034,7 +7133,9 @@ function extractTitleAppealWords(aiData) {
   ].filter(Boolean).join('\n');
   const materialWords = /カシミ[ヤア]|ウール|リネン|シルク|絹|レザー|本革|コットン|綿|麻/;
   const materialEvidence = mainFabric_(aiData.material).replace(/(?:人工|合成|フェイク|擬似)(?:皮革|レザー|シルク)|(?:カシミ[ヤア]|ウール|リネン|シルク|絹|レザー|本革|コットン|綿|麻)(?:風|調|タッチ|のような)/g, '');
-  const affirmativeSource = titleClaimSentences_(source).filter(sentence => !isNegativeTitleClaim_(sentence)).join(' ');
+  const styling = /(?:と|に|にも|とも)(?:よく|も|ぴったり)?(?:合[ういっわ]|あ[ういっわ]|合わせ|組み合わ|相性|なじ|馴染)|を合わせ|着こな|コーディネート|の上に(?:も)?羽織|に重ね|を重ね|と着る|を羽織|の下に(?:も)?着/;
+  const affirmativeSource = titleClaimSentences_(source).filter(sentence =>
+    !isNegativeTitleClaim_(sentence) && !styling.test(sentence)).join(' ');
   const baseTitle = [aiData.brand, aiData.brand_en, aiData.item].filter(Boolean).join(' ');
   const tokens = [];
   const other = !!(aiData.other_review || aiData.research || aiData.product_gender === 'other');
@@ -7047,6 +7148,7 @@ function extractTitleAppealWords(aiData) {
         /^(?:曲線脚|縦の飾り棒|飾り棒|縦棒|カーブした脚|曲線を描く脚)$/.test(cleaned)) return;
     if (other && (/^(?:オーバーサイズ|美シルエット|大きいサイズ|裏地付き)$/.test(cleaned)
         || labels.some(label => accessoryKey_(cleaned).includes(label)))) return;
+    if (!matchingVisibleTitlePoint_(cleaned,aiData)) return;
     if (isNegativeTitleClaim_(cleaned) || [...cleaned.matchAll(new RegExp(materialWords, 'g'))].some(m => !materialEvidence.includes(m[0]))) return;
     if (TITLE_FACT_CLAIMS.some(([pattern]) => pattern.test(cleaned) && hasDeniedTitleClaim_(titleFactsSource_(aiData), pattern))) return;
     addUniqueTitleToken(tokens, cleaned, baseTitle);
@@ -7254,10 +7356,11 @@ function titleFeatureHighlight_(words, data) {
     /^(?:ダブルファスナー|ダブルジップ|サイドポケット|長さ調節ベルト)$/,
     /^(?:ハイバック|折りたたみ|回転式|高さ調節|伸縮式|スタッキング|キャスター付き|多段階調節|リクライニング|コンパクト収納)$/,
     /^(?:ホースロゴ|ロゴ刺繍|チェック柄|厚底|スタンドカラー|ストライプ|総柄|刺繍|ロング丈|大きいサイズ|オーバーサイズ)$/,
+    /^(?:L字型|L字形|肘掛け付き|フルジップ|収納式引き手)$/i,
     /^(?:綿|コットン|カシミ[ヤア]|ウール|リネン|麻|シルク|絹|本革|レザー|ツイード|デニム)(?:100[%％])?$/,
   ];
   for (const pattern of features) {
-    const found = candidates.find(word => pattern.test(word.normalize('NFKC')));
+    const found = candidates.find(word => pattern.test(word.normalize('NFKC')) && matchingVisibleTitlePoint_(word,data));
     if (found) return found;
   }
   return '';
@@ -7435,7 +7538,7 @@ function applyDescriptionResult_(rawText, analysisPhotos, measurements, audience
       ...(aiData.reviewed_intro ? {reviewed_intro:aiData.reviewed_intro} : {}),
       research: normalizeOtherResearch_(aiData.research),
       other_review: aiData.other_review || initialOtherReview_(aiData.research, aiData),
-    } : {}),
+    } : { generatedSizeBlock:apparelSizeBlock_(safeApparelTag_(aiData),measurementText) }),
     generation_input_fingerprint: generationSourceFingerprint_(),
     mercari_category_key: mercariCategoryKey,
     brand: aiData.brand || '',

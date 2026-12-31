@@ -485,7 +485,7 @@ function recoveryOptions(overrides = {}) {
     processingFailureRecovery: true,
     ambiguousResultGuard: true,
     operationIdMatch: true,
-    version: 'v20261231a',
+    version: 'v20261231b',
   }));
 })().catch(error => {
   console.error(error);
