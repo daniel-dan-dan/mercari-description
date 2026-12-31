@@ -51,6 +51,12 @@ for (const [machine,part] of [
   ['カーナビ','カーナビ用取付キット'],
   ['VRヘッドセット','ワイヤレスマウスパッド'],
   ['電気圧力鍋','電子レンジ対応弁当箱'],
+  ['Nintendo Switch 本体 ソフト2本付き','Nintendo Switch用ソフト AB-730'],
+  ['NintendoSwitch 本体','Ｎｉｎｔｅｎｄｏ　Ｓｗｉｔｃｈ用ソフト レースゲーム'],
+  ['PlayStation 5 本体 ゲームソフト付き','PlayStation 5 専用ソフト 通常版'],
+  ['携帯ゲーム機 本体','ゲーム機用ソフト パズル'],
+  ['ゲーム機 本体 ゲームソフト3本付き','Nintendo Switch ゲームソフト 2本セット'],
+  ['Nintendo Switch用コントローラー','Nintendo Switch 2 ソフト 初回版'],
 ]) {
   assert.doesNotMatch(render(part).body,/【動作確認】|動作確認済/,part);
   assert.match(render(machine).body,/【動作確認】\n動作確認済です。/,machine);
