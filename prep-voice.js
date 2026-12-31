@@ -244,6 +244,22 @@
     }).filter((line,i,all) => line && all.indexOf(line)===i).join('');
   }
 
+  // A seller can describe the result of a check in the condition field.
+  // Move only a first-hand result, verbatim. The description formatter
+  // suppresses the matching sentence in the condition section. Keep labels,
+  // uncertain reports and general condition notes separate from a real test.
+  function inspectionFromCondition(condition, data) {
+    if (!condition || !otherItemProfile_(data).functional || isSealedItem_(data)) return '';
+    if (/札|ラベル|記載|シール|表記|説明書|と言われ|によると|とのこと|らしい|ようです|かもしれ|そうです|不明|未確認|未検証|未テスト|確認していません|[?？「」]/.test(condition)) return '';
+    const observations=condition.split(/[。\n]/).map(line=>line.trim()).filter(line=>{
+      if (!line || damage.test(line) || /おそらく|恐らく|多分|たぶん|可能性|場合|かどうか|付属|欠品|梱包/.test(line)) return false;
+      if (!/(?:ます|ません|ました|できない|動かない|聞こえない|入らない)$/.test(line)) return false;
+      return hasOperationProblem_(line) ||
+        (hasLimitedOperation_(line) && /(?:通電|起動|電源|音出し|再生|点灯|印刷|充電).*(?:のみ|だけ|まで)(?:を)?確認し(?:ました|ています)$/.test(line));
+    });
+    return [...new Set(observations)].map(end).join('');
+  }
+
   function accessoryLabel(part) {
     return part.replace(missing.test(part) ? missing : accessory, '').replace(/[はが]$/, '').replace(/^・/, '').trim();
   }
@@ -451,8 +467,11 @@
     }
     if (audience === 'other') {
       const review = data.other_review = initialOtherReview_(ai.research, ai);
-      if (testing) {
-        review.operation = operationCopy(testing, restricted) || '動作未確認です。';
+      const explicit = testing ? operationCopy(testing, restricted) : '';
+      const inspection = explicit || pending ? '' : inspectionFromCondition(condition, data);
+      if (testing || inspection) {
+        review.operation = explicit || inspection || '動作未確認です。';
+        if (inspection) review.fromCondition = true;
         review.sellerOperation = true;
       } else if (operation.test(pending) || hasOperationProblem_(pending) || hasLimitedOperation_(pending)) {
         review.operationCaution = true;

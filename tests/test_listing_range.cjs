@@ -80,6 +80,16 @@ for (const [item,fault] of [
     assert.ok(r.body.includes(fault),fault);
     assert.doesNotMatch(r.all,positive,fault);
   }
+  const inspection=render(item,{}, {condition:'側面に大きな傷があります。'+fault+'。'});
+  assert.ok(inspection.body.includes('側面に大きな傷があります。'),fault);
+  assert.ok(inspection.body.includes('【動作確認】\n'+fault+'。'),fault);
+  assert.equal(inspection.body.split(fault).length,2,fault);
+  assert.doesNotMatch(inspection.body,/動作未確認|動作確認済/,fault);
+  const caution=render(item,{}, {condition:'札に'+fault+'と記載されています。'});
+  assert.ok(caution.body.includes('札に'+fault+'と記載されています。'),fault);
+  assert.match(caution.body,/【動作確認】\n動作未確認です。/,fault);
+  const unchecked=render(item,{}, {condition:fault, operation:'動作未確認'});
+  assert.match(unchecked.body,/【動作確認】\n動作未確認です。/,fault);
   const label=render(item,{photo_notes:['裏面', '札に'+fault+'と記載。']},{operation:'動作確認済み'});
   assert.doesNotMatch(label.all,positive,fault);
 }

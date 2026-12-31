@@ -6753,9 +6753,27 @@ function syncInspectionNotes_(selectedGrade) {
   const split = text => text.split(/\n\n(?=【|✅)/);
   const measurements = formatMeasurements(data.measurements);
   const previous = split(buildDescription(old, measurements, data.generatedTitle, audience));
-  const revised = split(buildDescription(next, measurements, nextTitle, audience));
   const contents = split(desc.value);
   const at = (blocks, key) => blocks.findIndex(s=>s.startsWith('【'+key+'】'));
+  const beforeOp = previous[at(previous,'動作確認')];
+  const opIndex = at(contents,'動作確認');
+  const currentOp = contents[opIndex];
+  const oldDefault = !data.generatedNotice && !review?.manualOperation &&
+    !review?.sellerOperation && !review?.operation && beforeOp === '【動作確認】\n動作確認済です。' &&
+    currentOp === '【動作確認】\n動作確認済';
+  // If the operation section is protected, deduplicating the inspection
+  // against a replacement that will never be shown would lose the fact.
+  const target = next.other_review;
+  if (target?.fromCondition && !target.manualOperation && !oldDefault &&
+      (currentOp !== beforeOp || at(contents.slice(opIndex+1),'動作確認') !== -1) &&
+      !currentOp?.includes(target.operation)) {
+    target.operation = '';
+    target.operationCaution = true;
+    delete target.sellerOperation;
+    delete target.fromCondition;
+    retained = true;
+  }
+  const revised = split(buildDescription(next, measurements, nextTitle, audience));
   if (previous[0] !== revised[0]) {
     if (contents[0] === previous[0]) {
       contents[0] = revised[0];
@@ -6771,10 +6789,8 @@ function syncInspectionNotes_(selectedGrade) {
     if (was) {
       // A saved result may contain the previous exact auto-generated label.
       // Let a new inspection correct it, but never replace a custom note.
-      const oldDefault = key === '動作確認' && !data.generatedNotice && !review?.manualOperation &&
-        !review?.sellerOperation && !review?.operation && was === '【動作確認】\n動作確認済です。' &&
-        contents[i] === '【動作確認】\n動作確認済';
-      if ((!oldDefault && contents[i] !== was) || at(contents.slice(i+1),key) !== -1) { retained=true; continue; }
+      const legacy = key === '動作確認' && oldDefault;
+      if ((!legacy && contents[i] !== was) || at(contents.slice(i+1),key) !== -1) { retained=true; continue; }
       if (now) contents[i]=now;
       else contents.splice(i,1);
     } else {
