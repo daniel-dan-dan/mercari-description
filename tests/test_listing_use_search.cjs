@@ -184,3 +184,37 @@ assert.match(seatCopy.title,/木目の脚/);
 assert.doesNotMatch(render({...readingChair,photo_notes:['座面は黒。肘掛け。背景は木目の机。']}).title,/木目の脚/);
 
 console.log('PASS sourced use, matching product, inspection override, app-only links and unchanged titles');
+
+// Only the generated introduction is eligible for local buyer-copy checks.
+{
+  const read=(s,item,extras={})=>c.buyerReading_(s,{item,photo_notes:['正面'],...extras});
+  const sample='角度は調節可能です。\n角度を調整できます。';
+  assert.equal(read(sample,'読書灯'),'角度は調節可能です。');
+  for(const flags of [{modelEdited:true},{voiceCaution:true},{voiceConflict:true},{photo_notes:[]}]){
+    assert.equal(read(sample,'読書灯',flags),sample);
+  }
+  for(const text of [
+     '上段の角度を調整できます。\n下段の角度を調整できます。',
+     '前脚の高さを調整できます。後脚の高さを調整できます。',
+     '高さを調整できます。高さを調整できます。ただし別売の部品が必要です。',
+     'ハンドルを取り外せます。ハンドルを取り外せません。',
+     '高さを3段階で調節できます。高さを5段階で調節できます。',
+     '高さを調整できます。幅を調整できます。',
+     '高さを調整できます。高さを調整できます。その際には取扱書に従います。']){
+    assert.equal(read(text,'撮影機材'),text);
+  }
+  const name='ワークチェアです。',generic='座面に腰掛けられます。';
+  assert.equal(read(name+generic,'ワークチェア'),name);
+  assert.equal(read(name+generic,'ワークチェア',{research:{features:[{text:generic}]}}),name+generic);
+  const example='人物撮影では、被写体に合わせてライトの高さを調整できます。';
+  const newStand=read('撮影用ライトスタンドです。\n'+example+'\n各段に固定ノブのある支柱を伸縮させ、照明の高さを調整できます。','撮影用ライトスタンド',{use_guide:{status:'sourced',text:example}});
+  assert.equal(newStand.split('高さ').length,2);
+  assert.ok(newStand.includes(example)&&newStand.includes('各段に固定ノブ')&&newStand.includes('伸縮'));
+  const input='背もたれから左右の肘掛けが続き、腕を添えられます。';
+  const chair=read(input,'アームチェア');
+  assert.ok(chair.includes('左右の肘掛け')&&!chair.includes('添えられ'));
+  assert.equal(read(chair,'アームチェア'),chair);
+  const restricted='ケース側面に大きな傷があります。荷物を出し入れできます。';
+  assert.equal(read(restricted,'キャリーケース'),restricted);
+  console.log('PASS buyer copy preserves source, position, counts, model edits, warnings and manual input');
+}

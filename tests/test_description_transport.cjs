@@ -58,6 +58,7 @@ function fixture() {
     const wire = await req.arrayBuffer();
     const payload = binary ? JSON.parse(opts.body.get('metadata')) : JSON.parse(opts.body);
     assert.equal(payload.copyEditor, payload.photoCheckMode==='finish' ? 'seller-v1' : undefined);
+    assert.equal(payload.copyReview,payload.photoCheckMode==='finish'?'buyer-v1':undefined);
     assert.equal(payload.useResearch, payload.photoCheckMode==='finish' ? 'visible-v1' : undefined);
     const images = [];
     if (binary) {

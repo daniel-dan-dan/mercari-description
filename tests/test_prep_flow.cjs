@@ -103,6 +103,7 @@ for (const audience of ['men','women','other']) {
   for (const prepBackground of [true,false]) {
     const input=p.prepInput({...state,category:audience==='other'?'other':'tops',prepBackground},photos,audience,false);
     assert.equal(input.copyEditor,'seller-v1');
+    assert.equal(input.copyReview,'buyer-v1');
     assert.equal(input.useResearch,'visible-v1');
     assert.equal(input.background,prepBackground);
     assert.equal(input.descriptionPlan,audience==='other'?'sourced-v2':undefined);
@@ -150,3 +151,12 @@ assert.match(design,/1枚目にAI背景<\/label>/);
   }
   console.log('PASS preparation: per-product receipts, 30 photos, no resend, manual edits, unknowns, no estimates');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+{
+  const measurements={'m-chest':'48.5','m-yuki':'50',token:'owner note'};
+  const submit=m=>p.prepInput({...state,category:'tops',measurements:m,raglanChecked:false},
+    photos,'women',false);
+  assert.equal(submit(measurements).reviewSizes,'身幅：48.5cm');
+  assert.equal(submit({'m-chest':'48 私用メモ'}).reviewSizes,undefined);
+  assert.equal(submit({'m-chest':'48\n宛先：00'}).reviewSizes,undefined);
+}

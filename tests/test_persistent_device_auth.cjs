@@ -272,7 +272,7 @@ const successfulHarness = createHarness({
     existingTokenPreserved: true,
     failedRevocationPersistedAndRetried: true,
     strictMacUrl: true,
-    version: 'v20261231j',
+    version: 'v20270101a',
   }));
 })().catch(error => {
   console.error(error);
