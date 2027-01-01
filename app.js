@@ -7398,12 +7398,66 @@ function safeApparelTag_(data) {
   return tag === '---' ? '' : tag;
 }
 
+// Final display only. Joining a generated label with the description can
+// introduce a repetition that was absent from the individual AI sentences.
+// Keep the private read and returned evidence intact. Never edit a saved form.
+function finishBuyerOpening_(body,data) {
+  if (typeof data?.item!=='string' || !data.item || data.modelEdited || data.voiceConflict || data.voiceCaution ||
+      !Array.isArray(data.photo_notes) || !data.photo_notes.length) return body;
+  const text=writingIntro_(body);
+  if (!text || /[【】]|注意|故障|不具合|傷|欠[け品]|付属|非対応|確認|破損|ない場合|できな|ません|のみ|限定|必要|不可|別売|専用|以上|以下|未満|限り|ただし|保証|本革/.test(text))return body;
+  const locked=[...(Array.isArray(data.research?.features)?data.research.features:[]),data.use_guide]
+    .map(entry=>entry?.text).filter(t=>typeof t==='string' && t && text.includes(t));
+  let next=text;
+  const noun=data.item.trim();
+  // Keep the side and continuous shape, remove just the redundant modifier.
+  const seat=noun.match(/^(?:肘掛け|ひじ掛け|肘かけ)付きの?(チェア|椅子|イス|いす)$/);
+  if (seat && next.startsWith(noun+'の')) {
+    const rest=next.slice(noun.length+1);
+    const linked=rest.match(/^背もたれは(上部|上側|上端)が(丸く|広く)、((?:左右の|両脇の|両側の)?(?:肘掛け|ひじ掛け|肘かけ)(?:へ|に)(?:なだらかに|ゆるやかに|緩やかに)?つなが)っています。/);
+    if (linked) next=linked[1]+'が'+linked[2].slice(0,-1)+'い背もたれから、'+linked[3]+'る'+seat[1]+'です。'+rest.slice(linked[0].length);
+    else if (/^(?:丸みのある|丸い|幅広の)?背もたれ(?:から|と|は|の)[^。\n]{0,22}(?:肘掛け|ひじ掛け|肘かけ)(?:へ|まで|が|に|と)/.test(rest))
+      next=seat[1]+'の'+rest;
+  }
+  // A bare category followed by its shape is a single introduction.
+  if (/^(?:キャリーケース|キャリーバッグ|スーツケース|バッグ|ショルダーバッグ|ハンドバッグ|ポーチ)$/.test(noun)
+      && next.startsWith(noun+'です。')) {
+    const tail=next.slice(noun.length+3).trimStart();
+    const shape=tail.match(/^((?:(?:上部|片側|側面)に)?(?:大きな|深い|小さな)?(?:段差|くぼみ)のある[LＬ]字(?:型|形)|横長|縦長|半月型|台形|舟型|筒型|ボックス型|スクエア型)で、((?:輪郭に沿って|外周に沿って|上部に|背面に|正面に|両側に|内側に)[^。\n]{3,55}。)/);
+    if (shape) next=shape[1]+'の'+noun+'です。\n\n'+shape[2].replace(/^輪郭に沿って(ファスナー|ジッパー)が続いています。$/,'本体の形に沿って$1が付いています。')+tail.slice(shape[0].length);
+  }
+  // Keep the colour, every named ribbed area and the exact kind of closure.
+  if (/(?:ニット|カーディガン|セーター|ジャケット|パーカー)/.test(noun) &&
+      next.startsWith(noun+'です。') && !/セット|別色|[黒白赤青]|無地|柄/.test(noun)) {
+    const tail=next.slice(noun.length+3).trimStart();
+    const joined=tail.match(/^(襟|衿)は(高さのある|幅広の)?(リブ編み|リブ)で、前中央に(シルバーカラー|ゴールドカラー|銀色|金色|黒|白)の(ファスナー|ジップ)が(?:通って|付いて)います。\s*([黒白赤青])の無地で、(袖口と裾|裾と袖口)も\3に切り替えています。/);
+    if (joined) {
+      const [,collar,shape,knit,trim,zip,color,areas]=joined;
+      const neckline=shape
+        ? collar+'は'+(shape==='高さのある'?'高め':'幅広')+'で、'+areas.replace('と','や')+'と同じ'+knit+'です。'
+        : collar+'、'+areas+'は'+knit+'です。';
+      const tone=({シルバーカラー:'銀色',ゴールドカラー:'金色'})[trim]||trim;
+      next=color+'無地の'+noun+'です。\n\n'+neckline+'前身頃の中央には'+tone+'の'+zip+'が付いています。'+tail.slice(joined[0].length);
+    }
+  }
+  if (text===next || locked.some(s=>!next.includes(s)))return body;
+  const result=body.replace(text,()=>next);
+  return result.length<=1000 && writingIntro_(result)===next ? result : body;
+}
+
+
 function buildDescription(
   aiData,
   measurementText,
   mercariTitle = '',
   productGender = getSelectedProductGender(),
+  phase = 'display',
 ) {
+  const draft=buildDescriptionDraft_(aiData,measurementText,mercariTitle,productGender);
+  return phase==='review' ? draft : finishBuyerOpening_(draft,aiData);
+}
+
+function buildDescriptionDraft_(aiData,measurementText,mercariTitle,productGender) {
   aiData = withListingPattern_(aiData);
   const productName = buildDescriptionProductName(aiData, mercariTitle);
   const tagSize = safeApparelTag_(aiData);

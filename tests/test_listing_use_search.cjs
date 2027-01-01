@@ -218,3 +218,25 @@ console.log('PASS sourced use, matching product, inspection override, app-only l
   assert.equal(read(restricted,'キャリーケース'),restricted);
   console.log('PASS buyer copy preserves source, position, counts, model edits, warnings and manual input');
 }
+
+{
+  const bare='ご覧いただきありがとうございます✨\n\n';
+  const end='\n\n【商品名】\n品名\n\n【状態】\n目立つ傷があります。';
+  const finish=(text,item,opts={})=>c.finishBuyerOpening_(bare+text+end,{item,photo_notes:[text],...opts});
+  const first='肘掛け付き椅子の背もたれは上端が広く、左右の肘掛けになだらかにつながっています。';
+  const clean='上端が広い背もたれから、左右の肘掛けになだらかにつながる椅子です。';
+  assert.equal(finish(first,'肘掛け付き椅子'),bare+clean+end);
+  assert.equal(finish(clean,'肘掛け付き椅子'),bare+clean+end);
+  for(const opts of [{use_guide:{text:first}},{research:{features:[{text:first}]}},{modelEdited:true},{voiceCaution:true},{photo_notes:[]}]){
+    assert.equal(finish(first,'肘掛け付き椅子',opts),bare+first+end);
+  }
+  const limited=first+'左の肘掛けは外れません。';
+  assert.equal(finish(limited,'肘掛け付き椅子'),bare+limited+end);
+  const profile='ポーチです。\n\n半月型で、内側にポケットが2つあります。';
+  assert.equal(finish(profile,'ポーチ'),bare+'半月型のポーチです。\n\n内側にポケットが2つあります。'+end);
+  assert.equal(finish(profile,'ポーチ',{use_guide:{text:'半月型で、内側にポケットが2つあります。'}}),bare+profile+end);
+  const info='ニットです。\n襟はリブで、前中央に銀色のジップが付いています。白の無地で、袖口と裾もリブに切り替えています。';
+  assert.equal(finish(info,'ニット'),bare+'白無地のニットです。\n\n襟、袖口と裾はリブです。前身頃の中央には銀色のジップが付いています。'+end);
+  assert.equal(finish(info,'ニット',{modelEdited:true}),bare+info+end);
+  console.log('PASS buyer copy display keeps sides, cut, colour, evidence, restrictions, faults and original form');
+}
