@@ -62,7 +62,7 @@ assert.match(travel.lead,/段差のあるL字型のスーツケースです。/)
 assert.match(travel.lead,/横にポケット/);
 assert.match(travel.lead,/階段/);
 assert.doesNotMatch(travel.lead,/キャスターで転がして運べます/);
-assert.match(travel.body,/【状態】\n引き手の塗装が一部剥がれています。\n\n/);
+assert.match(travel.body,/【状態】\n引き手の塗装が一部剥がれています。\n詳細は写真をご確認ください\n\n/);
 assert.doesNotMatch(travel.body.split('【状態】')[1],/目印|旅行先/);
 assert.doesNotMatch(travel.body,/安心|問題なく|綺麗|動作確認済/);
 for (const intro of ['L字型の本体に沿ってファスナーがあります。','上の部分が一段低くなったL字型です。',
@@ -98,9 +98,13 @@ assert.doesNotMatch(edited.body,/張りがあり|張りが残って|張りを保
 // Automatic condition text should answer what matters. Only complete
 // shape-only clauses can go; preserve every caution and the seller's edits.
 {
-  const sample=(condition,notes=[],seller={},item='サンプル品',audience='other')=>
-    display(item,{condition,photo_notes:notes,photo_count:notes.length},seller,audience)
+  const sample=(condition,notes=[],seller={},item='サンプル品',audience='other')=>{
+    const section=display(item,{condition,photo_notes:notes,photo_count:notes.length},seller,audience)
       .body.split('【状態】')[1].trim().split('\n\n')[0];
+    const facts = section.split('\n');
+    assert.equal(facts.pop(), '詳細は写真をご確認ください');
+    return facts.join('\n');
+  };
   const mark='引き手に約3cmの擦れ傷が2か所あります。';
   const filler='ケース側面の形は保たれています。';
   const atSeat='座面には張りがあり、背もたれの形も保たれています。';
@@ -116,7 +120,7 @@ assert.doesNotMatch(edited.body,/張りがあり|張りが残って|張りを保
   assert.equal(sample(atSeat,['背もたれの形も保たれています。']), '座面には張りがあります。');
   assert.equal(sample('2脚とも座面の張りが保たれています。'),'2脚とも座面に張りがあります。');
   assert.equal(sample('支柱と脚の塗装は、おおむねきれいに残っています。'),'支柱と脚の塗装はおおむねきれいです。');
-  assert.equal(sample(filler,[filler]),'状態は写真をご確認ください。');
+  assert.equal(sample(filler,[filler]),'');
   assert.equal(sample('片方のつま先に傷があります。',['奥の履き口の形が保たれています。']),'片方のつま先に傷があります。');
   for (const audience of ['men','women']) {
     assert.equal(sample('裾にシミがありますが、袖口の形は保たれています。',['袖口の形は保たれています。'],{},'コート',audience),'裾にシミがあります。');

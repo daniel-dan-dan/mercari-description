@@ -37,7 +37,7 @@ for(const status of ['動作は未確認です。','動作の確認は行って�
     '動作確認は未実施です。','動作については未確認です。','動作未確認です。',
     '動作の確認は未実施です。','作動テストは行っていません。','動作は確認していません。']) {
   const text=copy({condition:'側面に傷があります。'+status});
-  assert.equal(section(text,'状態'),'側面に傷があります。',status);
+  assert.equal(section(text,'状態'),'側面に傷があります。\n詳細は写真をご確認ください',status);
   assert.equal(section(text,'動作確認'),'動作未確認です。',status);
 }
 const updated=copy({},{operation:'動作確認済み'});
@@ -49,12 +49,12 @@ assert.equal(section(duplicate,'動作確認'),'液晶が映りません。');
 assert.equal(section(copy({condition:'動作は画像から判断できません。'},{operation:'通電のみ'}),'動作確認'),'通電のみ確認しました。');
 for (const note of ['液晶は未確認です。','通電のみ確認。','動作が不安定です。','電源が入りません。']) {
   const text=copy({condition:note+'動作は未確認です。'});
-  assert.equal(section(text,'状態'),note);
+  assert.equal(section(text,'状態'),note+'\n詳細は写真をご確認ください');
   assert.equal(section(text,'動作確認'),'動作未確認です。');
 }
 assert.equal(section(copy({condition:'目立つ傷はありません。動作確認済みです。'},{operation:'通電のみ'}),'動作確認'),'通電のみ確認しました。');
-assert.equal(section(copy({condition:'動作は未確認ですが、左側に欠けがあります。'}),'状態'),'左側に欠けがあります。');
-assert.equal(section(copy({condition:'右側に欠けがありますが、動作は未確認です。'}),'状態'),'右側に欠けがあります。');
+assert.equal(section(copy({condition:'動作は未確認ですが、左側に欠けがあります。'}),'状態'),'左側に欠けがあります。\n詳細は写真をご確認ください');
+assert.equal(section(copy({condition:'右側に欠けがありますが、動作は未確認です。'}),'状態'),'右側に欠けがあります。\n詳細は写真をご確認ください');
 assert.equal(section(copy({condition:'動作は未確認です。'},{operation:'動作確認は不要です。'}),'動作確認'),'');
 assert.doesNotMatch(copy({item:'スニーカー'}),/【動作確認】|動作は未確認/);
 const furniture = {item:'テーブル', visual_intro:'天板に丸みがあります。',

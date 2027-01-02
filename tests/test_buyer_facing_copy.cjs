@@ -22,8 +22,8 @@ for (const audience of ['other','men']) {
   assert.equal(fields.photo_notes[0], note);
 }
 for(const [condition, expected] of [
-  ['通電確認の有無は不明です。','状態は写真をご確認ください。'],
-  [note,'状態は写真をご確認ください。'],
+  ['通電確認の有無は不明です。',''],
+  [note,''],
   ['動作は画像では確認できませんが、右端にヒビがあります。','右端にヒビがあります。'],
   ['外装に傷がありますが、通電済みかは写真では不明です。','外装に傷があります。'],
   ['外装に擦れあり、通電は画像から判定できません。','外装に擦れあり。'],
@@ -33,7 +33,8 @@ for(const [condition, expected] of [
   ['右側に亀裂があります（動作は画像から判断できません）。','右側に亀裂があります。'],
 ]) {
   const result = app.buildDescription({...fields, condition},'','','other');
-  assert.equal(result.split('【状態】\n')[1].split('\n\n')[0],expected);
+  assert.equal(result.split('【状態】\n')[1].split('\n\n')[0],
+    [expected,'詳細は写真をご確認ください'].filter(Boolean).join('\n'));
 }
 const manual = app.buildDescription({...fields, other_review:{choices:[],operation:'通電確認済みです。抽出時に水漏れします。'}},'','','other');
 assert.match(manual,/【動作確認】\n通電確認済みです。抽出時に水漏れします。/);

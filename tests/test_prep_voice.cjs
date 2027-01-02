@@ -233,7 +233,11 @@ console.log('PASS localized observations, no canned wishes and no invented usage
   const shape='奥の履き口はきれいです。';
   const note='手前の靴のつま先に擦れ跡。'+shape+'要確認：サイズ・素材の表示と靴底全体は写っていません。';
   const sample={item:'ブーツ',condition:scuff,photo_count:1,photo_notes:[note],mercari_condition:'やや傷や汚れあり'};
-  const extract=(data,notes={})=>form(data,notes).split('【状態】\n')[1].split('\n\n')[0];
+  const extract=(data,notes={})=>{
+    const lines=form(data,notes).split('【状態】\n')[1].split('\n\n')[0].split('\n');
+    assert.equal(lines.pop(),'詳細は写真をご確認ください');
+    return lines.join('\n');
+  };
   const added=scuff+'\n'+shape;
   assert.equal(extract(sample),added);
   assert.equal(extract({...sample,condition:added}),added);
@@ -271,7 +275,7 @@ console.log('PASS localized observations, no canned wishes and no invented usage
   }
   const coat={...sample,item:'コート',condition:'裾に汚れがあります。',photo_notes:['胸元の刺繍は鮮明に残っています。']};
   for (const audience of ['men','women']) {
-    assert.match(form(coat,{},audience),/【状態】裾に汚れがあります。\n胸元の刺繍は鮮明に残っています。/);
+    assert.match(form(coat,{},audience),/【状態】裾に汚れがあります。\n胸元の刺繍は鮮明に残っています。\n詳細は写真をご確認ください\n\n/);
   }
 }
 console.log('PASS condition uses one localized photo fact and respects subsequent inspection');

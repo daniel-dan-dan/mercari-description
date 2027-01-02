@@ -62,6 +62,7 @@ const MAX_AI_PAYLOAD_BYTES = 12 * 1024 * 1024;
 const AI_PHOTO_BYTES = MAX_AI_PAYLOAD_BYTES - 256000; // Leave room for instructions and observations.
 const MAX_MERCARI_TITLE_LENGTH = 40; // メルカリの商品名上限
 const MAX_MERCARI_DESCRIPTION_LENGTH = 1000;
+const CONDITION_PHOTO_NOTE = '詳細は写真をご確認ください';
 const INSTANT_PURCHASE = '✅即購入OKです！';
 const OTHER_SHIPPING = '✅プチプチやロールラップ、ダンボールなど必要に応じた梱包資材で厳重、丁寧に梱包して発送いたします。';
 const AI_REQUIRED_STRING_FIELDS = [
@@ -7159,6 +7160,23 @@ function observedConditionEnding_(data, text) {
   return text;
 }
 
+// Add the notice after the inspection facts, before the following sections
+// and the length budget. Keep specific references like 「写真3枚目」 intact.
+function conditionWithPhotoNote_(value) {
+  const generic = /(?:^|[、，,\s※])(?:(?:(?:商品の)?(?:状態|詳細)|詳しく)\s*は\s*)?(?:写真|画像)\s*(?:を|で|にて|で状態を|で詳細を)\s*(?:ご?確認|ご覧)\s*(?:ください|下さい)[。.!！]*$/;
+  const keepFacts = part => {
+    // Voice input can join a real observation and a notice with a comma.
+    const pos = part.trimEnd().search(generic);
+    if (pos < 0) return part;
+    const fact = part.slice(0,pos).replace(/[、，,\s※]+$/, '');
+    return fact && fact.replace(/(です|ます|ません)が$/, '$1').replace(/([がはも])あり$/, '$1あります') + '。';
+  };
+  const facts = String(value || '').split(/\r?\n/).map(line =>
+    line.split(/(?<=[。!！?？])/).map(keepFacts).join('').trim()
+  ).filter(Boolean);
+  return [...facts, CONDITION_PHOTO_NOTE].join('\n');
+}
+
 function buildOtherDescription_(data, productName, measurementText = '') {
   data = withListingPattern_(data);
   const research = normalizeOtherResearch_(data.research);
@@ -7169,7 +7187,7 @@ function buildOtherDescription_(data, productName, measurementText = '') {
   const body = [
     '【商品名】\n'+productName,
     otherSizeBlock_(data,measurementText),
-    '【状態】\n'+facts,
+    '【状態】\n'+conditionWithPhotoNote_(facts),
     accessories && '【付属品】\n'+accessories,
     operation && '【動作確認】\n'+operation,
     [INSTANT_PURCHASE, OTHER_SHIPPING, otherStorageNotice_(data.mercari_condition)].join('\n'),
@@ -7271,7 +7289,7 @@ function inspectionPhotoKey_(photos) {
 function inspectionBasis_(data, notes, photos) {
   const fields = Object.fromEntries([...AI_REQUIRED_STRING_FIELDS, 'title_keywords', 'visual_intro', 'reviewed_intro', 'use_guide']
     .map(key => [key, data[key]]));
-  return {fields, notes, workflow:getCurrentProductWorkflowId_(), photos:inspectionPhotoKey_(photos),
+  return {fields, notes, conditionPhotoNote:true, workflow:getCurrentProductWorkflowId_(), photos:inspectionPhotoKey_(photos),
     inventory:normalizeInventoryUuid_(el('inventory-uuid-input')?.value || '')};
 }
 
@@ -7360,8 +7378,12 @@ function syncInspectionNotes_(selectedGrade) {
     if (was) {
       // A saved result may contain the previous exact auto-generated label.
       // Let a new inspection correct it, but never replace a custom note.
-      const legacy = key === '動作確認' && oldDefault;
+      const prefix = audience === 'other' ? '【状態】\n' : '【状態】';
+      const legacyCondition = key === '状態' && !basis.conditionPhotoNote && contents[i]?.startsWith(prefix) &&
+        prefix + conditionWithPhotoNote_(contents[i].slice(prefix.length)) === was;
+      const legacy = (key === '動作確認' && oldDefault) || legacyCondition;
       if ((!legacy && contents[i] !== was) || at(contents.slice(i+1),key) !== -1) { retained=true; continue; }
+      if (key === '状態') basis.conditionPhotoNote = true;
       if (now) contents[i]=now;
       else contents.splice(i,1);
     } else {
@@ -7490,7 +7512,7 @@ function buildDescriptionDraft_(aiData,measurementText,mercariTitle,productGende
 
   const opening = `${followDiscount}ご覧いただきありがとうございます✨`;
   const body = ['【商品名】'+productName,sizeBlock,attribute('カラー',color),attribute('素材',material),
-    '【状態】'+condition+(aiData.voiceSections || ''),closingBlock].filter(Boolean).join('\n\n');
+    '【状態】'+conditionWithPhotoNote_(condition)+(aiData.voiceSections || ''),closingBlock].filter(Boolean).join('\n\n');
   const details = withSourcedUse_(aiData,appeal,{},productGender);
   const intro = limitDescriptionOpening_(buyerReading_(productOverview_(aiData,details),aiData), opening + '\n\n' + body);
   return [opening, intro, body].filter(Boolean).join('\n\n');

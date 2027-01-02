@@ -265,3 +265,72 @@ console.log('PASS negated operation, body-only, accessory conflicts, title and m
   }
 }
 console.log('PASS revised observations preserve manual corrections and recover across reload');
+
+// The photo reminder belongs to the condition block, not to the last
+// accessory, test note or the purchase-source footer. No network or saves.
+{
+  const line='詳細は写真をご確認ください';
+  const stateOf=body=>body.split('【状態】')[1].trim().split('\n\n')[0];
+  function check(body){
+    assert.equal(body.split(line).length,2);
+    assert.equal(stateOf(body).split('\n').at(-1),line);
+    assert.match(body,/詳細は写真をご確認ください\n\n(?:【付属品】|【動作確認】|✅即購入)/);
+    assert.doesNotMatch(body,/状態は写真をご確認ください/);
+  }
+  for(const gender of ['men','women','other']){
+    const data=gender==='other'?sample:garment;
+    const damage='右端に破れがあります。';
+    for(const [condition,expected] of [
+      ['状態は写真をご確認ください。',line],
+      ['写真で状態をご確認ください。',line],
+      [line+'。\n'+damage+'詳細は画像をご確認下さい。',damage+'\n'+line],
+      ['右端に破れがありますが、詳細は写真をご確認ください。',damage+'\n'+line],
+      ['右端に破れがあります　詳細は写真をご確認ください',damage+'\n'+line],
+      ['左側に傷　右端に破れがあり、 詳細は写真をご確認ください。','左側に傷　'+damage+'\n'+line],
+      ['右端に破れがあります。状態は写真をご覧ください。',damage+'\n'+line],
+      ['未開封です。','未開封です。\n'+line],
+      [damage+'写真3枚目をご確認ください。',damage+'写真3枚目をご確認ください。\n'+line],
+    ]){
+      const raw={...data,condition};
+      for(const phase of ['display','review']){
+        const body=ctx.buildDescription(raw,'','',gender,phase);
+        check(body);
+        assert.equal(stateOf(body),expected);
+        assert.equal(raw.condition,condition);
+      }
+    }
+    generate(data,gender,{accessories:'ベルト付き',operation:'通電のみ'});
+    check(text.value);
+    assert.equal(ctx.buildDraftPayload_({description:text.value}).description,text.value);
+    ctx.restoreState(JSON.parse(JSON.stringify(ctx.collectState())));
+    check(text.value);
+    assert.ok(update({condition:'右端に破れあり'}));
+    check(text.value);
+    assert.match(stateOf(text.value),/右端に破れ/);
+    const manual=text.value.replace(stateOf(text.value),'手書きの状態説明です。');
+    text.value=manual;
+    assert.ok(update({condition:'左端に破れあり'}));
+    assert.equal(stateOf(text.value),'手書きの状態説明です。');
+
+    // Pre-update drafts are untouched on open. Only a later inspection
+    // can refresh an exact, unedited machine-generated section.
+    generate(data,gender);
+    const old=JSON.parse(JSON.stringify(ctx.collectState()));
+    delete old.lastAiData.copyBasis.conditionPhotoNote;
+    old.result=old.lastAiData.description=text.value.replace('\n'+line,'');
+    ctx.restoreState(old);
+    assert.equal(text.value,old.result);
+    assert.ok(update({condition:'持ち手に破れあり'}));
+    assert.match(stateOf(text.value),/持ち手に破れ/);
+    check(text.value);
+
+    const make=condition=>ctx.buildDescription({...data,condition},'','',gender);
+    const exact='あ'.repeat(1000-make(damage).length)+damage;
+    for (const content of [exact,exact+'底に傷があります。']){
+      const long=make(content);
+      check(long);
+      assert.ok(long.length<=1000 && long.includes(content));
+    }
+  }
+}
+console.log('PASS one condition reminder, review, voice, restoration, older results, manual edits and draft payload');
